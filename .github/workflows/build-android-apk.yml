@@ -1,0 +1,88 @@
+name: Build Waslat Al-Yemen Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      live_url:
+        description: 'Live HTTPS URL of the Waslat Al-Yemen web app'
+        required: false
+        default: 'https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app'
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build Tools & Platform 34
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Prepare signing keystore (or temporary CI keystore)
+        run: |
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android.keystore
+            echo "KEYSTORE_PASS=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> $GITHUB_ENV
+            echo "KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> $GITHUB_ENV
+            echo "KEY_PASS=${{ secrets.ANDROID_KEY_PASSWORD }}" >> $GITHUB_ENV
+          else
+            keytool -genkeypair -v \
+              -keystore android.keystore \
+              -alias wasla-key \
+              -keyalg RSA -keysize 2048 -validity 3650 \
+              -storepass wasla-ci-keystore \
+              -keypass wasla-ci-keystore \
+              -dname "CN=Waslat Al-Yemen, OU=Mobile, O=WaslatAlYemen, L=Sanaa, C=YE"
+            echo "KEYSTORE_PASS=wasla-ci-keystore" >> $GITHUB_ENV
+            echo "KEY_ALIAS=wasla-key" >> $GITHUB_ENV
+            echo "KEY_PASS=wasla-ci-keystore" >> $GITHUB_ENV
+          fi
+
+      - name: Build TWA Android APK via Bubblewrap
+        run: |
+          mkdir -p twa-build
+          cp twa-manifest.json twa-build/twa-manifest.json
+          node -e "
+            const fs = require('fs');
+            const m = JSON.parse(fs.readFileSync('twa-build/twa-manifest.json', 'utf8'));
+            const liveUrl = process.env.LIVE_URL || m.webManifestUrl.replace(/\/manifest\.webmanifest$/, '');
+            const host = new URL(liveUrl).host;
+            m.host = host;
+            m.iconUrl = liveUrl + '/pwa-512x512.png';
+            m.maskableIconUrl = liveUrl + '/pwa-maskable-512x512.png';
+            m.webManifestUrl = liveUrl + '/manifest.webmanifest';
+            m.signingKey = { path: '../android.keystore', alias: process.env.KEY_ALIAS };
+            fs.writeFileSync('twa-build/twa-manifest.json', JSON.stringify(m, null, 2));
+          "
+          cd twa-build
+          npx --yes @bubblewrap/cli update --skipPwaValidation
+          BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS" BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS" npx --yes @bubblewrap/cli build
+          cp app-release-signed.apk ../waslat-al-yemen.apk
+        env:
+          LIVE_URL: ${{ github.event.inputs.live_url }}
+
+      - name: Upload compiled waslat-al-yemen.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waslat-al-yemen-apk
+          path: waslat-al-yemen.apk
+          if-no-files-found: error

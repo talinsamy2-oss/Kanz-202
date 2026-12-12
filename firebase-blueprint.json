@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered account profile for Kanz Al-Yemen users (customers, drivers, merchants, craftsmen, staff).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 9, "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["customer", "driver", "merchant", "craftsman", "staff", "admin"] },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "whatsappVerified": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "walletBalance": { "type": "number" },
+        "accountStatus": { "type": "string", "enum": ["active", "pending_approval", "suspended"] },
+        "preferredWallet": { "type": "string", "maxLength": 40 },
+        "walletNumber": { "type": "string", "maxLength": 30 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["uid", "name", "phone", "role", "governorate", "district", "whatsappVerified", "isVerified", "walletBalance", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "StoreVendor": {
+      "title": "StoreVendor",
+      "description": "Public storefront or craftsman service listing without personal PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "vendorType": { "type": "string", "enum": ["store", "craftsman"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 600 },
+        "verified": { "type": "boolean" },
+        "isOpen": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["ownerId", "name", "vendorType", "category", "governorate", "district", "verified", "isOpen", "createdAt", "updatedAt"]
+    },
+    "PlatformOrder": {
+      "title": "PlatformOrder",
+      "description": "Brokerage and delivery order linking customer, store/craftsman, and driver with Escrow 2.0 commission breakdown.",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "storeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentMethod": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending_review", "merchant_confirmed", "awaiting_driver", "driver_assigned", "picked_up", "in_transit", "delivered", "cancelled"] },
+        "settlementStatus": { "type": "string", "enum": ["pending", "transferred", "driver_remitted", "verified", "refunded"] },
+        "orderSubtotal": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "totalCustomerPayable": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["trackingCode", "customerId", "storeOwnerId", "storeId", "paymentMethod", "status", "settlementStatus", "orderSubtotal", "deliveryFee", "totalCustomerPayable", "createdAt", "updatedAt"]
+    },
+    "OrderChatMessage": {
+      "title": "OrderChatMessage",
+      "description": "Immutable real-time message inside an order thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["customer", "driver", "merchant", "craftsman", "staff", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["senderId", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global commission rates, VAT rate, delivery surcharges, and security settings managed by admins.",
+      "type": "object",
+      "properties": {
+        "merchantCommissionPercent": { "type": "number" },
+        "craftsmanCommissionPercent": { "type": "number" },
+        "driverDeliveryCommissionPercent": { "type": "number" },
+        "taxVatPercent": { "type": "number" },
+        "interDistrictSurcharge": { "type": "number" },
+        "interGovernorateSurcharge": { "type": "number" },
+        "requireWhatsappOtp": { "type": "boolean" },
+        "escrowAutoHold": { "type": "boolean" },
+        "supportWhatsappNumber": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["merchantCommissionPercent", "craftsmanCommissionPercent", "driverDeliveryCommissionPercent", "requireWhatsappOtp", "supportWhatsappNumber", "updatedAt"]
+    },
+    "PaymentMethodConfig": {
+      "title": "PaymentMethodConfig",
+      "description": "Admin-managed payment gateways, bank accounts, mobile wallets, and instant toggle switches.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "methodType": { "type": "string", "enum": ["mobile_wallet", "bank_transfer", "cash_on_delivery", "online_gateway"] },
+        "enabled": { "type": "boolean" },
+        "instructions": { "type": "string", "maxLength": 600 },
+        "accountNumber": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["code", "nameAr", "methodType", "enabled", "instructions", "updatedAt"]
+    },
+    "BarcodeCatalog": {
+      "title": "BarcodeCatalog",
+      "description": "Persistent barcode product registry enabling instant barcode-to-product and image recall.",
+      "type": "object",
+      "properties": {
+        "barcode": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "defaultPrice": { "type": "number" },
+        "unitLabel": { "type": "string", "maxLength": 60 },
+        "category": { "type": "string", "maxLength": 80 },
+        "image": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["barcode", "title", "defaultPrice", "unitLabel", "image", "updatedAt"]
+    },
+    "RealEstateAd": {
+      "title": "RealEstateAd",
+      "description": "Real estate rental and sale advertisements with remittance verification and admin verification badge.",
+      "type": "object",
+      "properties": {
+        "trackingCode": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "publisherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publisherName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 4, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["apartment", "shop", "warehouse", "farm", "land", "villa", "office", "general"] },
+        "listingType": { "type": "string", "enum": ["rent_monthly", "rent_yearly", "rent_daily", "sale"] },
+        "price": { "type": "number" },
+        "governorate": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "listingFee": { "type": "number" },
+        "feeWalletProvider": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "feePaymentReference": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "durationDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_payment_approval", "active", "expired", "rejected", "terminated"] },
+        "verified": { "type": "boolean" },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["trackingCode", "publisherId", "publisherName", "title", "description", "category", "listingType", "price", "governorate", "district", "address", "listingFee", "feeWalletProvider", "feePaymentReference", "durationDays", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII, walletBalance, and isVerified locked to owner reads and admin-only privilege mutations."
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreVendor" },
+      "description": "Public storefront and craftsman directories with admin-locked verified badges."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/PlatformOrder" },
+      "description": "Orders and Escrow 2.0 state accessible strictly to customer, store owner, assigned driver, or admin."
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/OrderChatMessage" },
+      "description": "Immutable order chat messages governed by parent order participation."
+    },
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Commission, VAT, and security configuration readable publicly and writable only by admins."
+    },
+    "/paymentMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/PaymentMethodConfig" },
+      "description": "Dynamic payment methods catalog writable strictly by admins."
+    },
+    "/barcodeCatalog/{barcode}": {
+      "schema": { "$ref": "#/entities/BarcodeCatalog" },
+      "description": "Shared barcode catalog for recalling product details and image by barcode."
+    },
+    "/real_estate_ads/{adId}": {
+      "schema": { "$ref": "#/entities/RealEstateAd" },
+      "description": "Real estate rental and sale listings governed by payment approval, verified badge, and publisher ownership."
+    }
+  }
+}
