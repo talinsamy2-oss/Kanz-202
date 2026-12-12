@@ -64,7 +64,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       {
         id: 'storefront',
         label: 'المتاجر والمهن',
-        allowed: hasPermission(currentUser, 'view_storefront'),
+        allowed:
+          currentUser?.role !== 'customer' &&
+          hasPermission(currentUser, 'view_storefront'),
       },
       {
         id: 'transport',
@@ -74,7 +76,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       {
         id: 'haraj',
         label: 'الحراج',
-        allowed: hasPermission(currentUser, 'haraj_market'),
+        allowed:
+          currentUser?.role !== 'customer' &&
+          hasPermission(currentUser, 'haraj_market'),
       },
       {
         id: 'real_estate',
@@ -83,7 +87,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       },
       {
         id: 'tracking',
-        label: 'تتبع الطلب',
+        label: 'طلباتي',
         allowed: hasPermission(currentUser, 'track_orders'),
       },
       {

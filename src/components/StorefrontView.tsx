@@ -506,7 +506,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   );
   const showHeroSection = siteContent.showHeroSection !== false;
   const showCategoryBar = siteContent.showCategoryBar !== false;
-  const allowVisitorLayoutSwitch = siteContent.allowVisitorLayoutSwitch !== false;
+  const isCustomerView = currentUser?.role === 'customer';
+  const allowVisitorLayoutSwitch =
+    siteContent.allowVisitorLayoutSwitch !== false && !isCustomerView;
   const effectiveStoresLayout: StoresSectionLayoutId = allowVisitorLayoutSwitch
     ? storesLayoutOverride || adminStoresLayout.id
     : adminStoresLayout.id;
@@ -546,6 +548,17 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('kanz_visitor_catalog_layout', layoutId);
     }
+  };
+
+  const handleOpenStoreProducts = (storeId: string) => {
+    setActiveStoreId(storeId);
+    setStoreInnerSearch('');
+    setStoreInnerCatId('all');
+    window.setTimeout(() => {
+      document
+        .getElementById('catalog-section')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
   };
 
   useEffect(() => {
@@ -1669,7 +1682,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-16 h-16 rounded-lg bg-[#ECEAE3] overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStoreProducts(store.id)}
+                    aria-label={`فتح منتجات ${store.name}`}
+                    className="w-16 h-16 rounded-lg bg-[#ECEAE3] overflow-hidden shrink-0 cursor-pointer border-0 p-0"
+                  >
                     {!brokenImages[store.id] ? (
                       <img
                         src={store.image}
@@ -1688,7 +1706,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         {store.name}
                       </div>
                     )}
-                  </div>
+                  </button>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#4B5563]">
                       {store.verified && (
@@ -1796,11 +1814,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   />
                 )}
                 <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleOpenStoreProducts(store.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      handleOpenStoreProducts(store.id);
+                    }
+                  }}
+                  aria-label={`فتح منتجات ${store.name}`}
                   className={`${
                     isWideCard
                       ? 'sm:w-44 aspect-4/3 sm:aspect-auto shrink-0'
                       : 'aspect-4/3'
-                  } bg-[#ECEAE3] overflow-hidden relative`}
+                  } bg-[#ECEAE3] overflow-hidden relative cursor-pointer`}
                 >
                   {!brokenImages[store.id] ? (
                     <img
@@ -2896,8 +2924,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           </div>
         )}
 
-      {/* Customer Dedicated Workspace Summary Bar */}
-      {currentUser && (
+      {/* Customer account details stay outside the shopping catalog */}
+      {currentUser && currentUser.role !== 'customer' && (
         <section className="max-w-[1320px] mx-auto px-4 sm:px-6">
           <div className="bg-white border border-[#E2DFD7] rounded-xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm">
@@ -3342,8 +3370,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           </div>
         )}
 
-        {/* Section 4: Products & Services Multi-Layout Catalog */}
-        <div className="space-y-4">
+        {/* Products appear only after a store is selected */}
+        <div className={`space-y-4 ${activeSelectedStore ? '' : 'hidden'}`}>
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-[#121619]">

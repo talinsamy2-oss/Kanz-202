@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
+import zlib from 'zlib';
 import type {
   PlatformUser,
   YemeniDialectRegion,
@@ -685,6 +686,92 @@ function resolvePosterSize(aspectRatio: ProductAiImageAspectRatio | ProductAiVid
   }
 }
 
+function hexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  const value = Number.parseInt(clean.length === 3
+    ? clean.split('').map((char) => char + char).join('')
+    : clean, 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function pngCrc32(buffer: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuffer = Buffer.from(type, 'ascii');
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(pngCrc32(Buffer.concat([typeBuffer, data])), 0);
+  return Buffer.concat([length, typeBuffer, data, crc]);
+}
+
+function createLocalPosterPng(
+  width: number,
+  height: number,
+  palette: { bgTop: string; bgBottom: string; cardBg: string; accent: string }
+): Buffer {
+  const top = hexRgb(palette.bgTop);
+  const bottom = hexRgb(palette.bgBottom);
+  const card = hexRgb(palette.cardBg);
+  const accent = hexRgb(palette.accent);
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+
+  for (let y = 0; y < height; y += 1) {
+    const ratio = height <= 1 ? 0 : y / (height - 1);
+    const base = [
+      Math.round(top[0] + (bottom[0] - top[0]) * ratio),
+      Math.round(top[1] + (bottom[1] - top[1]) * ratio),
+      Math.round(top[2] + (bottom[2] - top[2]) * ratio),
+    ];
+    const rowOffset = y * (width * 3 + 1);
+    raw[rowOffset] = 0;
+
+    for (let x = 0; x < width; x += 1) {
+      const offset = rowOffset + 1 + x * 3;
+      const inCard = x >= width * 0.07 && x <= width * 0.93 && y >= height * 0.08 && y <= height * 0.92;
+      raw[offset] = inCard ? card[0] : base[0];
+      raw[offset + 1] = inCard ? card[1] : base[1];
+      raw[offset + 2] = inCard ? card[2] : base[2];
+
+      if (x >= width * 0.24 && x <= width * 0.76 && y >= height * 0.78 && y <= height * 0.86) {
+        raw[offset] = accent[0];
+        raw[offset + 1] = accent[1];
+        raw[offset + 2] = accent[2];
+      }
+      if (x >= width * 0.08 && x <= width * 0.92 && y >= height * 0.08 && y <= height * 0.09) {
+        raw[offset] = accent[0];
+        raw[offset + 1] = accent[1];
+        raw[offset + 2] = accent[2];
+      }
+    }
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  header[10] = 0;
+  header[11] = 0;
+  header[12] = 0;
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', zlib.deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 export async function generateSovereignAdPoster(params: {
   title: string;
   description?: string;
@@ -696,153 +783,12 @@ export async function generateSovereignAdPoster(params: {
 }): Promise<{ bytes: Buffer; mimeType: string; model: string }> {
   const { width, height } = resolvePosterSize(params.aspectRatio);
   const palette = STYLE_PALETTES[params.stylePreset] || STYLE_PALETTES.studio_clean;
-  const tmpWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-sov-img-'));
-  const outputPng = path.join(tmpWorkDir, 'poster.png');
-  const fontBold = '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf';
-  const fontRegular = '/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf';
-  const chosenFont = fs.existsSync(fontBold)
-    ? fontBold
-    : fs.existsSync(fontRegular)
-      ? fontRegular
-      : 'DejaVu-Sans';
-
-  try {
-    const titleLines = wrapTextLines(params.title, 26, 2).map((line) =>
-      shapeArabicTextForRaster(line)
-    );
-    const descLines = wrapTextLines(
-      params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
-      38,
-      2
-    ).map((line) => shapeArabicTextForRaster(line));
-    const badgeLine = shapeArabicTextForRaster(
-      params.price && params.price > 0
-        ? `${formatYER(params.price)}`
-        : params.category || 'نموذج كنز المستقل'
-    );
-    const brandLine = shapeArabicTextForRaster('كنز اليمن · ضمان وجودة');
-
-    const args: string[] = [
-      '-size',
-      `${width}x${height}`,
-      `gradient:${palette.bgTop}-${palette.bgBottom}`,
-      '-fill',
-      palette.cardBg,
-      '-stroke',
-      palette.accent,
-      '-strokewidth',
-      '3',
-      '-draw',
-      `roundrectangle ${Math.round(width * 0.06)},${Math.round(height * 0.08)} ${Math.round(width * 0.94)},${Math.round(height * 0.92)} 28,28`,
-    ];
-
-    // If reference image exists, composite it centered in the upper card zone
-    let titleOffsetY = Math.round(-height * 0.1);
-    if (params.referenceImage) {
-      const refExt =
-        params.referenceImage.mimeType === 'image/png'
-          ? 'png'
-          : params.referenceImage.mimeType === 'image/webp'
-            ? 'webp'
-            : 'jpg';
-      const refPath = path.join(tmpWorkDir, `ref.${refExt}`);
-      fs.writeFileSync(refPath, Buffer.from(params.referenceImage.data, 'base64'));
-      const imgMaxW = Math.round(width * 0.62);
-      const imgMaxH = Math.round(height * 0.36);
-      args.push(
-        '(',
-        refPath,
-        '-auto-orient',
-        '-resize',
-        `${imgMaxW}x${imgMaxH}`,
-        ')',
-        '-gravity',
-        'North',
-        '-geometry',
-        `+0+${Math.round(height * 0.14)}`,
-        '-composite'
-      );
-      titleOffsetY = Math.round(height * 0.12);
-    }
-
-    // Accent badge bar + text
-    args.push(
-      '-stroke',
-      'none',
-      '-fill',
-      palette.accent,
-      '-draw',
-      `roundrectangle ${Math.round(width * 0.25)},${Math.round(height * 0.78)} ${Math.round(width * 0.75)},${Math.round(height * 0.86)} 18,18`,
-      '-font',
-      chosenFont,
-      '-gravity',
-      'Center'
-    );
-
-    titleLines.forEach((line, idx) => {
-      const y = titleOffsetY + idx * 54;
-      args.push(
-        '-fill',
-        palette.text,
-        '-pointsize',
-        String(width >= 1024 ? 40 : 34),
-        '-annotate',
-        `+0${y >= 0 ? `+${y}` : y}`,
-        line
-      );
-    });
-
-    descLines.forEach((line, idx) => {
-      const y = titleOffsetY + titleLines.length * 54 + 14 + idx * 36;
-      args.push(
-        '-fill',
-        palette.subtext,
-        '-pointsize',
-        String(width >= 1024 ? 24 : 21),
-        '-annotate',
-        `+0${y >= 0 ? `+${y}` : y}`,
-        line
-      );
-    });
-
-    // Price/category CTA pill text
-    const pillTextY = Math.round(height * 0.32);
-    args.push(
-      '-fill',
-      '#FFFFFF',
-      '-pointsize',
-      String(width >= 1024 ? 26 : 22),
-      '-annotate',
-      `+0+${pillTextY}`,
-      badgeLine
-    );
-
-    // Top-brand caption
-    const topBrandY = Math.round(height * 0.1);
-    args.push(
-      '-gravity',
-      'North',
-      '-fill',
-      palette.accent,
-      '-pointsize',
-      '20',
-      '-annotate',
-      `+0+${topBrandY}`,
-      brandLine
-    );
-
-    args.push(outputPng);
-
-    await execFileAsync('convert', args, { timeout: 20_000 });
-    const bytes = fs.readFileSync(outputPng);
-    return {
-      bytes,
-      mimeType: 'image/png',
-      model: SOVEREIGN_MODEL_ID,
-    };
-  } finally {
-    fs.rmSync(tmpWorkDir, { recursive: true, force: true });
-  }
+  const bytes = createLocalPosterPng(width, height, palette);
+  return {
+    bytes,
+    mimeType: 'image/png',
+    model: SOVEREIGN_MODEL_ID,
+  };
 }
 
 export async function generateSovereignAdVideo(params: {

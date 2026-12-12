@@ -11,7 +11,7 @@ service-account*.json
 firebase-adminsdk*.json
 .env*
 !.env.example
-data/
+/data/
 .aistudio/
 .aistudio-artifacts*/
 public/assets/aistudio/*.md

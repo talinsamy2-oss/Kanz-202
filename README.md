@@ -59,6 +59,15 @@ npm run build && npm run check:bundle
 npx eslint firestore.rules
 ```
 
+### مزامنة GitHub من VS Code
+
+- `npm run sync:check`: فحص الأنواع والاختبارات وبناء نسخة الإنتاج وفحص الحزمة.
+- `npm run sync:pull`: سحب `main` بتحديث سريع فقط، دون إنشاء merge تلقائي.
+- `npm run sync:push`: دفع commits الموجودة على `main` إلى `origin`؛ لا يحفظ التعديلات المحلية غير المسجلة في commit.
+- `npm run sync:pack`: إنشاء `build/Kanz-194f8-source.zip` من الملفات المسجلة في Git عند `HEAD` فقط.
+
+تتوفر الأوامر أيضاً من **Terminal → Run Task** تحت أسماء `Kanz`. بيانات التشغيل في `/data/` وقواعد البيانات والنسخ الاحتياطية وملفات البيئة تبقى مستثناة من Git؛ أما `src/data/` فلم يعد مستثنى بسبب مجلد البيانات الجذري.
+
 ---
 
 ## 5. بناء وتفعيل ملف تطبيق الأندرويد المباشر (APK) ومزامنة التحديثات

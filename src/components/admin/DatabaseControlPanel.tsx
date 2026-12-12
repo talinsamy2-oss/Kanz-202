@@ -18,7 +18,6 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { PlatformUser } from '../../types/platform';
-import { testFirestoreConnection } from '../../firebase';
 
 interface DatabaseControlPanelProps {
   currentUser: PlatformUser | null;
@@ -276,17 +275,19 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
     setFeedback(null);
     const start = performance.now();
     try {
-      const firestoreOk = await testFirestoreConnection();
       const headers = getAuthHeaders();
       const res = await fetch('/api/admin/database/status', { headers, credentials: 'include' });
       const end = performance.now();
       const pingMs = Math.round(end - start);
 
-      setPingResult({ pingMs, firestoreOk });
-      if (res.ok) {
-        const data = await res.json();
-        setStatus(data);
+      if (!res.ok) {
+        throw new Error('تعذر الاتصال بخادم قاعدة البيانات.');
       }
+
+      const data = await res.json();
+      const firestoreOk = data.firestoreConfig?.status === 'connected';
+      setPingResult({ pingMs, firestoreOk });
+      setStatus(data);
       setFeedback({
         type: 'success',
         message: `تم فحص الاتصال بنجاح. زمن الاستجابة: ${pingMs} مللي ثانية · فايربيس: ${

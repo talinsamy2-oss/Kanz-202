@@ -744,9 +744,10 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
           (mode) => mode === 'private_only' || mode === 'cloud_gemini'
         );
       if (
-        !hasCustomExternal &&
-        !normalized.enabled &&
-        normalized.protocol === 'openai_compatible'
+        normalized.protocol === 'sovereign_local' ||
+        (!hasCustomExternal &&
+          !normalized.enabled &&
+          normalized.protocol === 'openai_compatible')
       ) {
         const routing = createDefaultInterfaceRouting();
         (Object.keys(routing) as Array<keyof typeof routing>).forEach((k) => {

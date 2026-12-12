@@ -2381,6 +2381,8 @@ export default function App() {
                 onCancelOrder={handleCancelOrder}
                 onReorder={handleReorder}
                 onRefreshNow={() => refreshState()}
+                onBrowseStores={() => setActiveSection('storefront')}
+                onBrowseHaraj={() => setActiveSection('haraj')}
                 lastSyncedAt={lastSyncedAt}
               />
             )}

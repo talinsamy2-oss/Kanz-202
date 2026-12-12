@@ -319,7 +319,7 @@ test('AI media API enforces auth, role RBAC, validation, missing key error (no f
         description: 'محمصة تقليدية بالهيل والزنجبيل',
       }),
     });
-    assert.equal(sovImgRes.status, 200);
+    assert.equal(sovImgRes.status, 200, await sovImgRes.clone().text().catch(() => ''));
     const sovImgJson = (await sovImgRes.json()) as {
       success?: boolean;
       engineUsed?: string;

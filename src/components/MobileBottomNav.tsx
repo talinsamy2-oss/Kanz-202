@@ -143,14 +143,18 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         section: 'storefront',
         label: 'المتاجر',
         icon: <Store className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'view_storefront'),
+        allowed:
+          currentUser?.role !== 'customer' &&
+          hasPermission(currentUser, 'view_storefront'),
       },
       {
         id: 'haraj',
         section: 'haraj',
         label: 'الحراج',
         icon: <Tag className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'haraj_market'),
+        allowed:
+          currentUser?.role !== 'customer' &&
+          hasPermission(currentUser, 'haraj_market'),
       },
       {
         id: 'real_estate',

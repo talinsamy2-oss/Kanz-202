@@ -1,0 +1,29 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Kanz: سحب التحديثات",
+      "type": "shell",
+      "command": "npm run sync:pull",
+      "problemMatcher": []
+    },
+    {
+      "label": "Kanz: دفع التحديثات",
+      "type": "shell",
+      "command": "npm run sync:push",
+      "problemMatcher": []
+    },
+    {
+      "label": "Kanz: فحص التحديثات",
+      "type": "shell",
+      "command": "npm run sync:check",
+      "problemMatcher": []
+    },
+    {
+      "label": "Kanz: تغليف الملفات المحفوظة",
+      "type": "shell",
+      "command": "npm run sync:pack",
+      "problemMatcher": []
+    }
+  ]
+}

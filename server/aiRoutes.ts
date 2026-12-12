@@ -902,6 +902,7 @@ export function registerAiRoutes({
   const resolvedMediaDir = path.resolve(
     mediaDir || path.resolve(process.cwd(), 'data', 'generated-media')
   );
+  const hasInjectedMediaGenerator = Boolean(mediaGenerator);
   const activeMediaGenerator =
     mediaGenerator || createDefaultGeminiProductMediaGenerator();
 
@@ -2026,7 +2027,7 @@ export function registerAiRoutes({
       let generated: { bytes: Buffer; mimeType: string; model: string };
       let engineUsed: 'sovereign_local' | 'private_ai_model' | 'gemini_cloud' = 'gemini_cloud';
 
-      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
+      if (mediaRouting.useSovereignLocal && !hasInjectedMediaGenerator) {
         generated = await generateSovereignAdPoster({
           title: validation.data.title,
           description: validation.data.description,
@@ -2135,7 +2136,7 @@ export function registerAiRoutes({
       const jobId = `vidjob-${Date.now()}-${crypto.randomBytes(5).toString('hex')}`;
       const now = Date.now();
 
-      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
+      if (mediaRouting.useSovereignLocal && !hasInjectedMediaGenerator) {
         const generatedVid = await generateSovereignAdVideo({
           title: validation.data.title,
           description: validation.data.description,
