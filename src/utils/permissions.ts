@@ -203,11 +203,7 @@ export function findUserByIdentifier(
   return users.find(
     (u) =>
       u.username?.toLowerCase() === lower ||
-      (u.role === 'admin' && (
-        lower === 'abraheemz' ||
-        lower === 'admin.demo' ||
-        normalizedPhone === '770000001'
-      )) ||
+      (u.role === 'admin' && (lower === 'abraheemz' || lower === 'admin.demo')) ||
       u.email?.toLowerCase() === lower ||
       u.phone === normalizedPhone
   );

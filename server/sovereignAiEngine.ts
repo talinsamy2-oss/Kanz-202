@@ -103,18 +103,28 @@ function findBestTrainedRule(params: {
   entries: SovereignTrainingEntry[];
   domain: AiInterfaceDomain;
   prompt: string;
+  matchAllDomains?: boolean;
 }): { entry: SovereignTrainingEntry; score: number } | null {
   let best: { entry: SovereignTrainingEntry; score: number } | null = null;
   for (const entry of params.entries) {
     if (!entry.active) continue;
-    if (entry.domain !== 'all' && entry.domain !== params.domain) continue;
+    if (
+      !params.matchAllDomains &&
+      entry.domain !== 'all' &&
+      entry.domain !== params.domain
+    ) {
+      continue;
+    }
     const baseScore = scoreTextRelevance(
       params.prompt,
-      entry.questionOrPrompt,
+      `${entry.questionOrPrompt} ${entry.suggestedTitle || ''}`,
       entry.triggerKeywords
     );
-    if (baseScore <= 0.4) continue;
-    const weightedScore = baseScore + Math.min(2, entry.priority * 0.03);
+    if (baseScore <= 0.45) continue;
+    const domainExactBonus =
+      !params.matchAllDomains && entry.domain === params.domain ? 0.35 : 0;
+    const weightedScore =
+      baseScore + domainExactBonus + Math.min(2, entry.priority * 0.03);
     if (!best || weightedScore > best.score) {
       best = { entry, score: weightedScore };
     }
@@ -229,6 +239,7 @@ export function runSovereignLocalAssistant(params: {
   dialect: YemeniDialectRegion;
   personaName: string;
   hasImageAttachment?: boolean;
+  matchAllDomains?: boolean;
 }): {
   mode: AiAssistantMode;
   model: string;
@@ -241,41 +252,18 @@ export function runSovereignLocalAssistant(params: {
   generatedTitle?: string;
   generatedDescription?: string;
   promoOfferText?: string;
+  matchedRule?: {
+    id: string;
+    domain: AiInterfaceDomain | 'all';
+    questionOrPrompt: string;
+    score: number;
+  };
 } {
   const opener = DIALECT_OPENERS[params.dialect] || DIALECT_OPENERS.yemeni_balanced;
   const cleanPrompt = params.prompt.trim();
   const normPrompt = normalizeArabicText(cleanPrompt);
 
-  // 1. Check Custom Trained Knowledge Base Rules first
-  const trainedMatch = findBestTrainedRule({
-    entries: params.db.sovereignTrainingEntries || [],
-    domain: params.interfaceDomain,
-    prompt: `${params.productTitle || ''} ${cleanPrompt}`,
-  });
-
-  if (trainedMatch) {
-    const e = trainedMatch.entry;
-    return {
-      mode: params.mode,
-      model: SOVEREIGN_MODEL_ID,
-      engineUsed: 'sovereign_local',
-      interfaceDomain: params.interfaceDomain,
-      reply: `${opener}\n\n${e.answerTemplate}`,
-      matches: searchCatalogMatches({
-        db: params.db,
-        query: cleanPrompt,
-        budget: params.budget,
-        limit: 3,
-      }),
-      suggestedActions: [],
-      followUpChips: ['استعراض المزيد', 'اسأل النموذج المستقل سؤالاً آخر'],
-      generatedTitle: e.suggestedTitle,
-      generatedDescription: e.answerTemplate,
-      promoOfferText: e.promoHint,
-    };
-  }
-
-  // 2. Check direct arithmetic / margin calculations
+  // 1. Direct arithmetic / margin calculations run first so math is never shadowed
   const mathCheck = evaluateSafeArithmetic(cleanPrompt);
   if (mathCheck.matched && mathCheck.result !== undefined) {
     return {
@@ -287,6 +275,56 @@ export function runSovereignLocalAssistant(params: {
       matches: [],
       suggestedActions: [],
       followUpChips: ['احسب هامش ربح آخر', 'تحليل الأداء المالي'],
+    };
+  }
+
+  // 2. Skip static rule matching when the prompt is a structured live-telemetry ERP report
+  const isStructuredErpTelemetry =
+    params.interfaceDomain === 'business_erp' &&
+    /(?:المبيعات|المصروفات|منخفضة المخزون|ذمم العملاء)[^\d]*\d+/.test(
+      normalizeArabicDigits(cleanPrompt)
+    );
+
+  const trainedMatch = isStructuredErpTelemetry
+    ? null
+    : findBestTrainedRule({
+        entries: params.db.sovereignTrainingEntries || [],
+        domain: params.interfaceDomain,
+        prompt: `${params.productTitle || ''} ${cleanPrompt}`.trim(),
+        matchAllDomains: params.matchAllDomains,
+      });
+
+  if (trainedMatch) {
+    const e = trainedMatch.entry;
+    const shouldSuggestStoreProducts =
+      params.interfaceDomain === 'storefront' &&
+      e.domain === 'storefront' &&
+      (e.id.includes('coffee') || e.id.includes('dialect-buy') || Boolean(params.budget));
+    return {
+      mode: params.mode,
+      model: SOVEREIGN_MODEL_ID,
+      engineUsed: 'sovereign_local',
+      interfaceDomain: params.interfaceDomain,
+      reply: `${opener}\n\n${e.answerTemplate}`,
+      matches: shouldSuggestStoreProducts
+        ? searchCatalogMatches({
+            db: params.db,
+            query: cleanPrompt,
+            budget: params.budget,
+            limit: 3,
+          })
+        : [],
+      suggestedActions: [],
+      followUpChips: ['استعراض المزيد', 'اسأل النموذج المستقل سؤالاً آخر'],
+      generatedTitle: e.suggestedTitle,
+      generatedDescription: e.answerTemplate,
+      promoOfferText: e.promoHint,
+      matchedRule: {
+        id: e.id,
+        domain: e.domain,
+        questionOrPrompt: e.questionOrPrompt,
+        score: Number(trainedMatch.score.toFixed(2)),
+      },
     };
   }
 

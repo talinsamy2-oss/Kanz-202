@@ -27,13 +27,7 @@ if (typeof window !== 'undefined') {
   });
 }
 
-if (typeof window !== 'undefined' && import.meta.env.DEV && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker.getRegistrations()
-    .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
-    .catch(() => undefined);
-}
-
-if (typeof window !== 'undefined' && import.meta.env.PROD) {
+if (typeof window !== 'undefined') {
   window.addEventListener('load', () => {
     registerSW({
       immediate: true,

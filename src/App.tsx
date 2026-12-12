@@ -403,16 +403,7 @@ export default function App() {
   );
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [gmpBannerDismissed, setGmpBannerDismissed] = useState(false);
-  const initialSessionToken = (() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      return window.localStorage.getItem('kanz_session_token') ||
-        window.localStorage.getItem('wasla_session_token');
-    } catch {
-      return null;
-    }
-  })();
-  const sessionTokenRef = useRef<string | null>(initialSessionToken);
+  const sessionTokenRef = useRef<string | null>(null);
   const lastSyncRevisionRef = useRef<number | null>(null);
   const appliedDeepLinkRef = useRef(false);
 

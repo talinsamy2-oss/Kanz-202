@@ -52,6 +52,11 @@ async function startAiMediaTestServer(options?: {
     cust.passwordHash = hashPassword('CustAiPass#2026');
     cust.mustResetPassword = false;
   }
+  const admin = db.users.find((u) => u.role === 'admin');
+  if (admin) {
+    admin.passwordHash = hashPassword('AdminAiPass#2026');
+    admin.mustResetPassword = false;
+  }
 
   const server = await new Promise<import('node:http').Server>((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
@@ -64,6 +69,7 @@ async function startAiMediaTestServer(options?: {
     mediaDir,
     merchPhone: merch?.phone || '777300400',
     custPhone: cust?.phone || '777100200',
+    adminPhone: admin?.phone || '770000001',
     cleanup: () =>
       new Promise<void>((resolve) => {
         server.close(() => {
@@ -301,7 +307,43 @@ test('AI media API enforces auth, role RBAC, validation, missing key error (no f
     });
     assert.equal(badInput.status, 400);
 
-    // 4. Missing GEMINI_API_KEY -> 503 with zero fallback media URL
+    // 4. Without GEMINI_API_KEY, default Sovereign Local generates a real local PNG poster (200)
+    const sovImgRes = await fetch(`${srv.baseUrl}/api/ai/generate-product-image`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${merchToken}`,
+      },
+      body: JSON.stringify({
+        title: 'قهوة قشر يماني',
+        description: 'محمصة تقليدية بالهيل والزنجبيل',
+      }),
+    });
+    assert.equal(sovImgRes.status, 200);
+    const sovImgJson = (await sovImgRes.json()) as {
+      success?: boolean;
+      engineUsed?: string;
+      imageUrl?: string;
+    };
+    assert.equal(sovImgJson.success, true);
+    assert.equal(sovImgJson.engineUsed, 'sovereign_local');
+    assert.match(sovImgJson.imageUrl || '', /^\/api\/media\/generated\/img-.*\.png$/);
+
+    // 4b. When media_studio is routed to cloud_gemini without GEMINI_API_KEY -> 503 MISSING_API_KEY
+    const admin = srv.adminPhone;
+    const adminToken = await loginAs(srv.baseUrl, admin, 'AdminAiPass#2026');
+    const routeCloudRes = await fetch(`${srv.baseUrl}/api/ai/private-model`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        interfaceRouting: { media_studio: 'cloud_gemini' },
+      }),
+    });
+    assert.equal(routeCloudRes.status, 200);
+
     const noKeyRes = await fetch(`${srv.baseUrl}/api/ai/generate-product-image`, {
       method: 'POST',
       headers: {

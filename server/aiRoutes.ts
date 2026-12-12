@@ -64,6 +64,11 @@ import {
   resolveRoutingDecisionForDomain,
 } from './privateAiEngine';
 import {
+  sanitizeSovereignTrainingInput,
+  type SovereignTrainingInput,
+} from '../src/lib/ai/sovereignNlpCore';
+import { mergeSovereignTrainingPack } from '../src/lib/ai/sovereignTrainingPacks';
+import {
   generateSovereignAdPoster,
   generateSovereignAdVideo,
   getSovereignModelSummary,
@@ -1045,6 +1050,8 @@ export function registerAiRoutes({
       libraries: INTERFACE_AI_LIBRARIES,
       envPrivateKeyConfigured: state.envKeyPresent,
       cloudGeminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      trainingEntries: db.sovereignTrainingEntries || [],
+      trainingSummary: getSovereignModelSummary(db),
     });
   });
 
@@ -1177,6 +1184,71 @@ export function registerAiRoutes({
     });
   });
 
+  app.post('/api/ai/sovereign-training/load-defaults', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (
+      actor.role !== 'admin' &&
+      !hasPermission(actor, 'admin_dashboard') &&
+      !hasPermission(actor, 'manage_security')
+    ) {
+      res.status(403).json({
+        error: 'تحميل حزمة القواعد التدريبية الشاملة مخصص للإدارة فقط.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      domainFilter?: AiInterfaceDomain | 'all';
+      overwriteBuiltIn?: boolean;
+    };
+    const validDomainFilters = new Set<string>([
+      'all',
+      'storefront',
+      'merchant_catalog',
+      'craftsman_services',
+      'business_erp',
+      'media_studio',
+      'admin_ops',
+    ]);
+    const domainFilter =
+      typeof body.domainFilter === 'string' && validDomainFilters.has(body.domainFilter)
+        ? (body.domainFilter as AiInterfaceDomain | 'all')
+        : undefined;
+
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    await runLocked(() => {
+      const merged = mergeSovereignTrainingPack({
+        existing: Array.isArray(db.sovereignTrainingEntries)
+          ? db.sovereignTrainingEntries
+          : [],
+        domainFilter,
+        overwriteBuiltIn: Boolean(body.overwriteBuiltIn),
+      });
+      db.sovereignTrainingEntries = merged.entries;
+      addedCount = merged.addedCount;
+      updatedCount = merged.updatedCount;
+      appendAudit(
+        actor.name,
+        actor.role,
+        'مزامنة حزمة القواعد التدريبية الشاملة للنموذج السيادي',
+        `إضافة: ${addedCount} · تحديث: ${updatedCount}`,
+        'info'
+      );
+      saveDb?.();
+    });
+
+    res.json({
+      success: true,
+      addedCount,
+      updatedCount,
+      summary: getSovereignModelSummary(db),
+      entries: db.sovereignTrainingEntries || [],
+    });
+  });
+
   app.post('/api/ai/sovereign-training', async (req, res) => {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
@@ -1191,7 +1263,6 @@ export function registerAiRoutes({
       return;
     }
 
-    const { sanitizeSovereignTrainingInput } = await import('./sovereignAiEngine').then(() => import('../src/lib/ai/sovereignNlpCore'));
     const validation = sanitizeSovereignTrainingInput(req.body || {});
     if (!validation.valid || !validation.entry) {
       res.status(400).json({ error: validation.error || 'بيانات قاعدة التدريب غير صالحة.' });
@@ -1208,7 +1279,7 @@ export function registerAiRoutes({
       if (!Array.isArray(db.sovereignTrainingEntries)) {
         db.sovereignTrainingEntries = [];
       }
-      db.sovereignTrainingEntries.push(newEntry);
+      db.sovereignTrainingEntries.unshift(newEntry);
       appendAudit(
         actor.name,
         actor.role,
@@ -1223,6 +1294,76 @@ export function registerAiRoutes({
       success: true,
       entry: newEntry,
       summary: getSovereignModelSummary(db),
+      entries: db.sovereignTrainingEntries || [],
+    });
+  });
+
+  app.patch('/api/ai/sovereign-training/:id', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (
+      actor.role !== 'admin' &&
+      !hasPermission(actor, 'admin_dashboard') &&
+      !hasPermission(actor, 'manage_security')
+    ) {
+      res.status(403).json({
+        error: 'تعديل قواعد تدريب النموذج السيادي مخصص للإدارة فقط.',
+      });
+      return;
+    }
+
+    const targetId = req.params.id;
+    const entries = Array.isArray(db.sovereignTrainingEntries)
+      ? db.sovereignTrainingEntries
+      : [];
+    const existing = entries.find((e) => e.id === targetId);
+    if (!existing) {
+      res.status(404).json({ error: 'قاعدة التدريب المطلوبة غير موجودة.' });
+      return;
+    }
+
+    const body = (req.body || {}) as SovereignTrainingInput;
+    const validation = sanitizeSovereignTrainingInput({
+      domain: body.domain ?? existing.domain,
+      questionOrPrompt: body.questionOrPrompt ?? existing.questionOrPrompt,
+      answerTemplate: body.answerTemplate ?? existing.answerTemplate,
+      triggerKeywords: body.triggerKeywords ?? existing.triggerKeywords,
+      suggestedTitle: body.suggestedTitle ?? existing.suggestedTitle,
+      promoHint: body.promoHint ?? existing.promoHint,
+      priority: body.priority ?? existing.priority,
+      active: typeof body.active === 'boolean' ? body.active : existing.active,
+    });
+
+    if (!validation.valid || !validation.entry) {
+      res.status(400).json({ error: validation.error || 'بيانات التحديث غير صالحة.' });
+      return;
+    }
+
+    const updatedEntry = {
+      ...existing,
+      ...validation.entry,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await runLocked(() => {
+      db.sovereignTrainingEntries = (db.sovereignTrainingEntries || []).map((e) =>
+        e.id === targetId ? updatedEntry : e
+      );
+      appendAudit(
+        actor.name,
+        actor.role,
+        `تحديث قاعدة تدريب سيادية (${updatedEntry.active ? 'مفعّلة' : 'معطّلة'})`,
+        updatedEntry.questionOrPrompt.slice(0, 80),
+        'info'
+      );
+      saveDb?.();
+    });
+
+    res.json({
+      success: true,
+      entry: updatedEntry,
+      summary: getSovereignModelSummary(db),
+      entries: db.sovereignTrainingEntries || [],
     });
   });
 
@@ -1358,13 +1499,11 @@ export function registerAiRoutes({
         ? (body.dialect as YemeniDialectRegion)
         : dialect;
 
-    if (!process.env.GEMINI_API_KEY?.trim()) {
-      res.status(503).json({
-        error: 'خدمة المساعد الذكي (Gemini AI) غير مفعّلة على الخادم حالياً لعدم ضبط مفتاح GEMINI_API_KEY.',
-        aiConfigured: false,
-      });
-      return;
-    }
+    const resolvedRate =
+      typeof (body as { speechRate?: number }).speechRate === 'number' &&
+      Number.isFinite((body as { speechRate?: number }).speechRate)
+        ? Math.min(1.35, Math.max(0.7, Number(((body as { speechRate: number }).speechRate).toFixed(2))))
+        : persona.speechRate ?? 1.0;
 
     try {
       const clips = await synthesizeArabicCloudSpeech(ttsText);
@@ -1380,12 +1519,13 @@ export function registerAiRoutes({
         voiceName: resolvedVoice,
         dialect: resolvedDialect,
         personaName: persona.name,
-        speechRate: persona.speechRate ?? 1.0,
+        speechRate: resolvedRate,
       });
     } catch (err) {
-      const mapped = mapGeminiError(err);
-      res.status(mapped.status).json({
-        error: mapped.message,
+      res.status(502).json({
+        error:
+          'تعذر توليد النطق العربي من محرك الصوت حالياً، يرجى إعادة المحاولة.',
+        details: err instanceof Error ? err.message : undefined,
       });
     }
   });
@@ -1437,7 +1577,7 @@ export function registerAiRoutes({
 
     const resolvedRate =
       typeof body.speechRate === 'number' && Number.isFinite(body.speechRate)
-        ? Math.min(1.25, Math.max(0.8, Number(body.speechRate.toFixed(2))))
+        ? Math.min(1.35, Math.max(0.7, Number(body.speechRate.toFixed(2))))
         : persona.speechRate ?? 1.0;
 
     try {
@@ -1489,6 +1629,7 @@ export function registerAiRoutes({
       imageBase64?: unknown;
       imageMimeType?: unknown;
       interfaceDomain?: string;
+      matchAllDomains?: boolean;
     };
 
     const { settings: aiSettings, persona: activePersona, dialect: activeDialect } =
@@ -1589,7 +1730,7 @@ export function registerAiRoutes({
       });
       return;
     }
-    if (!routingDecision.usePrivateModel && !apiKey) {
+    if (!routingDecision.useSovereignLocal && !routingDecision.usePrivateModel && !apiKey) {
       res.status(503).json({
         error:
           'خدمة المساعد الذكي (Gemini AI) غير مفعّلة على الخادم حالياً لعدم ضبط مفتاح GEMINI_API_KEY.',
@@ -1667,6 +1808,11 @@ export function registerAiRoutes({
       .join('\n');
 
     if (routingDecision.useSovereignLocal) {
+      const canTestAllDomains =
+        Boolean(body.matchAllDomains) &&
+        (actor.role === 'admin' ||
+          actor.role === 'staff' ||
+          hasPermission(actor, 'admin_dashboard'));
       const sovRes = runSovereignLocalAssistant({
         db,
         actor,
@@ -1680,6 +1826,7 @@ export function registerAiRoutes({
         dialect: activeDialect,
         personaName: activePersona.name,
         hasImageAttachment: Boolean(imageAttachment),
+        matchAllDomains: canTestAllDomains,
       });
       appendAudit(
         actor.name,
@@ -1879,7 +2026,7 @@ export function registerAiRoutes({
       let generated: { bytes: Buffer; mimeType: string; model: string };
       let engineUsed: 'sovereign_local' | 'private_ai_model' | 'gemini_cloud' = 'gemini_cloud';
 
-      if (mediaRouting.useSovereignLocal) {
+      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
         generated = await generateSovereignAdPoster({
           title: validation.data.title,
           description: validation.data.description,
@@ -1988,7 +2135,7 @@ export function registerAiRoutes({
       const jobId = `vidjob-${Date.now()}-${crypto.randomBytes(5).toString('hex')}`;
       const now = Date.now();
 
-      if (mediaRouting.useSovereignLocal) {
+      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
         const generatedVid = await generateSovereignAdVideo({
           title: validation.data.title,
           description: validation.data.description,

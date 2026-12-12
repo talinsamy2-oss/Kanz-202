@@ -8,7 +8,6 @@ import {
   resolveBottomNavVisibility,
   resolveViewportMaxWidthCss,
   sanitizeUserDisplayPreferences,
-  splitCustomerBottomNavItems,
   stepZoomPercent,
   toggleBottomNavItemPreference,
 } from './displayPreferences';
@@ -76,27 +75,6 @@ test('resolveBottomNavVisibility respects master toggle, item toggles, and RBAC 
     enabledBottomNavIds: ['storefront', 'haraj', 'portal'],
   });
   assert.deepEqual(disabledMaster, []);
-});
-
-test('splitCustomerBottomNavItems prioritizes frequent destinations and preserves the rest in More', () => {
-  const items = [
-    { id: 'real_estate' as const },
-    { id: 'portal' as const },
-    { id: 'tracking' as const },
-    { id: 'transport' as const },
-    { id: 'haraj' as const },
-    { id: 'storefront' as const },
-  ];
-
-  const result = splitCustomerBottomNavItems(items);
-  assert.deepEqual(
-    result.primaryItems.map((item) => item.id),
-    ['storefront', 'haraj', 'tracking']
-  );
-  assert.deepEqual(
-    result.moreItems.map((item) => item.id),
-    ['real_estate', 'transport', 'portal']
-  );
 });
 
 test('sanitizeStorefrontPresentationSettings and sanitizeUserDisplayPreferences preserve new defaults', () => {

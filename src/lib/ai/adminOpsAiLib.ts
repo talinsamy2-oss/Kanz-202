@@ -1,6 +1,7 @@
 import {
   invokeInterfaceAiAssistant,
   readAiClientAuthHeaders,
+  type AiInterfaceDomain,
   type DomainAssistantResponse,
   type InterfaceAiLibraryDescriptor,
   type PrivateAiConfigUpdateInput,
@@ -10,12 +11,23 @@ import type { SovereignTrainingEntry, SovereignTrainingInput } from './sovereign
 
 export const ADMIN_OPS_AI_DOMAIN = 'admin_ops' as const;
 
+export interface SovereignTrainingSummary {
+  modelId: string;
+  externalDependencies: number;
+  offlineCapable: boolean;
+  indexedDocumentsCount: number;
+  trainingRulesTotal: number;
+  trainingRulesActive: number;
+  capabilities: string[];
+}
+
 export interface PrivateAiStatusResponse {
   config: PrivateAiPublicConfig;
   libraries: InterfaceAiLibraryDescriptor[];
   envPrivateKeyConfigured: boolean;
   cloudGeminiConfigured: boolean;
   trainingEntries?: SovereignTrainingEntry[];
+  trainingSummary?: SovereignTrainingSummary;
 }
 
 export interface PrivateAiProbeResponse {
@@ -25,6 +37,23 @@ export interface PrivateAiProbeResponse {
   protocol: string;
   replyPreview?: string;
   error?: string;
+}
+
+interface SovereignTrainingPayload {
+  entries?: SovereignTrainingEntry[];
+  entry?: SovereignTrainingEntry;
+  summary?: SovereignTrainingSummary;
+  addedCount?: number;
+  updatedCount?: number;
+  error?: string;
+}
+
+function extractEntries(data: unknown): SovereignTrainingEntry[] {
+  if (Array.isArray(data)) return data as SovereignTrainingEntry[];
+  if (data && typeof data === 'object' && Array.isArray((data as SovereignTrainingPayload).entries)) {
+    return (data as SovereignTrainingPayload).entries as SovereignTrainingEntry[];
+  }
+  return [];
 }
 
 export const adminOpsAiLib = {
@@ -52,7 +81,8 @@ export const adminOpsAiLib = {
       libraries: Array.isArray(data.libraries) ? data.libraries : [],
       envPrivateKeyConfigured: Boolean(data.envPrivateKeyConfigured),
       cloudGeminiConfigured: Boolean(data.cloudGeminiConfigured),
-      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : [],
+      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : undefined,
+      trainingSummary: data.trainingSummary,
     };
   },
 
@@ -78,7 +108,8 @@ export const adminOpsAiLib = {
       libraries: Array.isArray(data.libraries) ? data.libraries : [],
       envPrivateKeyConfigured: Boolean(data.envPrivateKeyConfigured),
       cloudGeminiConfigured: Boolean(data.cloudGeminiConfigured),
-      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : [],
+      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : undefined,
+      trainingSummary: data.trainingSummary,
     };
   },
 
@@ -89,11 +120,11 @@ export const adminOpsAiLib = {
       signal,
       headers: readAiClientAuthHeaders(),
     });
-    const data = (await res.json().catch(() => ([]))) as SovereignTrainingEntry[] & { error?: string };
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
     if (!res.ok) {
-      throw new Error((data as any)?.error || 'تعذر جلب قواعد التدريب للنموذج السيادي.');
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر جلب قواعد التدريب للنموذج السيادي.');
     }
-    return Array.isArray(data) ? data : [];
+    return extractEntries(data);
   },
 
   async saveTrainingEntry(input: SovereignTrainingInput): Promise<SovereignTrainingEntry[]> {
@@ -103,11 +134,29 @@ export const adminOpsAiLib = {
       headers: readAiClientAuthHeaders(),
       body: JSON.stringify(input),
     });
-    const data = (await res.json().catch(() => ([]))) as SovereignTrainingEntry[] & { error?: string };
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
     if (!res.ok) {
-      throw new Error((data as any)?.error || 'تعذر حفظ قاعدة التدريب السيادية.');
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حفظ قاعدة التدريب السيادية.');
     }
-    return Array.isArray(data) ? data : [];
+    const entries = extractEntries(data);
+    return entries.length > 0 ? entries : this.fetchTrainingEntries();
+  },
+
+  async updateTrainingEntry(
+    id: string,
+    patch: SovereignTrainingInput
+  ): Promise<SovereignTrainingEntry[]> {
+    const res = await fetch(`/api/ai/sovereign-training/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(patch),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
+    if (!res.ok) {
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر تحديث قاعدة التدريب السيادية.');
+    }
+    return extractEntries(data);
   },
 
   async deleteTrainingEntry(id: string): Promise<SovereignTrainingEntry[]> {
@@ -116,11 +165,36 @@ export const adminOpsAiLib = {
       credentials: 'include',
       headers: readAiClientAuthHeaders(),
     });
-    const data = (await res.json().catch(() => ([]))) as SovereignTrainingEntry[] & { error?: string };
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
     if (!res.ok) {
-      throw new Error((data as any)?.error || 'تعذر حذف قاعدة التدريب السيادية.');
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حذف قاعدة التدريب السيادية.');
     }
-    return Array.isArray(data) ? data : [];
+    return extractEntries(data);
+  },
+
+  async loadComprehensiveTrainingPack(options?: {
+    domainFilter?: AiInterfaceDomain | 'all';
+    overwriteBuiltIn?: boolean;
+  }): Promise<{
+    entries: SovereignTrainingEntry[];
+    addedCount: number;
+    updatedCount: number;
+  }> {
+    const res = await fetch('/api/ai/sovereign-training/load-defaults', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(options || {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload;
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تحميل حزمة القواعد التدريبية الشاملة.');
+    }
+    return {
+      entries: extractEntries(data),
+      addedCount: Number(data.addedCount || 0),
+      updatedCount: Number(data.updatedCount || 0),
+    };
   },
 
   async probePrivateAiEndpoint(
@@ -152,17 +226,20 @@ export const adminOpsAiLib = {
 
   askOpsAdvisor(params: {
     prompt: string;
+    interfaceDomain?: AiInterfaceDomain;
+    matchAllDomains?: boolean;
     personaId?: string;
     history?: Array<{ role: 'user' | 'model'; text: string }>;
     signal?: AbortSignal;
   }): Promise<DomainAssistantResponse> {
     return invokeInterfaceAiAssistant({
-      interfaceDomain: ADMIN_OPS_AI_DOMAIN,
+      interfaceDomain: params.interfaceDomain || ADMIN_OPS_AI_DOMAIN,
       mode: 'customer_chat',
       prompt: params.prompt,
       activeScreen: 'admin',
       personaId: params.personaId,
       history: params.history,
+      matchAllDomains: params.matchAllDomains,
       signal: params.signal,
     });
   },

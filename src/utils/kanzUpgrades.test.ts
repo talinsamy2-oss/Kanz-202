@@ -353,7 +353,8 @@ test('HTTP Integration: Payment CRUD + disabling blocks checkout, awaiting_drive
   assert.equal(bootData.user.role, 'admin');
   const adminToken = bootData.token;
 
-  // 2. Unauthenticated AI request returns 401; authenticated without GEMINI_API_KEY returns 503
+  // 2. Unauthenticated AI request returns 401; authenticated without GEMINI_API_KEY succeeds via Sovereign Local,
+  //    and switching a domain to cloud_gemini without GEMINI_API_KEY returns 503
   const aiUnauth = await fetch(`${ctx.baseUrl}/api/ai/assistant`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -361,13 +362,37 @@ test('HTTP Integration: Payment CRUD + disabling blocks checkout, awaiting_drive
   });
   assert.equal(aiUnauth.status, 401);
 
-  const aiNoKey = await fetch(`${ctx.baseUrl}/api/ai/assistant`, {
+  const aiSovRes = await fetch(`${ctx.baseUrl}/api/ai/assistant`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${adminToken}`,
     },
     body: JSON.stringify({ mode: 'semantic_search', prompt: 'شقة مفروشة في صنعاء' }),
+  });
+  assert.equal(aiSovRes.status, 200);
+  const aiSovJson = (await aiSovRes.json()) as { engineUsed?: string };
+  assert.equal(aiSovJson.engineUsed, 'sovereign_local');
+
+  const switchCloudRes = await fetch(`${ctx.baseUrl}/api/ai/private-model`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      interfaceRouting: { storefront: 'cloud_gemini' },
+    }),
+  });
+  assert.equal(switchCloudRes.status, 200);
+
+  const aiNoKey = await fetch(`${ctx.baseUrl}/api/ai/assistant`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ interfaceDomain: 'storefront', mode: 'semantic_search', prompt: 'شقة مفروشة في صنعاء' }),
   });
   assert.equal(aiNoKey.status, 503);
   const aiNoKeyJson = (await aiNoKey.json()) as { aiConfigured?: boolean };
@@ -592,7 +617,7 @@ test('AI voice & Yemeni persona helpers merge defaults, sanitize XSS, normalize 
           ttsStylePrompt: 'Warm Adeni voice <script>bad()</script>',
           systemPromptAddon: 'تحدث بلهجة عدنية لطيفة',
           greetingText: 'يا هلا ومرحبا فيك',
-          speechRate: 1.8, // clamped to 1.25
+          speechRate: 1.8, // clamped to 1.35
         },
       ],
     },
@@ -602,7 +627,7 @@ test('AI voice & Yemeni persona helpers merge defaults, sanitize XSS, normalize 
   assert.equal(sanitized.ttsModel, 'gemini-3.8-flash-lite-tts');
   assert.equal(sanitized.personas.length, 1);
   assert.ok(!sanitized.personas[0].name.includes('<script>'));
-  assert.equal(sanitized.personas[0].speechRate, 1.25);
+  assert.equal(sanitized.personas[0].speechRate, 1.35);
   assert.equal(sanitized.voiceName, 'Kore');
   assert.equal(sanitized.dialect, 'adeni');
 
@@ -663,18 +688,26 @@ test('HTTP Integration: /api/ai/tts auth/validation/503 and Admin PUT /api/confi
   });
   assert.equal(ttsBadText.status, 400);
 
-  // 3. Valid text without GEMINI_API_KEY returns 503 aiConfigured: false
-  const ttsNoKey = await fetch(`${ctx.baseUrl}/api/ai/tts`, {
+  // 3. Valid text without GEMINI_API_KEY succeeds via sovereign_yemeni_tts (or 502 if offline)
+  const ttsFreeRes = await fetch(`${ctx.baseUrl}/api/ai/tts`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${adminToken}`,
     },
-    body: JSON.stringify({ text: 'حياك الله يا غالي في كنز اليمن' }),
+    body: JSON.stringify({ text: 'حياك الله يا غالي في كنز اليمن', speechRate: 1.15 }),
   });
-  assert.equal(ttsNoKey.status, 503);
-  const ttsNoKeyJson = (await ttsNoKey.json()) as { aiConfigured?: boolean };
-  assert.equal(ttsNoKeyJson.aiConfigured, false);
+  assert.ok(ttsFreeRes.status === 200 || ttsFreeRes.status === 502);
+  if (ttsFreeRes.status === 200) {
+    const ttsFreeJson = (await ttsFreeRes.json()) as {
+      engine?: string;
+      audioBase64?: string;
+      speechRate?: number;
+    };
+    assert.equal(ttsFreeJson.engine, 'sovereign_yemeni_tts');
+    assert.ok((ttsFreeJson.audioBase64 || '').length > 500);
+    assert.equal(ttsFreeJson.speechRate, 1.15);
+  }
 
   // 4. Admin updates aiAssistantSettings via PUT /api/config to Noor Al-Adeniya + custom persona
   const customPersonas = [

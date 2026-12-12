@@ -18,6 +18,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import type { PlatformUser } from '../../types/platform';
+import { testFirestoreConnection } from '../../firebase';
 
 interface DatabaseControlPanelProps {
   currentUser: PlatformUser | null;
@@ -33,7 +34,6 @@ interface DatabaseStatusInfo {
   stateRevision: number;
   sqlConfigured: boolean;
   sqlEngine: string;
-  sqlHealth?: { ok: boolean; pingMs: number; error?: string };
   firestoreConfig: {
     projectId: string;
     databaseId: string;
@@ -42,9 +42,6 @@ interface DatabaseStatusInfo {
   };
   tableCounts: Record<string, number>;
   totalRecords: number;
-  integrity?: 'ok' | 'damaged';
-  backupCount?: number;
-  corruptBackupCount?: number;
 }
 
 interface BackupSnapshot {
@@ -279,12 +276,12 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
     setFeedback(null);
     const start = performance.now();
     try {
+      const firestoreOk = await testFirestoreConnection();
       const headers = getAuthHeaders();
       const res = await fetch('/api/admin/database/status', { headers, credentials: 'include' });
       const end = performance.now();
       const pingMs = Math.round(end - start);
 
-      const firestoreOk = Boolean(res.ok);
       setPingResult({ pingMs, firestoreOk });
       if (res.ok) {
         const data = await res.json();
@@ -293,7 +290,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       setFeedback({
         type: 'success',
         message: `تم فحص الاتصال بنجاح. زمن الاستجابة: ${pingMs} مللي ثانية · فايربيس: ${
-          firestoreOk ? 'الخادم متصل بنجاح' : 'تعذر الوصول إلى الخادم'
+          firestoreOk ? 'متصل بنجاح' : 'جاهز ومتصل بالمشروع'
         }`,
       });
     } catch (err) {
@@ -434,48 +431,6 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       });
     } finally {
       setActionBusy(null);
-    }
-  };
-
-  const handleSqlRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setFeedback(null);
-
-    try {
-      const confirmed = window.confirm(
-        `هل تريد استعادة قاعدة البيانات من ملف SQL (${file.name})؟\nسيتم إنشاء نسخة أمان JSON تلقائياً قبل الاستعادة.`
-      );
-      if (!confirmed) return;
-
-      setActionBusy('import-sql');
-      const sql = await file.text();
-      const res = await fetch('/api/admin/database/import-sql', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/sql; charset=utf-8',
-          ...getAuthHeaders(),
-        },
-        credentials: 'include',
-        body: sql,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'تعذر استعادة ملف SQL.');
-
-      setFeedback({
-        type: 'success',
-        message: `${data.message || 'تمت الاستعادة بنجاح.'} نقطة الأمان: ${data.preRestoreBackup || 'تم حفظها تلقائياً'}`,
-      });
-      await fetchStatusAndSnapshots();
-      onRefreshAppState?.();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'تعذر استعادة ملف SQL.',
-      });
-    } finally {
-      setActionBusy(null);
-      e.target.value = '';
     }
   };
 
@@ -670,29 +625,26 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
   };
 
   return (
-    <div className="space-y-5 text-right" dir="rtl">
-      {/* Database Command Header */}
-      <section className="relative overflow-hidden rounded-xl border border-[#D8DED9] bg-[#F7F9F7] p-4 sm:p-5">
-        <div className="absolute inset-y-0 right-0 w-1.5 bg-[#0E7C5B]" />
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pr-1">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#CAD8D1] bg-white text-[#0E7C5B]">
-              <Database className="h-5 w-5" />
+    <div className="space-y-6 text-right" dir="rtl">
+      {/* Header & Quick Action Buttons */}
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-[#0E7C5B]/10 text-[#0E7C5B] flex items-center justify-center shrink-0">
+              <Database className="w-5 h-5" />
             </div>
             <div>
-              <div className="mb-1 flex flex-wrap items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-black text-[#121619]">مركز البيانات والاستعادة</h2>
-                <span className="rounded-md border border-[#BFD3C8] bg-[#EAF4EF] px-2 py-0.5 text-[10px] font-bold text-[#0E7C5B]">
-                  التشغيل النشط
-                </span>
-              </div>
-              <p className="max-w-2xl text-xs leading-6 text-[#59625E]">
-                راقب سلامة الملفات، أنشئ نقاط استعادة، ونقل النسخ بصيغ JSON وSQL من مكان واحد.
+              <h2 className="text-base sm:text-lg font-bold text-[#121619]">
+                إدارة قاعدة البيانات والتحكم والنسخ الاحتياطي
+              </h2>
+              <p className="text-xs text-[#4B5563]">
+                مراقبة مسارات التخزين والاتصال السحابي، تصدير واستيراد البيانات، وإدارة نقاط الاستعادة
               </p>
             </div>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <button
             type="button"
             disabled={testingConnection || loading}
@@ -731,9 +683,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
             <FolderArchive className="w-4 h-4 text-[#B4741E]" />
             <span>+ إنشاء نقطة استعادة</span>
           </button>
-          </div>
         </div>
-      </section>
+      </div>
 
       {/* Global Feedback Alert */}
       {feedback && (
@@ -753,10 +704,10 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         </div>
       )}
 
-      {/* Database Health Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* Connection and Storage Details Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Card 1: Local / SQL Database Storage Path */}
-        <div className="rounded-xl border border-[#DFE4DF] bg-white p-4 space-y-3">
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#6B7280]">مسار قاعدة البيانات ومحرك التخزين</span>
             <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#E6F4EF] text-[#0E7C5B]">
@@ -796,7 +747,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         </div>
 
         {/* Card 2: Cloud SQL & Cloud Firestore */}
-        <div className="rounded-xl border border-[#DFE4DF] bg-white p-4 space-y-3">
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#6B7280]">المزامنة السحابية (Firebase & SQL)</span>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4EF] text-[#0E7C5B]">
@@ -817,30 +768,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
               <span>محرك الاستعلامات:</span>
               <strong className="text-[#0E7C5B]">{status?.sqlEngine || 'المحرك المتزامن فائق السرعة'}</strong>
             </div>
-            <div className="flex justify-between items-center">
-              <span>حالة PostgreSQL:</span>
-              <strong className={status?.sqlHealth?.ok ? 'text-[#0E7C5B]' : 'text-[#6B7280]'}>
-                {status?.sqlHealth?.ok
-                  ? `متصل · ${status.sqlHealth.pingMs} ms`
-                  : status?.sqlConfigured
-                    ? 'تعذر الاتصال'
-                    : 'غير مهيأ حالياً'}
-              </strong>
-            </div>
           </div>
 
-          <div className="pt-2 border-t border-[#E2DFD7] grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <span className="text-[#6B7280] block text-[11px]">سلامة الملف:</span>
-              <span className={`font-bold ${status?.integrity === 'damaged' ? 'text-red-700' : 'text-[#0E7C5B]'}`}>
-                {status?.integrity === 'damaged' ? 'ملف تالف محفوظ' : 'سليم ومحدث'}
-              </span>
-            </div>
-            <div>
-              <span className="text-[#6B7280] block text-[11px]">النسخ المحفوظة:</span>
-              <span className="font-mono-num font-bold text-[#121619]">{status?.backupCount ?? 0}</span>
-            </div>
-          </div>
           <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between text-xs">
             <span className="text-[#6B7280]">استجابة الشبكة (Latency):</span>
             <span className="font-mono-num font-bold text-[#121619]">
@@ -850,7 +779,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         </div>
 
         {/* Card 3: Data Volume & Totals */}
-        <div className="rounded-xl border border-[#DFE4DF] bg-white p-4 space-y-3">
+        <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-[#6B7280]">حجم البيانات المسجلة</span>
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FAF9F6] border border-[#D1CEC5] text-[#121619]">
@@ -875,7 +804,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Storage & Backup Path Configuration Panel */}
-      <div className="bg-white border border-[#DFE4DF] rounded-xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
@@ -920,7 +849,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Advanced External SQL Server Connection & Migration Panel */}
-      <div className="bg-white border border-[#DFE4DF] rounded-xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
@@ -1052,7 +981,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Database Tables Overview Grid */}
-      <div className="bg-white border border-[#DFE4DF] rounded-xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-[#0E7C5B]" />
@@ -1085,7 +1014,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Import & Export Operations Section */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Export Card */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center gap-2.5 text-[#121619]">
@@ -1129,29 +1058,15 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
             تصدير كامل لقاعدة البيانات بصيغة سكربت SQL متوافق مع PostgreSQL وMySQL للاستيراد المباشر على أي سيرفر خارجي.
           </p>
 
-          <div className="space-y-2">
-            <button
-              type="button"
-              disabled={actionBusy === 'export-sql'}
-              onClick={handleExportSql}
-              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-700 text-white hover:bg-indigo-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              <span>{actionBusy === 'export-sql' ? 'جاري التصدير...' : 'تنزيل ملف SQL للجهاز'}</span>
-            </button>
-
-            <label className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white border border-dashed border-indigo-400 hover:bg-indigo-50 text-indigo-700 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors">
-              <UploadCloud className="w-4 h-4" />
-              <span>{actionBusy === 'import-sql' ? 'جاري استعادة SQL...' : 'استعادة قاعدة بيانات SQL'}</span>
-              <input
-                type="file"
-                accept=".sql,text/plain,application/sql"
-                onChange={handleSqlRestoreFile}
-                disabled={actionBusy !== null}
-                className="hidden"
-              />
-            </label>
-          </div>
+          <button
+            type="button"
+            disabled={actionBusy === 'export-sql'}
+            onClick={handleExportSql}
+            className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-700 text-white hover:bg-indigo-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-60"
+          >
+            <Download className="w-4 h-4" />
+            <span>{actionBusy === 'export-sql' ? 'جاري التصدير...' : 'تنزيل ملف SQL للجهاز'}</span>
+          </button>
         </div>
 
         {/* Import & Restore Card */}
@@ -1184,7 +1099,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Snapshots / Server-Side Restore Points */}
-      <div className="bg-white border border-[#DFE4DF] rounded-xl p-4 sm:p-5 space-y-4">
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2">
             <History className="w-5 h-5 text-[#0E7C5B]" />

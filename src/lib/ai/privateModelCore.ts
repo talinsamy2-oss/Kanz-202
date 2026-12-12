@@ -538,6 +538,12 @@ export interface DomainAssistantResponse {
   generatedTitle?: string;
   generatedDescription?: string;
   promoOfferText?: string;
+  matchedRule?: {
+    id: string;
+    domain: AiInterfaceDomain | 'all';
+    questionOrPrompt: string;
+    score: number;
+  };
 }
 
 export async function invokeInterfaceAiAssistant(params: {
@@ -559,6 +565,7 @@ export async function invokeInterfaceAiAssistant(params: {
   history?: Array<{ role: 'user' | 'model'; text: string }>;
   imageBase64?: string;
   imageMimeType?: string;
+  matchAllDomains?: boolean;
   signal?: AbortSignal;
 }): Promise<DomainAssistantResponse> {
   const res = await fetch('/api/ai/assistant', {
@@ -576,6 +583,7 @@ export async function invokeInterfaceAiAssistant(params: {
       productTitle: params.productTitle,
       category: params.category,
       history: params.history,
+      ...(params.matchAllDomains ? { matchAllDomains: true } : {}),
       ...(params.imageBase64 && params.imageMimeType
         ? {
             imageBase64: params.imageBase64,
@@ -608,5 +616,6 @@ export async function invokeInterfaceAiAssistant(params: {
     generatedTitle: data.generatedTitle,
     generatedDescription: data.generatedDescription,
     promoOfferText: data.promoOfferText,
+    matchedRule: data.matchedRule,
   };
 }

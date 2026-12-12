@@ -15,13 +15,6 @@ interface AuthenticatedSocket extends WebSocket {
 }
 
 async function startServer() {
-  if (process.env.NODE_ENV === 'production') {
-    const configuredSecret = process.env.SESSION_SECRET?.trim();
-    if (!configuredSecret || configuredSecret.length < 32) {
-      throw new Error('SESSION_SECRET must be configured with at least 32 characters in production');
-    }
-  }
-
   const wsClients = new Set<AuthenticatedSocket>();
 
   const broadcastWsEvent = (event: RealtimeBroadcastEvent) => {

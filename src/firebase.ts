@@ -1,8 +1,23 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  doc,
+  getDocFromServer,
+  initializeFirestore,
+  setLogLevel,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+setLogLevel('error');
+
+const app = initializeApp(firebaseConfig);
+export const db = initializeFirestore(
+  app,
+  {
+    experimentalAutoDetectLongPolling: true,
+  },
+  firebaseConfig.firestoreDatabaseId
+);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 
@@ -63,9 +78,6 @@ export async function testFirestoreConnection(): Promise<boolean> {
     return false;
   }
   try {
-    const { doc, getDocFromServer, getFirestore, setLogLevel } = await import('firebase/firestore');
-    setLogLevel('error');
-    const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {

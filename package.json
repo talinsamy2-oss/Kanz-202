@@ -1,7 +1,6 @@
 {
   "name": "react-example",
   "private": true,
-  "packageManager": "npm@11.16.0",
   "version": "0.0.0",
   "type": "module",
   "scripts": {
@@ -12,10 +11,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "db:generate": "drizzle-kit generate --config=src/db/drizzle.config.ts",
-    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
-    "db:studio": "drizzle-kit studio --config=src/db/drizzle.config.ts",
-    "test": "tsx --test src/utils/*.test.ts",
+    "test": "tsx --test src/utils/*.test.ts src/lib/ai/*.test.ts",
     "check:bundle": "node -e \"const fs=require('fs'),path=require('path');const bad=['abraheemz245222','abraheemz2007@gmail.com','770338281','INITIAL_USERS','scrypt$','x-actor-id','googleVerified'];const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(/\\.(js|html|css|json)$/.test(e.name)){const c=fs.readFileSync(p,'utf8');for(const b of bad)if(c.includes(b)){console.error('LEAK:',b,'in',p);process.exit(1);}}}};walk('dist');console.log('Bundle clean');\""
   },
   "dependencies": {
@@ -34,7 +30,7 @@
     "drizzle-orm": "^0.45.4",
     "eslint": "^10.15.0",
     "express": "^4.21.2",
-    "firebase": "^12.10.0",
+    "firebase": "^13.4.0",
     "firebase-admin": "^14.5.1",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
@@ -51,10 +47,10 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.2",
+    "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0"
   }
 }

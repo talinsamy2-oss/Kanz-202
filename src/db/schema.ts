@@ -2,7 +2,6 @@ import { relations } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
-  index,
   integer,
   jsonb,
   pgTable,
@@ -95,11 +94,7 @@ export const users = pgTable('users', {
   craftEmergencyAvailable: boolean('craft_emergency_available'),
   rating: doublePrecision('rating').notNull().default(5),
   createdAt: text('created_at').notNull(),
-}, (table) => [
-  index('users_phone_idx').on(table.phone),
-  index('users_username_idx').on(table.username),
-  index('users_role_status_idx').on(table.role, table.accountStatus),
-]);
+});
 
 export const categories = pgTable('categories', {
   id: text('id').primaryKey(),
@@ -143,11 +138,7 @@ export const stores = pgTable('stores', {
   businessSettings: jsonb('business_settings').$type<StoreBusinessSettings>(),
   invoiceSeq: integer('invoice_seq').notNull().default(0),
   wholesaleSeq: integer('wholesale_seq').notNull().default(0),
-}, (table) => [
-  index('stores_owner_idx').on(table.ownerId),
-  index('stores_location_idx').on(table.governorate, table.district),
-  index('stores_category_idx').on(table.categoryId, table.subCategoryId),
-]);
+});
 
 export const products = pgTable('products', {
   id: text('id').primaryKey(),
@@ -177,11 +168,7 @@ export const products = pgTable('products', {
   isService: boolean('is_service'),
   estimatedDurationMinutes: integer('estimated_duration_minutes'),
   warrantyIncluded: boolean('warranty_included'),
-}, (table) => [
-  index('products_store_idx').on(table.storeId),
-  index('products_category_idx').on(table.categoryId, table.subCategoryId),
-  index('products_barcode_idx').on(table.barcode),
-]);
+});
 
 export const barcodeCatalog = pgTable('barcode_catalog', {
   barcode: text('barcode').primaryKey(),
@@ -250,12 +237,7 @@ export const orders = pgTable('orders', {
   linkedHarajId: text('linked_haraj_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
-}, (table) => [
-  index('orders_customer_idx').on(table.customerId),
-  index('orders_store_status_idx').on(table.storeId, table.status),
-  index('orders_driver_idx').on(table.driverId),
-  index('orders_created_idx').on(table.createdAt),
-]);
+});
 
 export const craftQuotes = pgTable('craft_quotes', {
   id: text('id').primaryKey(),
@@ -324,10 +306,7 @@ export const chatMessages = pgTable('chat_messages', {
   senderRole: text('sender_role').$type<UserRole>().notNull(),
   text: text('text').notNull(),
   createdAt: text('created_at').notNull(),
-}, (table) => [
-  index('chat_order_created_idx').on(table.orderId, table.createdAt),
-  index('chat_sender_idx').on(table.senderId),
-]);
+});
 
 export const auditLogs = pgTable('audit_logs', {
   id: text('id').primaryKey(),

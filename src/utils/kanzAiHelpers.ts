@@ -574,7 +574,7 @@ export function sanitizeAiPersonaPreset(
     'حياك الله في كنز اليمن! كيف أقدر أساعدك اليوم؟';
   const speechRate =
     typeof obj.speechRate === 'number' && Number.isFinite(obj.speechRate)
-      ? Math.min(1.25, Math.max(0.7, Number(obj.speechRate.toFixed(2))))
+      ? Math.min(1.35, Math.max(0.7, Number(obj.speechRate.toFixed(2))))
       : 1.0;
 
   return {

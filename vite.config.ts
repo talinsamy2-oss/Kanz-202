@@ -58,7 +58,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
           type: 'classic',
         },
       }),
