@@ -3623,6 +3623,51 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
     const totalRecords = Object.values(tableCounts).reduce((a, b) => a + b, 0);
 
+    const sqlConfig = getStoredSqlConfig();
+    const sqlConfigured = Boolean(sqlConfig.host && sqlConfig.database && sqlConfig.user);
+    const checkedAt = new Date().toISOString();
+    let sqlConnection: {
+      status: 'connected' | 'unavailable' | 'not_configured' | 'unsupported';
+      pingMs: number | null;
+      checkedAt: string;
+    } = {
+      status: sqlConfigured ? 'unavailable' : 'not_configured',
+      pingMs: null,
+      checkedAt,
+    };
+
+    if (sqlConfigured && (sqlConfig.driver || 'postgresql') !== 'postgresql') {
+      sqlConnection.status = 'unsupported';
+    } else if (sqlConfigured) {
+      const probeStartedAt = performance.now();
+      const probePool = new Pool({
+        host: String(sqlConfig.host).trim(),
+        port: parseInt(sqlConfig.port, 10) || 5432,
+        database: String(sqlConfig.database).trim(),
+        user: String(sqlConfig.user).trim(),
+        password: sqlConfig.password || process.env.SQL_PASSWORD,
+        ssl: sqlConfig.sslMode === 'require' ? { rejectUnauthorized: false } : false,
+        max: 1,
+        connectionTimeoutMillis: 5000,
+      });
+      try {
+        await probePool.query({ text: 'SELECT 1', query_timeout: 3000 });
+        sqlConnection = {
+          status: 'connected',
+          pingMs: Math.round(performance.now() - probeStartedAt),
+          checkedAt,
+        };
+      } catch {
+        sqlConnection = {
+          status: 'unavailable',
+          pingMs: Math.round(performance.now() - probeStartedAt),
+          checkedAt,
+        };
+      } finally {
+        await probePool.end().catch(() => {});
+      }
+    }
+
     res.json({
       ok: true,
       databaseFilePath: dbFile,
@@ -3630,15 +3675,14 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       fileSizeBytes,
       fileModifiedAt,
       stateRevision,
-      sqlConfigured: isSqlConfigured(),
-      sqlEngine: isSqlConfigured()
+      sqlConfigured,
+      sqlEngine: sqlConfigured
         ? 'PostgreSQL (Cloud SQL Europe)'
         : 'المحرك فائق السرعة المتزامن (JSON + Memory Buffer)',
-      firestoreConfig: {
+      sqlConnection,
+      firebaseAuth: {
         projectId: 'kanz-194f7',
-        databaseId: '(default)',
-        storageBucket: 'kanz-194f7.firebasestorage.app',
-        status: 'connected',
+        status: 'not_probed',
       },
       tableCounts,
       totalRecords,

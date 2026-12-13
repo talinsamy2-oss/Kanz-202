@@ -33,11 +33,14 @@ interface DatabaseStatusInfo {
   stateRevision: number;
   sqlConfigured: boolean;
   sqlEngine: string;
-  firestoreConfig: {
+  sqlConnection: {
+    status: 'connected' | 'unavailable' | 'not_configured' | 'unsupported';
+    pingMs: number | null;
+    checkedAt: string;
+  };
+  firebaseAuth: {
     projectId: string;
-    databaseId: string;
-    storageBucket: string;
-    status: string;
+    status: 'not_probed';
   };
   tableCounts: Record<string, number>;
   totalRecords: number;
@@ -90,7 +93,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Firestore & Ping tests
-  const [pingResult, setPingResult] = useState<{ pingMs: number; firestoreOk: boolean } | null>(null);
+  const [pingResult, setPingResult] = useState<{ apiPingMs: number } | null>(null);
   const [testingConnection, setTestingConnection] = useState(false);
 
   // Import file validation & confirmation
@@ -285,14 +288,19 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       }
 
       const data = await res.json();
-      const firestoreOk = data.firestoreConfig?.status === 'connected';
-      setPingResult({ pingMs, firestoreOk });
+      setPingResult({ apiPingMs: pingMs });
       setStatus(data);
+      const sqlStatus = data.sqlConnection?.status;
+      const sqlMessage = sqlStatus === 'connected'
+        ? `PostgreSQL متصل (${data.sqlConnection.pingMs} مللي ثانية)`
+        : sqlStatus === 'not_configured'
+          ? 'PostgreSQL غير مُعدّ، ويعمل التخزين المحلي'
+          : sqlStatus === 'unsupported'
+            ? 'المحرك المُعدّ غير مدعوم في فحص الاتصال الحالي'
+            : 'تعذر الاتصال بـ PostgreSQL';
       setFeedback({
-        type: 'success',
-        message: `تم فحص الاتصال بنجاح. زمن الاستجابة: ${pingMs} مللي ثانية · فايربيس: ${
-          firestoreOk ? 'متصل بنجاح' : 'جاهز ومتصل بالمشروع'
-        }`,
+        type: sqlStatus === 'unavailable' ? 'error' : 'success',
+        message: `استجابة خدمة الإدارة: ${pingMs} مللي ثانية. ${sqlMessage}. فحص Firebase Auth يتم عند طلب تسجيل الدخول.`,
       });
     } catch (err) {
       setFeedback({
@@ -747,12 +755,24 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           </div>
         </div>
 
-        {/* Card 2: Cloud SQL & Cloud Firestore */}
+        {/* Card 2: SQL and Firebase Auth status */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#6B7280]">المزامنة السحابية (Firebase & SQL)</span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4EF] text-[#0E7C5B]">
-              مشروع kanz-194f7
+            <span className="text-xs font-bold text-[#6B7280]">اتصال PostgreSQL وFirebase Auth</span>
+            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+              status?.sqlConnection.status === 'connected'
+                ? 'bg-[#E6F4EF] text-[#0E7C5B]'
+                : status?.sqlConnection.status === 'unavailable'
+                  ? 'bg-red-50 text-red-700'
+                  : 'bg-[#FAF9F6] text-[#6B7280]'
+            }`}>
+              {status?.sqlConnection.status === 'connected'
+                ? 'PostgreSQL متصل'
+                : status?.sqlConnection.status === 'unavailable'
+                  ? 'PostgreSQL غير متاح'
+                  : status?.sqlConnection.status === 'unsupported'
+                    ? 'محرك غير مدعوم'
+                    : 'PostgreSQL غير مُعدّ'}
             </span>
           </div>
 
@@ -762,8 +782,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
               <strong className="text-[#121619] font-mono-num">kanz-194f7</strong>
             </div>
             <div className="flex justify-between items-center">
-              <span>قاعدة البيانات:</span>
-              <strong className="text-[#121619] font-mono-num">(default)</strong>
+              <span>Firebase Auth:</span>
+              <strong className="text-[#121619]">يُتحقق عند تسجيل الدخول</strong>
             </div>
             <div className="flex justify-between items-center">
               <span>محرك الاستعلامات:</span>
@@ -772,10 +792,19 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           </div>
 
           <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between text-xs">
-            <span className="text-[#6B7280]">استجابة الشبكة (Latency):</span>
+            <span className="text-[#6B7280]">زمن استعلام PostgreSQL:</span>
             <span className="font-mono-num font-bold text-[#121619]">
-              {pingResult ? `${pingResult.pingMs} ms` : 'جاهز للفحص'}
+              {status?.sqlConnection.status === 'connected' && status.sqlConnection.pingMs !== null
+                ? `${status.sqlConnection.pingMs} ms`
+                : status?.sqlConnection.status === 'not_configured'
+                  ? 'غير مُعدّ'
+                  : status?.sqlConnection.status === 'unsupported'
+                    ? 'غير مدعوم'
+                    : 'غير متاح'}
             </span>
+          </div>
+          <div className="text-[11px] text-[#6B7280]">
+            زمن استجابة طلب اللوحة: {pingResult ? `${pingResult.apiPingMs} ms` : 'لم يُفحص بعد'} · Firebase Auth لا يستخدم فحص Firestore هنا.
           </div>
         </div>
 
