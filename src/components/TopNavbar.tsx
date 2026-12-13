@@ -137,7 +137,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const homeSection = visibleNavItems[0]?.id || 'storefront';
 
   return (
-    <header className="sticky top-0 z-40 bg-[#F7F6F2]/95 backdrop-blur-md border-b border-[#E2DFD7]">
+    <header className="kanz-app-header sticky top-0 z-40 backdrop-blur-md border-b shadow-[0_1px_12px_rgba(15,23,42,0.04)]">
       <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
         {/* Zone 1: Sidebar Trigger + Brand Wordmark + Dedicated Role Interface Label */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
@@ -188,10 +188,11 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`kanz-nav-link whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
                   isActive
-                    ? 'text-[#0E7C5B] border-[#0E7C5B] font-semibold'
-                    : 'text-[#4B5563] border-transparent hover:text-[#121619] hover:border-[#D1CEC5]'
+                    ? 'font-bold'
+                    : 'text-[#4B5563] hover:text-[#121619] hover:bg-[#EEF2F0]'
                 }`}
               >
                 {item.label}

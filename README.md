@@ -61,10 +61,19 @@ npx eslint firestore.rules
 
 ### مزامنة GitHub من VS Code
 
+- المستودع الحالي: <https://github.com/talinsamy2-oss/Kanz-20277>
+- AI Studio: <https://aistudio.google.com/apps>
 - `npm run sync:check`: فحص الأنواع والاختبارات وبناء نسخة الإنتاج وفحص الحزمة.
 - `npm run sync:pull`: سحب `main` بتحديث سريع فقط، دون إنشاء merge تلقائي.
 - `npm run sync:push`: دفع commits الموجودة على `main` إلى `origin`؛ لا يحفظ التعديلات المحلية غير المسجلة في commit.
 - `npm run sync:pack`: إنشاء `build/Kanz-194f8-source.zip` من الملفات المسجلة في Git عند `HEAD` فقط.
+
+#### رفع التحديثات إلى AI Studio
+
+1. احفظ التغييرات وسجلها في commit، ثم نفذ `npm run sync:push` بعد تسجيل الدخول إلى GitHub.
+2. افتح <https://aistudio.google.com/apps> وسجل الدخول بالحساب الذي يملك صلاحية المستودع.
+3. استخدم أمر الاستيراد أو الربط بمشروع GitHub واختر المستودع `talinsamy2-oss/Kanz-20277` على فرع `main`.
+4. بعد كل تحديث يُدفع إلى GitHub، أعد استيراد أو مزامنة المشروع من AI Studio حتى تظهر التغييرات الجديدة.
 
 تتوفر الأوامر أيضاً من **Terminal → Run Task** تحت أسماء `Kanz`. بيانات التشغيل في `/data/` وقواعد البيانات والنسخ الاحتياطية وملفات البيئة تبقى مستثناة من Git؛ أما `src/data/` فلم يعد مستثنى بسبب مجلد البيانات الجذري.
 

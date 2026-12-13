@@ -201,6 +201,27 @@ html.kanz-lite-mode .kanz-lite-hide-media {
   border-color: var(--kanz-border, #e2e8f0);
 }
 
+.kanz-app-header {
+  background-color: var(--kanz-header-bg, rgba(248, 250, 252, 0.94));
+  border-color: var(--kanz-border, #e2e8f0);
+  color: var(--kanz-text, #0f172a);
+}
+
+.kanz-nav-link {
+  position: relative;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 10px;
+  padding-inline: 10px;
+}
+
+.kanz-nav-link[aria-current="page"] {
+  background-color: color-mix(in srgb, var(--kanz-accent, #0e7c5b) 10%, transparent);
+  color: var(--kanz-accent, #0e7c5b);
+}
+
 /* Scoped Obsidian Dark Mode surface/text pairs without touching colored CTAs or white-on-dark badges */
 [data-platform-theme="obsidian_dark"] .bg-white {
   background-color: #131920;

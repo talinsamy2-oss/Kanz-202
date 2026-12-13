@@ -551,14 +551,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   };
 
   const handleOpenStoreProducts = (storeId: string) => {
-    setActiveStoreId(storeId);
-    setStoreInnerSearch('');
-    setStoreInnerCatId('all');
-    window.setTimeout(() => {
-      document
-        .getElementById('catalog-section')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
+    setStoreProductsModalId(storeId);
+    setStoreModalSearch('');
+    setStoreModalCategory('all');
   };
 
   useEffect(() => {
@@ -1814,44 +1809,42 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                   />
                 )}
                 <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleOpenStoreProducts(store.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      handleOpenStoreProducts(store.id);
-                    }
-                  }}
-                  aria-label={`فتح منتجات ${store.name}`}
                   className={`${
                     isWideCard
                       ? 'sm:w-44 aspect-4/3 sm:aspect-auto shrink-0'
                       : 'aspect-4/3'
-                  } bg-[#ECEAE3] overflow-hidden relative cursor-pointer`}
+                  } bg-[#ECEAE3] overflow-hidden relative`}
                 >
-                  {!brokenImages[store.id] ? (
-                    <img
-                      src={store.image}
-                      alt={store.name}
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenImages((prev) => ({
-                          ...prev,
-                          [store.id]: true,
-                        }))
-                      }
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-[#4B5563]">
-                      {store.name}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStoreProducts(store.id)}
+                    aria-label={`فتح منتجات ${store.name}`}
+                    className="absolute inset-0 w-full h-full border-0 p-0 bg-transparent cursor-pointer"
+                  >
+                    {!brokenImages[store.id] ? (
+                      <img
+                        src={store.image}
+                        alt={store.name}
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setBrokenImages((prev) => ({
+                            ...prev,
+                            [store.id]: true,
+                          }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="w-full h-full flex items-center justify-center text-xs text-[#4B5563]">
+                        {store.name}
+                      </span>
+                    )}
+                  </button>
                   {storeActiveOffers.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(event) => {
+                        event.stopPropagation();
                         setActiveStoreId(store.id);
                         window.setTimeout(() => {
                           document
@@ -3166,8 +3159,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 )}
               <div className="relative z-10 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start sm:items-center gap-4">
-                  <div
-                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border shrink-0 bg-white/10 flex items-center justify-center"
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStoreProducts(activeSelectedStore.id)}
+                    aria-label={`فتح منتجات ${activeSelectedStore.name}`}
+                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border shrink-0 bg-white/10 flex items-center justify-center cursor-pointer p-0"
                     style={{ borderColor: activeStoreTheme.borderColor }}
                   >
                     {!brokenImages[`banner-logo-${activeSelectedStore.id}`] ? (
@@ -3186,7 +3182,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     ) : (
                       <Store className="w-7 h-7 opacity-80" />
                     )}
-                  </div>
+                  </button>
                   <div className="space-y-1">
                     <div
                       className="text-xs font-semibold flex flex-wrap items-center gap-1.5 sm:gap-2"

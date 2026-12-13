@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_REMOTE_URL = 'https://github.com/abraheemztv-lgtm/Kanz-194f8.git';
+export const DEFAULT_REMOTE_URL = 'https://github.com/talinsamy2-oss/Kanz-20277.git';
 export const DEFAULT_BRANCH = 'main';
 
 const BLOCKED_PATH_PREFIXES = [
@@ -24,7 +24,6 @@ const BLOCKED_EXACT_PATHS = new Set([
 ]);
 
 const SENSITIVE_PATTERNS = [
-  /abraheemz245222/i,
   /scrypt\$[a-f0-9]+\$[a-f0-9]+/i,
   /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /AIzaSy[0-9A-Za-z_-]{33}/,
@@ -213,7 +212,12 @@ function handlePush(cwd, opts) {
   const filesToStage = [];
 
   for (const line of lines) {
-    const rawFile = line.slice(3).trim().replace(/^"|"$/g, '');
+    const normalizedLine = line.trimStart();
+    const separatorIndex = normalizedLine.indexOf(' ');
+    const rawFile = (separatorIndex >= 0
+      ? normalizedLine.slice(separatorIndex + 1)
+      : normalizedLine
+    ).trim().replace(/^"|"$/g, '');
     const targetFile = rawFile.includes(' -> ') ? rawFile.split(' -> ').pop().trim() : rawFile;
     if (isBlockedSyncPath(targetFile)) continue;
     const absPath = path.join(cwd, targetFile);
