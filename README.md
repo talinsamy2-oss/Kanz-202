@@ -1,4 +1,4 @@
-# وصلة اليمن (Waslat Al-Yemen) — دليل التشغيل الآمن والتطوير
+# كنز اليمن (Kanz Al-Yemen) — دليل التشغيل الآمن والتطوير
 
 منصة وساطة وتجارة وتوصيل ذكية تضم بوابات العملاء والتجار وأصحاب المهن والسائقين ولوحة الإدارة المالية والأمنية مع دورة ضمان رباعي الأطراف (Four-Party Escrow) وتتبع GPS وتكامل خرائط Google.
 
@@ -75,8 +75,8 @@ npx eslint firestore.rules
 - تدعم المنصة تغليف الرابط المباشر كحزمة أندرويد أصلية (TWA / Capacitor) عبر الملفات الجاهزة `twa-manifest.json` و`capacitor.config.ts` و`public/.well-known/assetlinks.json`.
 - لبناء حزمة `.apk` فعلية موقّعة (يتطلب بيئة تحتوي على Java 17 وAndroid SDK):
   1. شغّل مسار العمل الجاهز `.github/workflows/build-android-apk.yml` عبر GitHub Actions (أو نفّذ محلياً `npx @bubblewrap/cli build` باستخدام `twa-manifest.json`).
-  2. ضع الملف الناتج في `public/waslat-al-yemen.apk` ليقوم الخادم تلقائياً بفحص توقيع الحزمة (`PK`) وتنزيلها مباشرة عبر `GET /api/app/download.apk` بصيغة `application/vnd.android.package-archive` من زر **"تحميل تطبيق APK"** أعلى الصفحة الرئيسية.
-  3. أو أضف رابط التحميل المباشر (`https://.../waslat-al-yemen.apk`) في **لوحة التحكم ← العمولات والإعدادات ← رابط ملف تطبيق الأندرويد المباشر (APK)** (أو المتغير البيئي `APK_DOWNLOAD_URL`).
+  2. ضع الملف الناتج في `public/kanz-al-yemen.apk` ليقوم الخادم تلقائياً بفحص توقيع الحزمة (`PK`) وتنزيلها مباشرة عبر `GET /api/app/download.apk` بصيغة `application/vnd.android.package-archive` من زر **"تحميل تطبيق APK"** أعلى الصفحة الرئيسية.
+  3. أو أضف رابط التحميل المباشر (`https://.../kanz-al-yemen.apk`) في **لوحة التحكم ← العمولات والإعدادات ← رابط ملف تطبيق الأندرويد المباشر (APK)** (أو المتغير البيئي `APK_DOWNLOAD_URL`).
 - **مزامنة التحديثات التلقائية**:
   - التطبيق يغلف الرابط المباشر المنشور، وتعمل مزامنة التحديثات تلقائياً في الخلفية عبر Server-Sent Events (`/api/events/stream`) وفحص الإصدار (`/api/sync/version`) وService Worker (`registerType: 'autoUpdate'` مع `skipWaiting` و`clientsClaim`) دون الحاجة لإعادة تثبيت التطبيق بعد كل تحديث.
 

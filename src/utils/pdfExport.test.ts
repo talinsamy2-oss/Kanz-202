@@ -169,7 +169,7 @@ test('Document specs build invoice, contact ledger statement, financial report &
     {
       id: 'tx-1',
       actorUserId: 'usr-1',
-      fromUser: 'منصة وصلة',
+      fromUser: 'منصة كنز اليمن',
       toUser: 'كابتن علي',
       walletProvider: 'jaib',
       referenceCode: 'REF-101',

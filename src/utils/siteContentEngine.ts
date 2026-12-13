@@ -13,7 +13,7 @@ export const DEFAULT_SITE_CONTENT: SiteContentConfig = {
   siteName: 'كنز اليمن',
   siteTagline: 'التجارة، العقارات، الحراج، النقل، والخدمات الحرفية',
   siteLogoUrl: '/icon.svg',
-  supportPhone: '770000001',
+  supportPhone: '770338281',
   supportEmail: 'support@kanz-ye.com',
   supportAddress: 'صنعاء · أمانة العاصمة · تغطية 22 محافظة يمنية',
   footerAboutText:

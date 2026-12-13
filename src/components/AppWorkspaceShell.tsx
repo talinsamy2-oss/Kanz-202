@@ -476,7 +476,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           aria-pressed={easyMode}
           title="الوضع الميسّر لكبار السن وذوي التعليم المحدود"
           aria-label="الوضع الميسّر"
-          className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] text-xs font-extrabold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] text-xs font-extrabold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
             easyMode
               ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
               : 'bg-[#ECFDF5] text-[#065F46] border-[#0E7C5B]/40'

@@ -507,7 +507,7 @@ export const PaymentMethodsManagerPanel: React.FC<
                 type="text"
                 value={formAccount}
                 onChange={(e) => setFormAccount(e.target.value)}
-                placeholder="770000001"
+                placeholder="770338281"
                 className="w-full px-3 py-2 text-xs bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl font-mono-num"
               />
             </div>

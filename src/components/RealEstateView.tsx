@@ -2464,7 +2464,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
                       required
                       value={contactPhone}
                       onChange={(e) => setContactPhone(e.target.value)}
-                      placeholder="مثال: 770000001"
+                      placeholder="مثال: 770338281"
                       className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono-num"
                     />
                   </div>

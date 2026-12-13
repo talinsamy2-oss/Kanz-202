@@ -2270,7 +2270,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     platformJaibAccount: e.target.value,
                   })
                 }
-                placeholder="770000001"
+                placeholder="770338281"
                 className="w-full px-3.5 py-2.5 text-sm bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg font-mono-num"
               />
             </div>
@@ -2292,7 +2292,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     platformOneCashAccount: e.target.value,
                   })
                 }
-                placeholder="770000001"
+                placeholder="770338281"
                 className="w-full px-3.5 py-2.5 text-sm bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg font-mono-num"
               />
             </div>

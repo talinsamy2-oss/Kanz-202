@@ -255,7 +255,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               aria-pressed={easyMode}
               title="الوضع الميسّر لكبار السن وذوي التعليم المحدود"
               aria-label="الوضع الميسّر"
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-extrabold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-extrabold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
                 easyMode
                   ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
                   : 'bg-[#ECFDF5] text-[#065F46] border-[#0E7C5B]/40 hover:bg-[#D1FAE5]'

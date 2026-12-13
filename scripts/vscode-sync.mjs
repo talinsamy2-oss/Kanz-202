@@ -1,0 +1,275 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DEFAULT_REMOTE_URL = 'https://github.com/abraheemztv-lgtm/Kanz-194f8.git';
+export const DEFAULT_BRANCH = 'main';
+
+const BLOCKED_PATH_PREFIXES = [
+  'data/',
+  'dist/',
+  'dev-dist/',
+  'node_modules/',
+  '.aistudio/',
+  '.gmp_cache/',
+  '.playwright-cli/',
+];
+
+const BLOCKED_EXACT_PATHS = new Set([
+  '.env',
+  '.env.local',
+  '.env.production',
+  '.env.development',
+]);
+
+const SENSITIVE_PATTERNS = [
+  /abraheemz245222/i,
+  /scrypt\$[a-f0-9]+\$[a-f0-9]+/i,
+  /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+  /AIzaSy[0-9A-Za-z_-]{33}/,
+];
+
+export function isBlockedSyncPath(rawPath) {
+  const normalized = String(rawPath || '')
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '');
+  if (!normalized) return true;
+  if (BLOCKED_EXACT_PATHS.has(normalized) || normalized.startsWith('.env.')) {
+    return normalized !== '.env.example';
+  }
+  return BLOCKED_PATH_PREFIXES.some(
+    (prefix) => normalized === prefix.slice(0, -1) || normalized.startsWith(prefix)
+  );
+}
+
+export function detectSensitiveContent(text) {
+  const input = String(text || '');
+  for (const regex of SENSITIVE_PATTERNS) {
+    if (regex.test(input)) {
+      return regex.source;
+    }
+  }
+  return null;
+}
+
+export function sanitizeCommitMessage(raw) {
+  const cleaned = String(raw || '')
+    .replace(/[\r\n]+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  return cleaned || `sync: update from workspace (${new Date().toISOString().slice(0, 16)})`;
+}
+
+export function buildGitRemoteUrl(rawRemote) {
+  const value = String(rawRemote || DEFAULT_REMOTE_URL).trim();
+  if (!value) return DEFAULT_REMOTE_URL;
+  return value;
+}
+
+export function parseSyncCliArgs(argv) {
+  const args = Array.isArray(argv) ? argv : [];
+  const command = (args[0] && !args[0].startsWith('-') ? args[0] : 'status').toLowerCase();
+  let remote = process.env.KANZ_GIT_REMOTE || DEFAULT_REMOTE_URL;
+  let branch = process.env.KANZ_GIT_BRANCH || DEFAULT_BRANCH;
+  let message = '';
+  let verify = false;
+  let strict = false;
+
+  for (let i = 1; i < args.length; i += 1) {
+    const arg = args[i];
+    if ((arg === '--remote' || arg === '-r') && args[i + 1]) {
+      remote = args[++i];
+    } else if ((arg === '--branch' || arg === '-b') && args[i + 1]) {
+      branch = args[++i];
+    } else if ((arg === '--message' || arg === '-m') && args[i + 1]) {
+      message = args[++i];
+    } else if (arg === '--verify') {
+      verify = true;
+    } else if (arg === '--strict') {
+      strict = true;
+    }
+  }
+
+  return {
+    command,
+    remote: buildGitRemoteUrl(remote),
+    branch: branch.trim() || DEFAULT_BRANCH,
+    message: sanitizeCommitMessage(message),
+    verify,
+    strict,
+  };
+}
+
+function runGit(args, cwd, allowFail = false) {
+  const res = spawnSync('git', ['-c', `safe.directory=${cwd}`, ...args], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+  if (res.status !== 0 && !allowFail) {
+    const msg = (res.stderr || res.stdout || `git ${args.join(' ')} failed`).trim();
+    throw new Error(msg);
+  }
+  return {
+    status: res.status ?? 1,
+    stdout: (res.stdout || '').trim(),
+    stderr: (res.stderr || '').trim(),
+  };
+}
+
+function ensureGitRepoAndRemote(cwd, remoteUrl, branch) {
+  const gitDir = path.join(cwd, '.git');
+  if (!fs.existsSync(gitDir)) {
+    runGit(['init', '-b', branch], cwd);
+  }
+  const existing = runGit(['remote', 'get-url', 'origin'], cwd, true);
+  if (existing.status !== 0) {
+    runGit(['remote', 'add', 'origin', remoteUrl], cwd);
+  } else if (existing.stdout !== remoteUrl) {
+    runGit(['remote', 'set-url', 'origin', remoteUrl], cwd);
+  }
+}
+
+function getRepoStatusSummary(cwd, branch) {
+  const fetchRes = runGit(['fetch', 'origin', branch], cwd, true);
+  const fetchOk = fetchRes.status === 0;
+  const porcelain = runGit(['status', '--porcelain'], cwd, true).stdout;
+  const localChanges = porcelain ? porcelain.split('\n').filter(Boolean) : [];
+  const headCheck = runGit(['rev-parse', '--verify', 'HEAD'], cwd, true);
+  let incoming = [];
+  let outgoing = [];
+  if (fetchOk && headCheck.status === 0) {
+    const inLog = runGit(['log', '--oneline', `HEAD..origin/${branch}`], cwd, true).stdout;
+    const outLog = runGit(['log', '--oneline', `origin/${branch}..HEAD`], cwd, true).stdout;
+    incoming = inLog ? inLog.split('\n').filter(Boolean) : [];
+    outgoing = outLog ? outLog.split('\n').filter(Boolean) : [];
+  }
+  return { fetchOk, fetchError: fetchRes.stderr, localChanges, incoming, outgoing };
+}
+
+function runCommandOrThrow(cmd, args, cwd) {
+  execFileSync(cmd, args, { cwd, stdio: 'inherit' });
+}
+
+function handleStatus(cwd, opts) {
+  ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
+  const summary = getRepoStatusSummary(cwd, opts.branch);
+  console.log(`=== Kanz VS Code Sync (${opts.remote} [${opts.branch}]) ===`);
+  console.log(`Fetch status : ${summary.fetchOk ? 'connected' : `unreachable (${summary.fetchError})`}`);
+  console.log(`Incoming     : ${summary.incoming.length} commit(s)`);
+  for (const line of summary.incoming) console.log(`  <- ${line}`);
+  console.log(`Outgoing     : ${summary.outgoing.length} commit(s)`);
+  for (const line of summary.outgoing) console.log(`  -> ${line}`);
+  console.log(`Local changes: ${summary.localChanges.length} file(s)`);
+  for (const line of summary.localChanges.slice(0, 30)) console.log(`  * ${line}`);
+}
+
+function handlePull(cwd, opts) {
+  ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
+  const summary = getRepoStatusSummary(cwd, opts.branch);
+  if (!summary.fetchOk) {
+    throw new Error(`تعذر الاتصال بالمستودع (${opts.remote}): ${summary.fetchError}`);
+  }
+
+  const headCheck = runGit(['rev-parse', '--verify', 'HEAD'], cwd, true);
+  if (headCheck.status !== 0) {
+    runGit(['reset', '--mixed', `origin/${opts.branch}`], cwd);
+    console.log(`Linked workspace baseline to origin/${opts.branch}.`);
+    return;
+  }
+
+  let stashed = false;
+  if (summary.localChanges.length > 0) {
+    if (opts.strict) {
+      throw new Error('توجد تعديلات محلية غير محفوظة. أزل --strict أو احفظ التعديلات أولاً.');
+    }
+    runGit(['stash', 'push', '--include-untracked', '-m', 'kanz-auto-sync-stash'], cwd);
+    stashed = true;
+  }
+
+  try {
+    runGit(['merge', '--no-edit', `origin/${opts.branch}`], cwd);
+    console.log(`Successfully pulled updates from origin/${opts.branch}.`);
+  } finally {
+    if (stashed) {
+      const popRes = runGit(['stash', 'pop'], cwd, true);
+      if (popRes.status !== 0) {
+        console.warn('تنبيه: تعارض تلقائي أثناء استعادة التعديلات المحلية (git stash pop). راجع الملفات المتعارضة في VS Code.');
+      }
+    }
+  }
+
+  if (opts.verify) {
+    runCommandOrThrow('npm', ['run', 'lint'], cwd);
+  }
+}
+
+function handlePush(cwd, opts) {
+  ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
+  const statusOut = runGit(['status', '--porcelain'], cwd).stdout;
+  const lines = statusOut ? statusOut.split('\n').filter(Boolean) : [];
+  const filesToStage = [];
+
+  for (const line of lines) {
+    const rawFile = line.slice(3).trim().replace(/^"|"$/g, '');
+    const targetFile = rawFile.includes(' -> ') ? rawFile.split(' -> ').pop().trim() : rawFile;
+    if (isBlockedSyncPath(targetFile)) continue;
+    const absPath = path.join(cwd, targetFile);
+    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+      const content = fs.readFileSync(absPath, 'utf8');
+      const leak = detectSensitiveContent(content);
+      if (leak) {
+        throw new Error(`Security block: sensitive pattern (${leak}) found in ${targetFile}`);
+      }
+    }
+    filesToStage.push(targetFile);
+  }
+
+  if (filesToStage.length > 0) {
+    for (const file of filesToStage) {
+      runGit(['add', '--', file], cwd);
+    }
+    runGit(['commit', '-m', opts.message], cwd);
+  }
+
+  runGit(['push', '-u', 'origin', opts.branch], cwd);
+  console.log(`Pushed local updates to origin/${opts.branch}.`);
+}
+
+function handleDiff(cwd, opts) {
+  ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
+  runGit(['fetch', 'origin', opts.branch], cwd, true);
+  const stat = runGit(['diff', '--stat', `origin/${opts.branch}`], cwd, true);
+  console.log(stat.stdout || `Workspace matches origin/${opts.branch} (clean).`);
+}
+
+function handlePack(cwd, opts) {
+  ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
+  runGit(['fetch', 'origin', opts.branch], cwd, true);
+  const diffRes = runGit(['diff', `origin/${opts.branch}`], cwd, true);
+  const outFile = path.join(cwd, `kanz-updates-${new Date().toISOString().slice(0, 10)}.patch`);
+  fs.writeFileSync(outFile, diffRes.stdout + '\n', 'utf8');
+  console.log(`Exported patch file: ${path.basename(outFile)} (${diffRes.stdout.length} bytes)`);
+}
+
+export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
+  const opts = parseSyncCliArgs(argv);
+  if (opts.command === 'status') return handleStatus(cwd, opts);
+  if (opts.command === 'pull') return handlePull(cwd, opts);
+  if (opts.command === 'push') return handlePush(cwd, opts);
+  if (opts.command === 'diff') return handleDiff(cwd, opts);
+  if (opts.command === 'pack') return handlePack(cwd, opts);
+  throw new Error(`أمر غير معروف: ${opts.command}. الأوامر المتاحة: status | pull | push | diff | pack`);
+}
+
+const currentFile = fileURLToPath(import.meta.url);
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFile)) {
+  try {
+    runCli();
+  } catch (err) {
+    console.error(`[vscode-sync] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}

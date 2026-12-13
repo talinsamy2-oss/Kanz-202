@@ -712,10 +712,33 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       typeof parsed.config?.taxVatPercent === 'number'
         ? Math.min(30, Math.max(0, parsed.config.taxVatPercent))
         : 0,
-    paymentMethods: mergePaymentMethods(
-      parsed.config?.paymentMethods,
-      parsed.config
-    ),
+    supportWhatsappNumber:
+      !parsed.config?.supportWhatsappNumber ||
+      parsed.config.supportWhatsappNumber === '967770000001'
+        ? '967770338281'
+        : parsed.config.supportWhatsappNumber,
+    platformJaibAccount:
+      !parsed.config?.platformJaibAccount ||
+      parsed.config.platformJaibAccount === '770000001'
+        ? '770338281'
+        : parsed.config.platformJaibAccount,
+    platformOneCashAccount:
+      !parsed.config?.platformOneCashAccount ||
+      parsed.config.platformOneCashAccount === '770000001'
+        ? '770338281'
+        : parsed.config.platformOneCashAccount,
+    paymentMethods: mergePaymentMethods(parsed.config?.paymentMethods, {
+      platformJaibAccount:
+        !parsed.config?.platformJaibAccount ||
+        parsed.config.platformJaibAccount === '770000001'
+          ? '770338281'
+          : parsed.config.platformJaibAccount,
+      platformOneCashAccount:
+        !parsed.config?.platformOneCashAccount ||
+        parsed.config.platformOneCashAccount === '770000001'
+          ? '770338281'
+          : parsed.config.platformOneCashAccount,
+    }),
     siteContent: (() => {
       const merged = mergeSiteContent(parsed.config?.siteContent);
       if (merged.siteName === 'وصلة اليمن' || !merged.siteName) {
@@ -732,6 +755,31 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       }
       if (merged.footerAboutText?.includes('منصة وصلة اليمن')) {
         merged.footerAboutText = merged.footerAboutText.replace(/منصة وصلة اليمن/g, 'منصة كنز اليمن');
+      }
+      if (merged.supportPhone === '770000001' || !merged.supportPhone) {
+        merged.supportPhone = DEFAULT_SITE_CONTENT.supportPhone;
+      }
+      if (merged.supportEmail?.includes('wasla')) {
+        merged.supportEmail = DEFAULT_SITE_CONTENT.supportEmail;
+      }
+      if (merged.harajKicker?.includes('وصلة اليمن')) {
+        merged.harajKicker = merged.harajKicker.replace(/وصلة اليمن/g, 'كنز اليمن');
+      }
+      if (merged.transportKicker?.includes('وصلة اليمن')) {
+        merged.transportKicker = merged.transportKicker.replace(/وصلة اليمن/g, 'كنز اليمن');
+      }
+      if (merged.storefrontKicker?.includes('وصلة اليمن')) {
+        merged.storefrontKicker = merged.storefrontKicker.replace(/وصلة اليمن/g, 'كنز اليمن');
+      }
+      if (Array.isArray(merged.authShowcaseSlides)) {
+        merged.authShowcaseSlides = merged.authShowcaseSlides.map((slide) => ({
+          ...slide,
+          caption: slide.caption
+            ? slide.caption
+                .replace(/سوق وصلة اليمن/g, 'كنز اليمن')
+                .replace(/وصلة اليمن/g, 'كنز اليمن')
+            : slide.caption,
+        }));
       }
       return merged;
     })(),
@@ -789,6 +837,12 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     if (isExposedLegacyAdmin || rest.role === 'admin') {
       rest.username = rest.username === 'admin.demo' ? 'Abraheemz' : (rest.username || 'Abraheemz');
       rest.email = rest.email || 'abraheemz2007@gmail.com';
+      if (!rest.phone || rest.phone === '770000001') {
+        rest.phone = '770338281';
+      }
+      if (!rest.walletNumber || rest.walletNumber === '770000001') {
+        rest.walletNumber = '770338281';
+      }
       if (adminBootPass && validateStrongPassword(adminBootPass).valid) {
         nextPasswordHash = hashPassword(adminBootPass);
         mustResetPassword = false;
@@ -872,14 +926,27 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     ...log,
     action: (log.action || '')
       .replaceAll('abraheemz245222', 'admin.demo')
-      .replaceAll('abraheemz2007@gmail.com', 'admin@wasla-dev.local'),
+      .replaceAll('abraheemz2007@gmail.com', 'admin@kanz-ye.local'),
     target: (log.target || '')
       .replaceAll('abraheemz245222', 'admin.demo')
-      .replaceAll('abraheemz2007@gmail.com', 'admin@wasla-dev.local'),
+      .replaceAll('abraheemz2007@gmail.com', 'admin@kanz-ye.local'),
+  }));
+
+  parsed.transactions = (parsed.transactions || []).map((tx) => ({
+    ...tx,
+    toUser: tx.toUser?.includes('وصلة اليمن')
+      ? tx.toUser.replace(/وصلة اليمن/g, 'كنز اليمن')
+      : tx.toUser,
   }));
 
   parsed.stores.forEach((store) => {
     ensureStoreBusinessDefaults(parsed, store);
+    if (store.businessSettings?.receiptFooterNote?.includes('وصلة')) {
+      store.businessSettings.receiptFooterNote =
+        store.businessSettings.receiptFooterNote
+          .replace(/وصلة اليمن/g, 'كنز اليمن')
+          .replace(/وصلة أعمال/g, 'كنز أعمال');
+    }
   });
 
   return parsed;
@@ -2500,8 +2567,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           id: `usr-admin-${Date.now()}`,
           username: (identifier || 'admin.demo').trim(),
           name: 'مدير النظام العام',
-          phone: '770000001',
-          email: 'admin@wasla-dev.local',
+          phone: '770338281',
+          email: 'admin@kanz-ye.local',
           role: 'admin',
           staffTitle: 'المدير العام والمالك',
           permissions: [...ALL_PERMISSIONS],
@@ -2511,7 +2578,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           accountStatus: 'active',
           walletBalance: 0,
           preferredWallet: 'jaib',
-          walletNumber: '770000001',
+          walletNumber: '770338281',
           rating: 5,
           tokenVersion: 1,
           createdAt: new Date().toISOString(),
@@ -3752,7 +3819,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     );
 
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const filename = `wasla-database-backup-${ts}.json`;
+    const filename = `kanz-database-backup-${ts}.json`;
 
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -3776,7 +3843,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     };
 
     let sqlDump = `-- ==========================================================\n`;
-    sqlDump += `-- Kanz Al-Yemen / Wasla Complete SQL Database Dump\n`;
+    sqlDump += `-- Kanz Al-Yemen Complete SQL Database Dump\n`;
     sqlDump += `-- Exported At: ${new Date().toISOString()}\n`;
     sqlDump += `-- Exported By: ${actor.name} (${actor.phone})\n`;
     sqlDump += `-- ==========================================================\n\n`;
@@ -7239,8 +7306,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         amountYer: order.financials.totalCustomerPayable,
         merchantAccount:
           normalized === 'onecash'
-            ? db.config.platformOneCashAccount || '770000001'
-            : db.config.platformJaibAccount || '770000001',
+            ? db.config.platformOneCashAccount || '770338281'
+            : db.config.platformJaibAccount || '770338281',
       });
 
       order.doorstepPaymentRef = qrPayload.paymentReference;

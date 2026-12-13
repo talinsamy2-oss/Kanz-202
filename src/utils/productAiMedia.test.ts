@@ -69,7 +69,7 @@ async function startAiMediaTestServer(options?: {
     mediaDir,
     merchPhone: merch?.phone || '777300400',
     custPhone: cust?.phone || '777100200',
-    adminPhone: admin?.phone || '770000001',
+    adminPhone: admin?.phone || '770338281',
     cleanup: () =>
       new Promise<void>((resolve) => {
         server.close(() => {

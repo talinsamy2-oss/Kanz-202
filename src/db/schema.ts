@@ -334,7 +334,7 @@ export const platformSettings = pgTable('platform_settings', {
 });
 
 // ==========================================
-// «وصلة أعمال» & «لوحة تحكم مدير المتجر» Tables
+// «كنز أعمال» & «لوحة تحكم مدير المتجر» Tables
 // ==========================================
 
 export const storeMembers = pgTable('store_members', {

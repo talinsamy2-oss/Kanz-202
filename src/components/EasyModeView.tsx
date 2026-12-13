@@ -762,9 +762,9 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
             <button
               type="button"
               onClick={onExitEasyMode}
-              className="inline-flex items-center gap-2 px-4 py-3 min-h-[48px] bg-[#F7F6F2] border-2 border-[#D1CEC5] text-[#121619] text-sm font-bold rounded-2xl hover:bg-[#EEECE6] cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-3 min-h-[48px] bg-[#FEF3C7] border-2 border-[#D4A459] text-[#78350F] text-sm font-extrabold rounded-2xl hover:bg-[#FDE68A] cursor-pointer shadow-xs"
             >
-              <span>الوضع الكامل</span>
+              <span>الوضع الكامل (الخبراء)</span>
             </button>
           </div>
         </div>
@@ -821,6 +821,39 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
             <MessageCircle className="w-6 h-6 shrink-0" />
             <span>مساعدة واتساب فورية</span>
           </a>
+        </div>
+
+        {/* Universal Quick Navigation Pill Bar */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2DFD7]">
+          <span className="text-xs font-bold text-[#4B5563]">التنقل السريع:</span>
+          {[
+            { id: 'hub', label: 'الرئيسية', icon: '🏠' },
+            { id: 'buy', label: 'المتاجر والشراء', icon: '🛍️' },
+            { id: 'craft', label: 'صيانة ومهن', icon: '🔨' },
+            { id: 'transport', label: 'النقل والشحن', icon: '🚚' },
+            { id: 'track', label: 'تتبع الطلبات', icon: '📦' },
+            { id: 'haraj', label: 'سوق الحراج', icon: '🏷️' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id as EasyModeTab);
+                if (tab.id !== 'buy') {
+                  setSearchQuery('');
+                  setSelectedShortcutId('all');
+                }
+              }}
+              className={`px-3.5 py-2 min-h-[40px] rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-1.5 cursor-pointer transition-all ${
+                activeTab === tab.id
+                  ? 'bg-[#0E7C5B] text-white shadow-sm'
+                  : 'bg-[#F7F6F2] border border-[#D1CEC5] text-[#121619] hover:bg-[#EEECE6]'
+              }`}
+            >
+              <span>{tab.icon}</span>
+              <span>{tab.label}</span>
+            </button>
+          ))}
         </div>
 
         {/* Live Spoken Caption Box (always readable visually alongside voice output) */}
@@ -2140,8 +2173,8 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
                           const account =
                             selectedPm?.accountNumber ||
                             (paymentMethod === 'onecash'
-                              ? config.platformOneCashAccount || '770000001'
-                              : config.platformJaibAccount || '770000001');
+                              ? config.platformOneCashAccount || '770338281'
+                              : config.platformJaibAccount || '770338281');
                           return (
                             <div className="text-xs text-[#4B5563] space-y-1">
                               <div>

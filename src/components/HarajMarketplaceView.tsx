@@ -1842,8 +1842,8 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                         const account =
                           selectedPm?.accountNumber ||
                           (escrowPayMethod === 'onecash'
-                            ? config.platformOneCashAccount || '770000001'
-                            : config.platformJaibAccount || '770000001');
+                            ? config.platformOneCashAccount || '770338281'
+                            : config.platformJaibAccount || '770338281');
                         return (
                           <div className="text-[11px] text-[#4B5563] space-y-1">
                             <div>

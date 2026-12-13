@@ -390,7 +390,7 @@ test('Security Integration Suite: Auth, RBAC, State Scoping, Wallet Escrow, OTP,
       Authorization: `Bearer ${bootData.token}`,
     },
     body: JSON.stringify({
-      apkDownloadUrl: 'https://cdn.example.com/waslat-al-yemen.apk',
+      apkDownloadUrl: 'https://cdn.example.com/kanz-al-yemen.apk',
     }),
   });
   assert.equal(goodApkCfgRes.status, 200);
@@ -410,7 +410,7 @@ test('Security Integration Suite: Auth, RBAC, State Scoping, Wallet Escrow, OTP,
   assert.equal(updatedApkJson.available, true);
   assert.equal(
     updatedApkJson.downloadUrl,
-    'https://cdn.example.com/waslat-al-yemen.apk'
+    'https://cdn.example.com/kanz-al-yemen.apk'
   );
   assert.equal(updatedApkJson.source, 'admin_config');
 
@@ -421,7 +421,7 @@ test('Security Integration Suite: Auth, RBAC, State Scoping, Wallet Escrow, OTP,
   assert.equal(redirectApkRes.status, 302);
   assert.equal(
     redirectApkRes.headers.get('location'),
-    'https://cdn.example.com/waslat-al-yemen.apk'
+    'https://cdn.example.com/kanz-al-yemen.apk'
   );
 });
 
@@ -458,7 +458,7 @@ test('APK Download Endpoint rejects missing/corrupted files and serves valid PK 
   assert.equal(missingRes.status, 404);
 
   // 2. Corrupted/fake HTML file named .apk is rejected (never served to Android phones)
-  const apkPath = path.join(apkPublicDir, 'waslat-al-yemen.apk');
+  const apkPath = path.join(apkPublicDir, 'kanz-al-yemen.apk');
   fs.writeFileSync(
     apkPath,
     '<!DOCTYPE html><html><body>Fake APK</body></html>'.repeat(4)
@@ -494,7 +494,7 @@ test('APK Download Endpoint rejects missing/corrupted files and serves valid PK 
   );
   assert.match(
     downloadRes.headers.get('content-disposition') || '',
-    /waslat-al-yemen\.apk/
+    /kanz-al-yemen\.apk/
   );
   const downloadedBuf = Buffer.from(await downloadRes.arrayBuffer());
   assert.equal(downloadedBuf.length, validZipBytes.length);

@@ -1068,7 +1068,7 @@ test('Wasla Business Phase 4 Integration: Custom Invoice Items, VAT/Returns Tria
 
   const merch1Token = await ctx.loginAs('773445566', 'Merch1Pass#2026');
   const cust1Token = await ctx.loginAs('771223344', 'Cust1Pass#2026');
-  const adminToken = await ctx.loginAs('770000001', 'AdminPass#2026');
+  const adminToken = await ctx.loginAs('770338281', 'AdminPass#2026');
 
   // 1. Product creation & edit with image + videoUrl + barcode catalog sync
   const mediaImg = 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=800&q=80';
@@ -1264,7 +1264,7 @@ test('Database Control Panel: status reporting, 24 tables, export, snapshots, im
   adminUser.passwordHash = hashPassword('AdminPass#2026');
   adminUser.mustResetPassword = false;
 
-  const adminToken = await ctx.loginAs('770000001', 'AdminPass#2026');
+  const adminToken = await ctx.loginAs('770338281', 'AdminPass#2026');
   const merchToken = await ctx.loginAs('773445566', 'Merch1Pass#2026');
 
   // 1. Non-admin is strictly forbidden

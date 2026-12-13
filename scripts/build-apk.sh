@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "=== Waslat Al-Yemen Android APK Builder ==="
+echo "=== Kanz Al-Yemen Android APK Builder ==="
 
 if ! command -v java >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; then
   echo "ERROR: Java 17 JDK (java & keytool) is required to compile an Android .apk."
@@ -20,9 +20,9 @@ fi
 
 LIVE_URL="${1:-https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app}"
 BUILD_DIR="$ROOT_DIR/.twa-build"
-KEYSTORE_PATH="$BUILD_DIR/wasla-release.keystore"
-KEY_ALIAS="${ANDROID_KEY_ALIAS:-wasla-key}"
-KEYSTORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-wasla-local-build}"
+KEYSTORE_PATH="$BUILD_DIR/kanz-release.keystore"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-kanz-key}"
+KEYSTORE_PASS="${ANDROID_KEYSTORE_PASSWORD:-kanz-local-build}"
 KEY_PASS="${ANDROID_KEY_PASSWORD:-$KEYSTORE_PASS}"
 
 mkdir -p "$BUILD_DIR" public
@@ -35,7 +35,7 @@ if [ ! -f "$KEYSTORE_PATH" ]; then
     -keyalg RSA -keysize 2048 -validity 3650 \
     -storepass "$KEYSTORE_PASS" \
     -keypass "$KEY_PASS" \
-    -dname "CN=Waslat Al-Yemen, OU=Mobile, O=WaslatAlYemen, L=Sanaa, C=YE"
+    -dname "CN=Kanz Al-Yemen, OU=Mobile, O=KanzAlYemen, L=Sanaa, C=YE"
 fi
 
 node -e "
@@ -54,5 +54,5 @@ cd "$BUILD_DIR"
 npx --yes @bubblewrap/cli update --skipPwaValidation
 BUBBLEWRAP_KEYSTORE_PASSWORD="$KEYSTORE_PASS" BUBBLEWRAP_KEY_PASSWORD="$KEY_PASS" npx --yes @bubblewrap/cli build
 
-cp "$BUILD_DIR/app-release-signed.apk" "$ROOT_DIR/public/waslat-al-yemen.apk"
-echo "SUCCESS: Built signed APK at public/waslat-al-yemen.apk (served live at /api/app/download.apk)"
+cp "$BUILD_DIR/app-release-signed.apk" "$ROOT_DIR/public/kanz-al-yemen.apk"
+echo "SUCCESS: Built signed APK at public/kanz-al-yemen.apk (served live at /api/app/download.apk)"

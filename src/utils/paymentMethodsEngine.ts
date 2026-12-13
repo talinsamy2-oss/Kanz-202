@@ -14,7 +14,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'محفظة جيب (Jaib)',
     icon: '💳',
     instructions: 'قم بالتحويل إلى حساب ضمان كنز اليمن في محفظة جيب ثم أدخل رقم الإشعار المرجعي.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-JAIB-ESCROW',
     requiresReference: true,
@@ -29,7 +29,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'محفظة ون كاش (OneCash)',
     icon: '📱',
     instructions: 'حول إجمالي الطلب عبر ون كاش وأرفق رقم الحوالة لتثبيت الضمان فوراً.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-ONECASH-ESCROW',
     requiresReference: true,
@@ -44,7 +44,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'محفظة فلوسك (Floosak)',
     icon: '💠',
     instructions: 'أرسل الحوالة عبر محفظة فلوسك مع ذكر رمز الطلب في الملاحظات.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-FLOOSAK-ESCROW',
     requiresReference: true,
@@ -59,7 +59,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'محفظة جوالي (Jawali)',
     icon: '📲',
     instructions: 'سدد عبر محفظة جوالي وأدخل رقم المرجع للمطابقة الآلية.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-JAWALI-ESCROW',
     requiresReference: true,
@@ -74,7 +74,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'سبأ كاش (SabaCash)',
     icon: '🪙',
     instructions: 'حول عبر سبأ كاش إلى رقم حساب الضمان الرسمي في المنصة.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-SABACASH-ESCROW',
     requiresReference: true,
@@ -89,7 +89,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'كريمي إكسبريس (Kuraimi)',
     icon: '🏦',
     instructions: 'إيداع أو تحويل عبر تطبيق الكريمي إكسبريس / حاسب مع إدخال رقم السند.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER', 'SAR'],
     apiIntegrationRef: 'YE-KURAIMI-HASEB',
     requiresReference: true,
@@ -104,7 +104,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'موبايل موني (Mobile Money)',
     icon: '📲',
     instructions: 'ادفع عبر موبايل موني إلى حساب الضمان الرسمي مع إرفاق رقم العملية.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-MOBILE-MONEY-ESCROW',
     requiresReference: true,
@@ -119,7 +119,7 @@ export const DEFAULT_PAYMENT_METHODS: CustomPaymentMethod[] = [
     nameAr: 'محفظة بيس (BEEES)',
     icon: '🐝',
     instructions: 'سدد عبر محفظة بيس (BEEES) وأدخل رقم الإشعار المرجعي لتأكيد الضمان.',
-    accountNumber: '770000001',
+    accountNumber: '770338281',
     supportedCurrencies: ['YER'],
     apiIntegrationRef: 'YE-BEEES-ESCROW',
     requiresReference: true,
@@ -170,17 +170,23 @@ export function mergePaymentMethods(
       const code = stripUnsafeText(item.code || item.id, 32).toLowerCase() || `pm_${idx + 1}`;
       const defaultAcc =
         code === 'onecash'
-          ? config?.platformOneCashAccount || '770000001'
+          ? config?.platformOneCashAccount || '770338281'
           : code === 'cod'
             ? ''
-            : config?.platformJaibAccount || '770000001';
+            : config?.platformJaibAccount || '770338281';
+      const cleanedAcc = stripUnsafeText(item.accountNumber, 64);
+      const resolvedAcc =
+        !cleanedAcc || cleanedAcc === '770000001' ? defaultAcc : cleanedAcc;
       return {
         id: stripUnsafeText(item.id, 64) || `pm-${code}`,
         code,
         nameAr: stripUnsafeText(item.nameAr, 100) || code,
         icon: stripUnsafeText(item.icon, 16) || '💳',
-        instructions: stripUnsafeText(item.instructions, 400),
-        accountNumber: stripUnsafeText(item.accountNumber, 64) || defaultAcc,
+        instructions: stripUnsafeText(item.instructions, 400).replace(
+          /وصلة اليمن/g,
+          'كنز اليمن'
+        ),
+        accountNumber: resolvedAcc,
         supportedCurrencies:
           Array.isArray(item.supportedCurrencies) && item.supportedCurrencies.length > 0
             ? item.supportedCurrencies

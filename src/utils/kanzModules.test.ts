@@ -207,7 +207,7 @@ test('Module 4: Yemeni e-wallet QR payload generation & HMAC-SHA256 webhook veri
     trackingCode: 'KNZ-QR-99',
     provider: 'jawali',
     amountYer: 14500,
-    merchantAccount: '770000001',
+    merchantAccount: '770338281',
   });
   assert.equal(qr.provider, 'jawali');
   assert.equal(qr.amountYer, 14500);

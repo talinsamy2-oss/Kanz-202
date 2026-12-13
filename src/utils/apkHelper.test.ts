@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  WASLA_APK_PACKAGE_ID,
+  KANZ_APK_PACKAGE_ID,
   isValidApkDownloadUrl,
   isValidApkMagicHeader,
   normalizeApkDownloadUrl,
@@ -9,9 +9,9 @@ import {
 } from './apkHelper';
 
 test('isValidApkDownloadUrl accepts safe https URLs and root-relative paths', () => {
-  assert.equal(isValidApkDownloadUrl('https://cdn.example.com/wasla.apk'), true);
-  assert.equal(isValidApkDownloadUrl('/waslat-al-yemen.apk'), true);
-  assert.equal(isValidApkDownloadUrl('/downloads/waslat-v1.apk'), true);
+  assert.equal(isValidApkDownloadUrl('https://cdn.example.com/kanz.apk'), true);
+  assert.equal(isValidApkDownloadUrl('/kanz-al-yemen.apk'), true);
+  assert.equal(isValidApkDownloadUrl('/downloads/kanz-v1.apk'), true);
   assert.equal(isValidApkDownloadUrl('http://localhost:3000/app.apk'), true);
 });
 
@@ -29,7 +29,7 @@ test('resolveApkDownloadState prioritizes adminConfigUrl > envUrl > localStaticP
   const fromAdmin = resolveApkDownloadState({
     adminConfigUrl: 'https://releases.example.com/admin-app.apk',
     envUrl: 'https://releases.example.com/env-app.apk',
-    localStaticPath: '/waslat-al-yemen.apk',
+    localStaticPath: '/kanz-al-yemen.apk',
   });
   assert.equal(fromAdmin.available, true);
   assert.equal(fromAdmin.source, 'admin_config');
@@ -38,7 +38,7 @@ test('resolveApkDownloadState prioritizes adminConfigUrl > envUrl > localStaticP
   const fromEnv = resolveApkDownloadState({
     adminConfigUrl: '',
     envUrl: 'https://releases.example.com/env-app.apk',
-    localStaticPath: '/waslat-al-yemen.apk',
+    localStaticPath: '/kanz-al-yemen.apk',
   });
   assert.equal(fromEnv.available, true);
   assert.equal(fromEnv.source, 'env_url');
@@ -46,7 +46,7 @@ test('resolveApkDownloadState prioritizes adminConfigUrl > envUrl > localStaticP
   const fromStatic = resolveApkDownloadState({
     adminConfigUrl: '',
     envUrl: '',
-    localStaticPath: '/waslat-al-yemen.apk',
+    localStaticPath: '/kanz-al-yemen.apk',
   });
   assert.equal(fromStatic.available, true);
   assert.equal(fromStatic.source, 'static_file');
@@ -59,7 +59,7 @@ test('resolveApkDownloadState prioritizes adminConfigUrl > envUrl > localStaticP
   assert.equal(fallback.available, false);
   assert.equal(fallback.downloadUrl, null);
   assert.equal(fallback.source, 'pwa_fallback');
-  assert.equal(fallback.packageId, WASLA_APK_PACKAGE_ID);
+  assert.equal(fallback.packageId, KANZ_APK_PACKAGE_ID);
   assert.equal(fallback.webApkReady, true);
 });
 

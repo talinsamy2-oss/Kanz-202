@@ -223,7 +223,7 @@ test('SiteContent CMS Server Integration: public exposure, RBAC, sanitization, p
 
     const nextContent = {
       ...DEFAULT_SITE_CONTENT,
-      siteName: 'وصلة اليمن الشاملة',
+      siteName: 'كنز اليمن الشاملة',
       announcementEnabled: true,
       announcementText: 'إعلان إداري تجريبي مباشر',
       promotionalBanners: [
@@ -272,7 +272,7 @@ test('SiteContent CMS Server Integration: public exposure, RBAC, sanitization, p
       config: { siteContent: typeof DEFAULT_SITE_CONTENT };
       stores: { id: string; name: string; image: string }[];
     };
-    assert.equal(pubAfter.config.siteContent.siteName, 'وصلة اليمن الشاملة');
+    assert.equal(pubAfter.config.siteContent.siteName, 'كنز اليمن الشاملة');
     assert.equal(pubAfter.config.siteContent.announcementEnabled, true);
     assert.equal(pubAfter.config.siteContent.promotionalBanners[0].imageUrl, undefined);
     const updatedStore = pubAfter.stores.find((s) => s.id === storeId);

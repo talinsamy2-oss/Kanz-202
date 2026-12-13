@@ -20,6 +20,12 @@ public/assets/aistudio/google-services*.json
 *.sqlite
 *.bak
 *.backup
-backups/
+/backups/
 .playwright-cli/
 walkthrough.md
+/.aistudio/
+/.gmp_cache/
+/dev-dist/
+*.patch
+*.tmp
+

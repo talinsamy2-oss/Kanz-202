@@ -121,14 +121,14 @@ test('isValidGeoCoordinate rejects invalid or zeroed coordinates', () => {
 
 test('WhatsApp challenge URL and admin reply URL omit OTP codes and address user phone cleanly', () => {
   const challengeUrl = buildWhatsappChallengeUrl({
-    supportNumber: '967770000001',
+    supportNumber: '967770338281',
     userPhone: '771234567',
     userName: 'سالم الحميري',
     roleLabel: 'عميل',
     challengeId: 'WA-4821',
     purpose: 'register',
   });
-  assert.ok(challengeUrl.startsWith('https://wa.me/967770000001?text='));
+  assert.ok(challengeUrl.startsWith('https://wa.me/967770338281?text='));
   const decodedChallenge = decodeURIComponent(challengeUrl);
   assert.ok(decodedChallenge.includes('WA-4821'));
 
@@ -201,7 +201,7 @@ test('4-party payment guarantee cycle protects customer, merchant, driver, and p
       walletProvider: 'jaib',
       amount: financials.totalCustomerPayable,
       fromUser: customer.name,
-      toUser: 'حساب ضمان وصلة اليمن',
+      toUser: 'حساب ضمان كنز اليمن',
       referenceCode: 'JB-TEST-77',
       status: 'pending',
       createdAt: new Date().toISOString(),

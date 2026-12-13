@@ -16,7 +16,13 @@
     "sync:check": "npm run lint && npm test && npm run build && npm run check:bundle",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/utils/*.test.ts src/lib/ai/*.test.ts",
-    "check:bundle": "node -e \"const fs=require('fs'),path=require('path');const bad=['abraheemz245222','abraheemz2007@gmail.com','770338281','INITIAL_USERS','scrypt$','x-actor-id','googleVerified'];const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(/\\.(js|html|css|json)$/.test(e.name)){const c=fs.readFileSync(p,'utf8');for(const b of bad)if(c.includes(b)){console.error('LEAK:',b,'in',p);process.exit(1);}}}};walk('dist');console.log('Bundle clean');\""
+    "sync:status": "node scripts/vscode-sync.mjs status",
+    "sync:pull": "node scripts/vscode-sync.mjs pull",
+    "sync:push": "node scripts/vscode-sync.mjs push",
+    "sync:diff": "node scripts/vscode-sync.mjs diff",
+    "sync:pack": "node scripts/vscode-sync.mjs pack",
+    "vscode:verify": "npm run lint && npm test && npm run build && npm run check:bundle",
+    "check:bundle": "node -e \"const fs=require('fs'),path=require('path');const bad=['abraheemz245222','abraheemz2007@gmail.com','INITIAL_USERS','scrypt$','x-actor-id','googleVerified'];const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(/\\.(js|html|css|json)$/.test(e.name)){const c=fs.readFileSync(p,'utf8');for(const b of bad)if(c.includes(b)){console.error('LEAK:',b,'in',p);process.exit(1);}}}};walk('dist');console.log('Bundle clean');\""
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

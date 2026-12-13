@@ -239,9 +239,9 @@ const DEFAULT_PUBLIC_CONFIG: CommissionConfig = {
   requireWhatsappOtp: true,
   requireAdminApprovalForAll: true,
   escrowAutoHold: true,
-  supportWhatsappNumber: '967770000001',
-  platformJaibAccount: '770000001',
-  platformOneCashAccount: '770000001',
+  supportWhatsappNumber: '967770338281',
+  platformJaibAccount: '770338281',
+  platformOneCashAccount: '770338281',
   siteContent: DEFAULT_SITE_CONTENT,
   aiAssistantSettings: DEFAULT_AI_ASSISTANT_SETTINGS,
 };
@@ -360,11 +360,13 @@ export default function App() {
     }
   });
   const [easyMode, setEasyMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
+    if (typeof window === 'undefined') return true;
     try {
-      return window.localStorage.getItem('kanz_easy_mode') === '1';
+      const stored = window.localStorage.getItem('kanz_easy_mode');
+      if (stored !== null) return stored === '1';
+      return true;
     } catch {
-      return false;
+      return true;
     }
   });
   const [hasCustomDisplayPrefs, setHasCustomDisplayPrefs] = useState<boolean>(() => {

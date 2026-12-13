@@ -103,7 +103,7 @@ test('isRealEstateAdExpired checks active ad against expiration timestamp', () =
     trackingCode: 'RE-1001',
     publisherId: 'usr-1',
     publisherName: 'محمد أحمد',
-    publisherPhone: '770000001',
+    publisherPhone: '770338281',
     title: 'شقة للإيجار',
     description: 'شقة للإيجار في صنعاء',
     category: 'apartment',

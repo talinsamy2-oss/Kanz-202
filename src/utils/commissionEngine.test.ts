@@ -19,15 +19,15 @@ const DEFAULT_CONFIG: CommissionConfig = {
   interGovernorateSurcharge: 2500,
   requireWhatsappOtp: true,
   escrowAutoHold: true,
-  supportWhatsappNumber: '967770000001',
+  supportWhatsappNumber: '967770338281',
 };
 
 test('Yemeni mobile normalization and validation supports all carriers', () => {
-  assert.equal(normalizeYemeniPhone('+967 770 000 001'), '770000001');
+  assert.equal(normalizeYemeniPhone('+967 770 338 281'), '770338281');
   assert.equal(normalizeYemeniPhone('00967734112233'), '734112233');
   assert.equal(normalizeYemeniPhone('0711223344'), '711223344');
 
-  assert.equal(isValidYemeniMobile('770000001'), true);
+  assert.equal(isValidYemeniMobile('770338281'), true);
   assert.equal(isValidYemeniMobile('781234567'), true);
   assert.equal(isValidYemeniMobile('731234567'), true);
   assert.equal(isValidYemeniMobile('711234567'), true);
@@ -130,14 +130,14 @@ test('Order status state machine enforces valid progression', () => {
   assert.equal(canTransitionOrderStatus('awaiting_driver', 'delivered'), false);
 });
 
-test('WhatsApp verification URL targets official support number 967770000001', () => {
+test('WhatsApp verification URL targets official support number 967770338281', () => {
   const url = buildWhatsappVerificationUrl({
-    supportNumber: '967770000001',
+    supportNumber: '967770338281',
     userPhone: '771234567',
     userName: 'أحمد اليماني',
     roleLabel: 'سائق',
     otpCode: '482910',
   });
-  assert.ok(url.startsWith('https://wa.me/967770000001?text='));
+  assert.ok(url.startsWith('https://wa.me/967770338281?text='));
   assert.ok(decodeURIComponent(url).includes('482910'));
 });

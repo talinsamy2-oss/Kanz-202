@@ -972,7 +972,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
           <p className="text-xs sm:text-sm text-[#CBD5E1]">
             حول مستحقات التطبيق لحساب ضمان جيب/ون كاش رقم{' '}
             <span className="font-mono-num text-white">
-              {config.platformJaibAccount || '770000001'}
+              {config.platformJaibAccount || '770338281'}
             </span>
           </p>
         </div>

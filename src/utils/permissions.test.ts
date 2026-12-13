@@ -19,7 +19,7 @@ import type { PlatformOrder, PlatformUser, StoreVendor } from '../types/platform
 const baseUser = (overrides: Partial<PlatformUser>): PlatformUser => ({
   id: 'u1',
   name: 'Test User',
-  phone: '770000001',
+  phone: '770338281',
   role: 'customer',
   governorate: 'أمانة العاصمة',
   district: 'السبعين',
@@ -27,7 +27,7 @@ const baseUser = (overrides: Partial<PlatformUser>): PlatformUser => ({
   accountStatus: 'active',
   walletBalance: 0,
   preferredWallet: 'jaib',
-  walletNumber: '770000001',
+  walletNumber: '770338281',
   rating: 5,
   createdAt: '2026-11-17T00:00:00Z',
   ...overrides,
@@ -198,7 +198,7 @@ test('Seeded dummy admin resolves by username, phone, or email without plaintext
 
   const byPhone = findUserByIdentifier(
     INITIAL_USERS,
-    '967770000001',
+    '967770338281',
     normalizeYemeniPhone
   );
   assert.equal(byPhone?.id, 'usr-admin-1');

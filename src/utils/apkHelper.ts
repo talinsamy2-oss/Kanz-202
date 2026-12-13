@@ -26,7 +26,7 @@ export function isValidApkDownloadUrl(rawUrl: unknown): boolean {
   // Reject whitespace or control characters inside URL
   if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) return false;
 
-  // Allow safe root-relative static paths (e.g., /waslat-al-yemen.apk or /downloads/app.apk)
+  // Allow safe root-relative static paths (e.g., /kanz-al-yemen.apk or /downloads/app.apk)
   if (trimmed.startsWith('/')) {
     if (trimmed.startsWith('//')) return false;
     if (trimmed.includes('..') || trimmed.includes('\\')) return false;

@@ -43,7 +43,7 @@ const SAMPLE_CONFIG: CommissionConfig = {
   interGovernorateSurcharge: 1500,
   requireWhatsappOtp: true,
   escrowAutoHold: true,
-  supportWhatsappNumber: '967770000001',
+  supportWhatsappNumber: '967770338281',
 };
 
 test('resolveTransportScope distinguishes same_district, inter_district, and inter_governorate', () => {

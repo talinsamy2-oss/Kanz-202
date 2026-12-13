@@ -565,7 +565,7 @@ export function buildEasyWhatsappHelpUrl(
     ? digits
     : digits.length === 9
       ? `967${digits}`
-      : digits || '967770000001';
+      : digits || '967770338281';
   const text = encodeURIComponent(
     contextMessage.trim() || 'مرحباً، أحتاج مساعدة بسيطة في استخدام تطبيق كنز اليمن.'
   );

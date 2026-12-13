@@ -158,8 +158,8 @@ test('validateAndBuildEasyOrder rejects invalid Yemeni phone or short address an
 });
 
 test('buildEasyWhatsappHelpUrl and buildProductSpeechText generate safe customer-friendly outputs', () => {
-  const url = buildEasyWhatsappHelpUrl('770000001', 'أحتاج مساعدة في الطلب');
-  assert.ok(url.startsWith('https://wa.me/967770000001?text='));
+  const url = buildEasyWhatsappHelpUrl('770338281', 'أحتاج مساعدة في الطلب');
+  assert.ok(url.startsWith('https://wa.me/967770338281?text='));
 
   const product = INITIAL_PRODUCTS[0];
   const speech = buildProductSpeechText(product, 'متجر الخير');
