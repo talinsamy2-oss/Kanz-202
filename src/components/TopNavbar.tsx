@@ -1,0 +1,297 @@
+import React, { useMemo } from 'react';
+import { Bell, Compass, HeartHandshake, SlidersHorizontal, Sparkles, Zap } from 'lucide-react';
+import type { PlatformUser, SiteContentConfig } from '../types/platform';
+import { hasPermission } from '../utils/permissions';
+import { mergeSiteContent, sanitizeSafeMediaUrl } from '../utils/siteContentEngine';
+import { ApkDownloadButton } from './PWAInstallButton';
+
+export type AppSection =
+  | 'storefront'
+  | 'transport'
+  | 'haraj'
+  | 'real_estate'
+  | 'tracking'
+  | 'driver'
+  | 'merchant'
+  | 'business'
+  | 'craftsman'
+  | 'admin';
+
+interface TopNavbarProps {
+  activeSection: AppSection;
+  onSelectSection: (section: AppSection) => void;
+  currentUser: PlatformUser | null;
+  hasBusinessAccess?: boolean;
+  onOpenAuth: () => void;
+  onOpenAiAssistant?: () => void;
+  onOpenStoreNotifications?: () => void;
+  unreadNotificationsCount?: number;
+  onOpenEnhancements?: () => void;
+  liteMode?: boolean;
+  onToggleLiteMode?: () => void;
+  easyMode?: boolean;
+  onToggleEasyMode?: () => void;
+  apkDownloadUrl?: string;
+  siteContent?: SiteContentConfig;
+  onOpenSidebarDrawer?: () => void;
+}
+
+export const TopNavbar: React.FC<TopNavbarProps> = ({
+  activeSection,
+  onSelectSection,
+  currentUser,
+  hasBusinessAccess = false,
+  onOpenAuth,
+  onOpenAiAssistant,
+  onOpenStoreNotifications,
+  unreadNotificationsCount = 0,
+  onOpenEnhancements,
+  liteMode = false,
+  onToggleLiteMode,
+  easyMode = false,
+  onToggleEasyMode,
+  apkDownloadUrl,
+  siteContent: rawSiteContent,
+  onOpenSidebarDrawer,
+}) => {
+  const siteContent = useMemo(
+    () => mergeSiteContent(rawSiteContent),
+    [rawSiteContent]
+  );
+  const logoSrc = sanitizeSafeMediaUrl(siteContent.siteLogoUrl, '/icon.svg') || '/icon.svg';
+  const visibleNavItems = useMemo(() => {
+    const items: { id: AppSection; label: string; allowed: boolean }[] = [
+      {
+        id: 'storefront',
+        label: 'المتاجر والمهن',
+        allowed: hasPermission(currentUser, 'view_storefront'),
+      },
+      {
+        id: 'transport',
+        label: 'النقل والشحن',
+        allowed: hasPermission(currentUser, 'direct_transport'),
+      },
+      {
+        id: 'haraj',
+        label: 'الحراج',
+        allowed: hasPermission(currentUser, 'haraj_market'),
+      },
+      {
+        id: 'real_estate',
+        label: 'العقارات',
+        allowed: hasPermission(currentUser, 'real_estate_market'),
+      },
+      {
+        id: 'tracking',
+        label: 'تتبع الطلب',
+        allowed: hasPermission(currentUser, 'track_orders'),
+      },
+      {
+        id: 'driver',
+        label: 'بوابة السائق',
+        allowed: hasPermission(currentUser, 'driver_portal'),
+      },
+      {
+        id: 'merchant',
+        label: 'بوابة التاجر',
+        allowed:
+          hasPermission(currentUser, 'merchant_portal') &&
+          currentUser?.role !== 'craftsman',
+      },
+      {
+        id: 'business',
+        label: 'كنز أعمال',
+        allowed: hasBusinessAccess,
+      },
+      {
+        id: 'craftsman',
+        label: 'بوابة المهن',
+        allowed:
+          hasPermission(currentUser, 'craftsman_portal') ||
+          currentUser?.role === 'craftsman',
+      },
+      {
+        id: 'admin',
+        label: 'لوحة التحكم',
+        allowed: hasPermission(currentUser, 'admin_dashboard'),
+      },
+    ];
+    return items.filter((item) => item.allowed);
+  }, [currentUser, hasBusinessAccess]);
+
+  const roleWorkspaceLabel = useMemo(() => {
+    if (!currentUser) return '';
+    if (currentUser.role === 'admin' || currentUser.role === 'staff') {
+      return 'لوحة الإدارة';
+    }
+    if (currentUser.role === 'driver') return 'واجهة السائق';
+    if (currentUser.role === 'craftsman') return 'واجهة أصحاب المهن';
+    if (currentUser.role === 'merchant') return 'واجهة التاجر';
+    return 'واجهة العميل';
+  }, [currentUser]);
+
+  const homeSection = visibleNavItems[0]?.id || 'storefront';
+
+  return (
+    <header className="sticky top-0 z-40 bg-[#F7F6F2]/95 backdrop-blur-md border-b border-[#E2DFD7]">
+      <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
+        {/* Zone 1: Sidebar Trigger + Brand Wordmark + Dedicated Role Interface Label */}
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          {onOpenSidebarDrawer && (
+            <button
+              type="button"
+              data-testid="open-sidebar-drawer-btn"
+              onClick={onOpenSidebarDrawer}
+              title="القائمة الجانبية وتخصيص العرض والشريط السفلي"
+              aria-label="فتح القائمة الجانبية وتخصيص العرض"
+              className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white border border-[#D1CEC5] text-[#121619] hover:bg-[#EEECE6] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+            >
+              <SlidersHorizontal className="w-4 h-4 text-[#0E7C5B]" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onSelectSection(homeSection)}
+            className="text-base sm:text-lg font-bold tracking-tight text-[#121619] whitespace-nowrap shrink-0 min-h-[44px] flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+          >
+            <img
+              src={logoSrc}
+              alt={siteContent.siteName}
+              className="w-7 h-7 rounded-lg border border-[#E2DFD7] shrink-0 object-cover"
+            />
+            <span>{siteContent.siteName}</span>
+            {roleWorkspaceLabel && (
+              <span
+                className={`text-xs font-semibold text-[#0E7C5B] border-r border-[#D1CEC5] pr-2 ${
+                  visibleNavItems.length > 7 ? 'hidden 2xl:inline' : 'hidden sm:inline'
+                }`}
+              >
+                {roleWorkspaceLabel}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Zone 2: Desktop Navigation Links */}
+        <nav
+          aria-label="التنقل الرئيسي"
+          className="hidden md:flex items-center gap-2.5 lg:gap-3 xl:gap-3.5 text-xs xl:text-[13px] font-medium min-w-0 overflow-x-auto no-scrollbar"
+        >
+          {visibleNavItems.map((item) => {
+            const isActive = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectSection(item.id)}
+                className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+                  isActive
+                    ? 'text-[#0E7C5B] border-[#0E7C5B] font-semibold'
+                    : 'text-[#4B5563] border-transparent hover:text-[#121619] hover:border-[#D1CEC5]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Quick Utilities (AI Assistant, Lite Mode, APK, Account) */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {onOpenAiAssistant && (
+            <button
+              type="button"
+              onClick={onOpenAiAssistant}
+              title="المساعد الذكي والبحث الدلالي (Gemini)"
+              aria-label="المساعد الذكي"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 min-h-[44px] text-xs font-semibold bg-[#121619] text-[#F7F6F2] rounded-xl hover:bg-[#232A2F] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#D4A459] shrink-0" />
+              <span className="hidden lg:inline">المساعد الذكي</span>
+            </button>
+          )}
+          {onToggleLiteMode && (
+            <button
+              type="button"
+              onClick={onToggleLiteMode}
+              aria-pressed={liteMode}
+              title="وضع الاستخدام السريع لتقليل استهلاك البيانات"
+              aria-label="وضع الاستخدام السريع"
+              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-2 min-h-[44px] text-xs font-semibold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+                liteMode
+                  ? 'bg-[#FEF3C7] text-[#78350F] border-[#D4A459]'
+                  : 'bg-white text-[#4B5563] border-[#D1CEC5] hover:bg-[#EEECE6]'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">وضع سريع</span>
+            </button>
+          )}
+          {onOpenStoreNotifications && (
+            <button
+              type="button"
+              data-testid="open-notifications-btn"
+              onClick={onOpenStoreNotifications}
+              title="مركز الإشعارات والتنبيهات المتزامنة"
+              aria-label={`مركز الإشعارات${unreadNotificationsCount > 0 ? ` (${unreadNotificationsCount} غير مقروء)` : ''}`}
+              className="relative p-2.5 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white border border-[#D1CEC5] text-[#121619] hover:bg-[#EEECE6] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+            >
+              <Bell className="w-4 h-4 text-[#0E7C5B]" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono-num flex items-center justify-center shadow-xs">
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+          )}
+          {onToggleEasyMode && (
+            <button
+              type="button"
+              onClick={onToggleEasyMode}
+              aria-pressed={easyMode}
+              title="الوضع الميسّر لكبار السن وذوي التعليم المحدود"
+              aria-label="الوضع الميسّر"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-extrabold border rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+                easyMode
+                  ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
+                  : 'bg-[#ECFDF5] text-[#065F46] border-[#0E7C5B]/40 hover:bg-[#D1FAE5]'
+              }`}
+            >
+              <HeartHandshake className="w-4 h-4 shrink-0" />
+              <span>{easyMode ? 'الوضع الميسّر ✓' : 'الوضع الميسّر'}</span>
+            </button>
+          )}
+          {onOpenEnhancements && (
+            <button
+              type="button"
+              onClick={onOpenEnhancements}
+              title="مركز التطوير والخدمات الذكية"
+              aria-label="مركز الخدمات الذكية"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-bold bg-[#0E7C5B]/10 text-[#0E7C5B] border border-[#0E7C5B]/30 rounded-xl hover:bg-[#0E7C5B]/20 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>خدمات ذكية</span>
+            </button>
+          )}
+          <div className="hidden sm:inline-flex shrink-0">
+            <ApkDownloadButton apkUrl={apkDownloadUrl} compactMobile />
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="px-2.5 sm:px-4 py-2 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#0E7C5B] rounded-xl hover:bg-[#0B6449] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#121619]"
+          >
+            {currentUser ? (
+              <>
+                حسابي
+                <span className="hidden sm:inline">{` · ${currentUser.name.split(' ')[0]}`}</span>
+              </>
+            ) : (
+              'دخول'
+            )}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+};
