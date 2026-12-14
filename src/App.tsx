@@ -524,7 +524,35 @@ export default function App() {
     []
   );
 
-  // Public catalog pre-fetch removed from initial mount; authenticated state loads via /api/state
+  const refreshPublicCatalog = useCallback(async () => {
+    try {
+      const res = await fetch('/api/public/catalog/page?limit=24&offset=0', {
+        credentials: 'omit',
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as Partial<PlatformState> & {
+        revision?: number;
+        config?: CommissionConfig;
+      };
+      if (typeof data.revision === 'number') {
+        lastSyncRevisionRef.current = data.revision;
+      }
+      setState((prev) => ({
+        ...prev,
+        categories: preserveStableReference(prev.categories, data.categories || prev.categories),
+        stores: preserveStableReference(prev.stores, data.stores || []),
+        products: preserveStableReference(prev.products, data.products || []),
+        publishedOffers: data.publishedOffers || [],
+        harajListings: data.harajListings || [],
+        realEstateAds: data.realEstateAds || [],
+        governorates: preserveStableReference(prev.governorates, data.governorates || prev.governorates),
+        config: preserveStableReference(prev.config, data.config || prev.config),
+      }));
+    } catch {
+      // Public content remains usable from the local shell when offline.
+    }
+  }, []);
 
   const refreshState = useCallback(
     async (tokenOverride?: string | null) => {
@@ -638,13 +666,14 @@ export default function App() {
         return data.user;
       }
       setCurrentUser(null);
+      await refreshPublicCatalog();
     } catch {
       // Ignore transient network errors
     } finally {
       setLoading(false);
     }
     return null;
-  }, [authHeaders, refreshState]);
+  }, [authHeaders, refreshPublicCatalog, refreshState]);
 
   useAppSync({
     enabled: Boolean(currentUser),

@@ -2003,8 +2003,140 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   }
 
   // Public Catalog ONLY (Zero PII, Zero Merchant Cost/Stock/Supplier, Zero Orders, Zero Transactions)
+  app.get('/api/public/catalog/page', (req, res) => {
+    const limit = Math.min(50, Math.max(12, Number(req.query.limit || 24)));
+    const offset = Math.max(0, Number(req.query.offset || 0));
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : '';
+    const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : '';
+
+    let publicProducts = db.products.filter((product) => {
+      if (storeId && product.storeId !== storeId) return false;
+      if (categoryId) {
+        return (
+          product.category === categoryId ||
+          product.categoryId === categoryId ||
+          product.subCategoryId === categoryId
+        );
+      }
+      return true;
+    });
+
+    const stores = db.stores
+      .filter((store) => store.isOpen)
+      .filter((store) => !storeId || store.id === storeId)
+      .map(sanitizeStoreForPublic);
+    const pagedProducts = publicProducts
+      .slice(offset, offset + limit)
+      .map((product) => ({
+        id: product.id,
+        storeId: product.storeId,
+        title: product.title,
+        price: product.price,
+        unitLabel: product.unitLabel,
+        category: product.category,
+        subCategory: product.subCategory,
+        categoryId: product.categoryId,
+        subCategoryId: product.subCategoryId,
+        image:
+          typeof product.image === 'string' && /^(https?:\/\/|\/)/.test(product.image)
+            ? product.image
+            : '',
+        inStock: product.inStock,
+        isService: product.isService,
+        estimatedDurationMinutes: product.estimatedDurationMinutes,
+      }));
+
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.json({
+      revision: stateRevision,
+      categories: getActivePublicCategories(),
+      stores,
+      products: pagedProducts,
+      publishedOffers: getActivePublishedOffers(),
+      harajListings: db.harajListings
+        .filter((listing) => listing.status !== 'suspended')
+        .slice(offset, offset + limit)
+        .map((listing) => ({
+          id: listing.id,
+          sellerId: listing.sellerId,
+          title: listing.title,
+          category: listing.category,
+          condition: listing.condition,
+          price: listing.price,
+          governorate: listing.governorate,
+          district: listing.district,
+          status: listing.status,
+          image:
+            typeof listing.images?.[0] === 'string' && /^(https?:\/\/|\/)/.test(listing.images[0])
+              ? listing.images[0]
+              : '',
+        })),
+      realEstateAds: (db.realEstateAds || [])
+        .filter(
+          (ad) =>
+            ad.status === 'active' &&
+            (!ad.expiresAt || new Date(ad.expiresAt).getTime() > Date.now())
+        )
+        .slice(offset, offset + limit)
+        .map((ad) => ({
+          id: ad.id,
+          publisherId: ad.publisherId,
+          title: ad.title,
+          listingType: ad.listingType,
+          propertyType: ad.propertyType,
+          governorate: ad.governorate,
+          district: ad.district,
+          price: ad.price,
+          status: ad.status,
+          image:
+            typeof ad.images?.[0] === 'string' && /^(https?:\/\/|\/)/.test(ad.images[0])
+              ? ad.images[0]
+              : '',
+        })),
+      governorates: db.governorates,
+      pagination: {
+        limit,
+        offset,
+        returned: pagedProducts.length,
+        total: publicProducts.length,
+        hasMore: offset + pagedProducts.length < publicProducts.length,
+      },
+      config: {
+        merchantCommissionPercent: db.config.merchantCommissionPercent,
+        craftsmanCommissionPercent: db.config.craftsmanCommissionPercent,
+        driverDeliveryCommissionPercent: db.config.driverDeliveryCommissionPercent,
+        directTransportCommissionPercent:
+          db.config.directTransportCommissionPercent ?? 12,
+        harajEscrowCommissionPercent:
+          db.config.harajEscrowCommissionPercent ?? 3,
+        realEstateListingFee: db.config.realEstateListingFee ?? 3000,
+        realEstateAdDurationDays: db.config.realEstateAdDurationDays ?? 30,
+        transportVehicleMultipliers: db.config.transportVehicleMultipliers,
+        interDistrictSurcharge: db.config.interDistrictSurcharge,
+        interGovernorateSurcharge: db.config.interGovernorateSurcharge,
+        requireWhatsappOtp: db.config.requireWhatsappOtp,
+        requireAdminApprovalForAll: db.config.requireAdminApprovalForAll,
+        escrowAutoHold: db.config.escrowAutoHold,
+        supportWhatsappNumber: db.config.supportWhatsappNumber,
+        platformJaibAccount: db.config.platformJaibAccount,
+        platformOneCashAccount: db.config.platformOneCashAccount,
+        paymentMethods: getActivePaymentMethods(
+          mergePaymentMethods(db.config.paymentMethods, db.config),
+          db.config
+        ).map(sanitizePaymentMethodForPublic),
+        roleEntryPermissions: db.config.roleEntryPermissions,
+        siteContent: mergeSiteContent(db.config.siteContent),
+        apkDownloadUrl: getResolvedApkInfo().downloadUrl || '',
+        taxVatPercent: db.config.taxVatPercent ?? 0,
+      },
+    });
+  });
+
   app.get('/api/public/catalog', (_req, res) => {
     const apkInfo = getResolvedApkInfo();
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+    res.setHeader('Vary', 'Accept-Encoding');
     res.json({
       revision: stateRevision,
       categories: getActivePublicCategories(),
