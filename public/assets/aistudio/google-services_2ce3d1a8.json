@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "54867081249",
+    "project_id": "kanz-194f7",
+    "storage_bucket": "kanz-194f7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:54867081249:android:5d49957742e03b6519cb60",
+        "android_client_info": {
+          "package_name": "com.kenzalyemen.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCYC_6VdFZyA1YxoJXHndW6sp1NgOK_3DQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
