@@ -69,12 +69,55 @@ import {
 } from '../src/lib/ai/sovereignNlpCore';
 import { mergeSovereignTrainingPack } from '../src/lib/ai/sovereignTrainingPacks';
 import {
+  findTopSovereignKnowledgeContext,
   generateSovereignAdPoster,
   generateSovereignAdVideo,
   getSovereignModelSummary,
   runSovereignLocalAssistant,
   SOVEREIGN_MODEL_ID,
 } from './sovereignAiEngine';
+import {
+  formatReplyForVoiceSpeech,
+  runLahgtnaVoiceCalibrationAudit,
+} from '../src/lib/ai/lahgtnaOmniVoiceCore';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  sanitizeCurrencyConfig,
+} from '../src/utils/currencyEngine';
+
+const INITIAL_AUDIO_AI_KEY = process.env.GEMINI_API_KEY?.trim() || '';
+// Module-scope v1beta client for Gemini 3.8 TTS & audio transcription
+export const audioAi = new GoogleGenAI({
+  apiKey: INITIAL_AUDIO_AI_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+let cachedAudioAiOverride: { key: string; client: GoogleGenAI } | null = null;
+function getAudioAiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  if (!apiKey) return null;
+  if (apiKey === INITIAL_AUDIO_AI_KEY) return audioAi;
+  if (!cachedAudioAiOverride || cachedAudioAiOverride.key !== apiKey) {
+    cachedAudioAiOverride = {
+      key: apiKey,
+      client: new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
+  }
+  return cachedAudioAiOverride.client;
+}
 
 export interface ProductAiMediaGenerator {
   generateProductImage(params: {
@@ -1021,8 +1064,11 @@ export function registerAiRoutes({
       config: db.config,
       dbSecret: db.privateAiSecret,
     });
+    const aiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const voiceCalibration = runLahgtnaVoiceCalibrationAudit();
     res.json({
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiConfigured,
+      geminiTtsAvailable: aiConfigured && settings.useServerGeminiTts !== false,
       privateModelEnabled: privateState.publicConfig.enabled,
       privateModelConfigured: Boolean(
         privateState.publicConfig.baseUrl && privateState.publicConfig.modelId
@@ -1035,6 +1081,12 @@ export function registerAiRoutes({
       activePersonaName: persona.name,
       activeVoiceName: voiceName,
       activeDialect: dialect,
+      speechEngine: settings.speechEngine || 'auto_hybrid',
+      voiceLibraries: {
+        engine: 'Lahgtna-OmniVoice',
+        calibration: voiceCalibration,
+      },
+      sovereignSummary: getSovereignModelSummary(db),
     });
   });
 
@@ -1403,6 +1455,48 @@ export function registerAiRoutes({
     });
   });
 
+  async function synthesizeGeminiSpeech(params: {
+    text: string;
+    ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+    voiceName: GeminiPrebuiltVoiceName;
+    styleDirective: string;
+  }): Promise<string | null> {
+    const client = getAudioAiClient();
+    if (!client) return null;
+    const interaction = await client.interactions.create(
+      {
+        model: params.ttsModel,
+        input: [
+          {
+            type: 'text',
+            text: params.text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: params.styleDirective,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'ar-YE',
+              voice: params.voiceName,
+            },
+          ],
+        },
+        store: false,
+      } as Parameters<typeof client.interactions.create>[0],
+      { timeout: 22_000 }
+    );
+    const wavData = (
+      interaction as unknown as { output_audio?: { data?: string } }
+    )?.output_audio?.data;
+    return typeof wavData === 'string' && wavData.length > 64 ? wavData : null;
+  }
+
   async function synthesizeArabicCloudSpeech(text: string): Promise<string[]> {
     const chunks = splitArabicTextForTts(text, 180);
     if (chunks.length === 0) {
@@ -1450,10 +1544,11 @@ export function registerAiRoutes({
       dialect?: string;
       stylePrompt?: string;
       ttsModel?: string;
+      speechRate?: number;
     };
 
-    const ttsText = sanitizeAiPromptText(body.text, 650);
-    if (ttsText.length < 2) {
+    const rawText = sanitizeAiPromptText(body.text, 650);
+    if (rawText.length < 2) {
       res.status(400).json({
         error: 'يرجى إدخال نص عربي واضح لتحويله إلى صوت.',
       });
@@ -1493,17 +1588,59 @@ export function registerAiRoutes({
         : voiceName;
 
     const resolvedDialect: YemeniDialectRegion =
-      isAdminOrStaff &&
       typeof body.dialect === 'string' &&
       validDialects.has(body.dialect as YemeniDialectRegion)
         ? (body.dialect as YemeniDialectRegion)
         : dialect;
 
     const resolvedRate =
-      typeof (body as { speechRate?: number }).speechRate === 'number' &&
-      Number.isFinite((body as { speechRate?: number }).speechRate)
-        ? Math.min(1.35, Math.max(0.7, Number(((body as { speechRate: number }).speechRate).toFixed(2))))
+      typeof body.speechRate === 'number' && Number.isFinite(body.speechRate)
+        ? Math.min(1.35, Math.max(0.7, Number(body.speechRate.toFixed(2))))
         : persona.speechRate ?? 1.0;
+
+    const ttsText =
+      formatReplyForVoiceSpeech(rawText, resolvedDialect, 640) || rawText;
+
+    const resolvedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
+      body.ttsModel === 'gemini-3.8-flash-lite-tts' ||
+      body.ttsModel === 'gemini-3.8-flash-tts'
+        ? body.ttsModel
+        : settings.ttsModel || 'gemini-3.8-flash-lite-tts';
+
+    const styleDirective = buildTtsStyleDirective({
+      dialect: resolvedDialect,
+      personaStylePrompt:
+        isAdminOrStaff && typeof body.stylePrompt === 'string'
+          ? body.stylePrompt
+          : persona.ttsStylePrompt,
+    });
+
+    if (settings.useServerGeminiTts !== false && process.env.GEMINI_API_KEY?.trim()) {
+      try {
+        const geminiWav = await synthesizeGeminiSpeech({
+          text: ttsText,
+          ttsModel: resolvedTtsModel,
+          voiceName: resolvedVoice,
+          styleDirective,
+        });
+        if (geminiWav) {
+          res.json({
+            audioBase64: geminiWav,
+            clips: [geminiWav],
+            mimeType: 'audio/wav',
+            engine: 'gemini_neural',
+            ttsModel: resolvedTtsModel,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            personaName: persona.name,
+            speechRate: resolvedRate,
+          });
+          return;
+        }
+      } catch {
+        // Fall through cleanly to Arabic cloud speech synthesis
+      }
+    }
 
     try {
       const clips = await synthesizeArabicCloudSpeech(ttsText);
@@ -1545,8 +1682,8 @@ export function registerAiRoutes({
       speechRate?: number;
     };
 
-    const ttsText = sanitizeAiPromptText(body.text, 650);
-    if (ttsText.length < 2) {
+    const rawText = sanitizeAiPromptText(body.text, 650);
+    if (rawText.length < 2) {
       res.status(400).json({
         error: 'يرجى إدخال نص عربي واضح لتحويله إلى صوت.',
       });
@@ -1579,6 +1716,9 @@ export function registerAiRoutes({
       typeof body.speechRate === 'number' && Number.isFinite(body.speechRate)
         ? Math.min(1.35, Math.max(0.7, Number(body.speechRate.toFixed(2))))
         : persona.speechRate ?? 1.0;
+
+    const ttsText =
+      formatReplyForVoiceSpeech(rawText, resolvedDialect, 640) || rawText;
 
     try {
       const clips = await synthesizeArabicCloudSpeech(ttsText);
@@ -1761,6 +1901,16 @@ export function registerAiRoutes({
       actor,
       cleanScreen
     );
+    const activeCurrencies = sanitizeCurrencyConfig(
+      db.config?.currencyConfig,
+      DEFAULT_CURRENCY_CONFIG
+    );
+    const sovereignKnowledge = findTopSovereignKnowledgeContext({
+      entries: db.sovereignTrainingEntries || [],
+      domain: interfaceDomain,
+      prompt: cleanPrompt,
+      limit: 3,
+    });
 
     const dialectMeta = YEMENI_DIALECT_LABELS[activeDialect];
     const systemInstruction = [
@@ -1768,7 +1918,7 @@ export function registerAiRoutes({
       `نطاق الواجهة النشطة: ${interfaceDomain}`,
       dialectMeta.promptRule,
       activePersona.systemPromptAddon,
-      'التزم بالوضوح والاحترام والأرقام الدقيقة بالريال اليمني (ر.ي)، واجعل جملك طبيعية وسلسة ومناسبة للنطق الصوتي عند قراءتها.',
+      'التزم بالوضوح والاحترام والأرقام الدقيقة بالريال اليمني (ر.ي) مع إمكانية التحويل الفوري للريال السعودي والدولار الأمريكي، واجعل جملك طبيعية وسلسة ومناسبة للنطق الصوتي عبر مكتبة Lahgtna-OmniVoice.',
       'لديك أدوات حية (Function Calling) للبحث في السوق وفحص الطلبات والضمان وفحص المحافظ والمخزون؛ استخدمها عند الحاجة لبيانات أدق من الكتالوج المختصر.',
       'عند إرفاق صورة، حلل محتوى الصورة بدقة: للعملاء رشّح أقرب السلع/الخدمات من الكتالوج، وللتجار صُغ عنواناً ووصفاً وعرضاً ترويجياً جاهزاً.',
       'يجب أن يكون ردك النهائي بصيغة JSON صالحة فقط بدون أي نص خارج JSON، وفق الهيكل التالي:',
@@ -1800,6 +1950,15 @@ export function registerAiRoutes({
       '',
       'السياق التشغيلي المصرح للمستخدم:',
       JSON.stringify(operationalContext),
+      '',
+      'إعدادات العملات وأسعار الصرف الحية:',
+      JSON.stringify({
+        enabledCurrencies: activeCurrencies.enabledCurrencies,
+        defaultDisplayCurrency: activeCurrencies.defaultDisplayCurrency,
+        ratesToBaseYer: activeCurrencies.ratesToBaseYer,
+      }),
+      sovereignKnowledge.length > 0 ? '\nقواعد المعرفة ذات الصلة من قاعدة الذكاء الاصطناعي:' : '',
+      sovereignKnowledge.length > 0 ? JSON.stringify(sovereignKnowledge) : '',
       '',
       'ملخص الكتالوج الحي في كنز اليمن:',
       JSON.stringify(catalogContext),
@@ -1862,6 +2021,7 @@ export function registerAiRoutes({
           engineUsed: 'private_ai_model',
           interfaceDomain,
           ...parsedPrivate,
+          spokenReply: formatReplyForVoiceSpeech(parsedPrivate.reply, activeDialect, 580),
         });
         return;
       } catch (privateErr) {
@@ -1985,6 +2145,7 @@ export function registerAiRoutes({
         engineUsed: 'gemini_cloud',
         interfaceDomain,
         ...parsed,
+        spokenReply: formatReplyForVoiceSpeech(parsed.reply, activeDialect, 580),
       });
     } catch (err) {
       const mapped = mapGeminiError(err);

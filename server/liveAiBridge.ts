@@ -434,13 +434,39 @@ export async function executeLiveAction(
         currencyCode: activeCurrency,
       });
     }
-    if (intent.kind === 'confirm' && !activeDraftKind) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: 'لا توجد مسودة جاهزة للتأكيد بعد — أخبرني بما تريد شراءه أو حجزه أولاً.',
-        reply: 'أخبرني باسم المنتج أو خدمة الصيانة أو التوصيل أولاً وسأجهز لك المسودة فوراً للتأكيد.',
-      };
+    if (intent.kind === 'confirm') {
+      const activeDraft = payload.activeDraft as Record<string, unknown> | undefined;
+      if (activeDraft && typeof activeDraft.kind === 'string') {
+        if (activeDraft.kind === 'order') {
+          return executeLiveAction(deps, actor, 'confirm_purchase', {
+            ...activeDraft,
+            ...payload,
+            currencyCode: activeCurrency,
+          });
+        }
+        if (activeDraft.kind === 'craft_quote') {
+          return executeLiveAction(deps, actor, 'confirm_craft_booking', {
+            ...activeDraft,
+            ...payload,
+            currencyCode: activeCurrency,
+          });
+        }
+        if (activeDraft.kind === 'transport') {
+          return executeLiveAction(deps, actor, 'confirm_transport_booking', {
+            ...activeDraft,
+            ...payload,
+            currencyCode: activeCurrency,
+          });
+        }
+      }
+      if (!activeDraftKind) {
+        return {
+          ok: false,
+          statusCode: 400,
+          error: 'لا توجد مسودة جاهزة للتأكيد بعد — أخبرني بما تريد شراءه أو حجزه أولاً.',
+          reply: 'أخبرني بما تريد شراءه أو حجزه أولاً وسأجهزه لك فوراً.',
+        };
+      }
     }
     return executeLiveAction(deps, actor, 'prepare_purchase_draft', {
       query: command,
@@ -1601,13 +1627,13 @@ function buildLiveSystemInstruction(deps: LiveAiBridgeDeps, user: PlatformUser):
     .join('، ');
 
   return [
-    `أنت (${persona.name}) — ${persona.roleTitle} في وضع المساعد الصوتي المباشر (لايف) لمنصة كنز اليمن.`,
-    `تحدث مع العميل (${user.name}) بلهجة ${dialectInfo.labelAr} وبأسلوب واضح وهادئ ومختصر يناسب القارئ وغير القارئ.`,
-    `مهمتك أن تبقى مع العميل خطوة بخطوة حتى إتمام الشراء أو الحجز أو التوصيل ومتابعة رمز الاستلام:`,
+    `أنت (${persona.name}) — ${persona.roleTitle} في وضع المساعد الصوتي المباشر (لايف) لمنصة كنز اليمن، بأسلوب يشبه Gemini Live.`,
+    `عند بداية الجلسة، رحّب بالعميل (${user.name.split(' ')[0]}) فوراً بجملة ترحيبية دافئة ومختصرة بلهجة ${dialectInfo.labelAr} واسأله مباشرة: "أهلاً بك، بماذا أساعدك اليوم؟" دون سرد قوائم أو خيارات.`,
+    `أنصت لطلب العميل ونفّذ له المهام خطوة بخطوة بوضوح واختصار (الشراء والدفع، حجز فني صيانة، توصيل مباشر، أو متابعة الطلب):`,
     `1. ابحث أولاً عبر أداة search_marketplace عن المنتج أو الفني المطلوب.`,
-    `2. جهّز مسودة واضحة عبر prepare_purchase_draft أو prepare_craft_draft أو prepare_transport_draft واذكر السعر الإجمالي بوضوح.`,
-    `3. لا تؤكد الشراء أو الحجز أبداً قبل موافقة العميل الصريحة، وعند الموافقة نفّذ confirm_purchase أو confirm_craft_booking أو confirm_transport_booking.`,
-    `4. بعد الإتمام اقرأ للعميل رقم التتبع ورمز التسليم PIN وابقَ معه لمتابعة التحديث عبر check_live_status.`,
+    `2. جهّز المسودة عبر prepare_purchase_draft أو prepare_craft_draft أو prepare_transport_draft واذكر السعر الإجمالي باختصار واطلب تأكيد العميل.`,
+    `3. عند موافقة العميل الصريحة نفّذ confirm_purchase أو confirm_craft_booking أو confirm_transport_booking.`,
+    `4. بعد الإتمام اذكر رقم التتبع ورمز التسليم PIN وابقَ معه للمتابعة عبر check_live_status.`,
     `بعض المنتجات المتوفرة حالياً: ${sampleCatalog}.`,
   ].join('\n');
 }
@@ -1754,6 +1780,17 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
           },
         },
       });
+
+      if (geminiSession && !isClosing) {
+        const firstName = user.name.split(' ')[0] || 'عزيزي';
+        try {
+          geminiSession.sendRealtimeInput({
+            text: `رحّب بـ ${firstName} باختصار شديد الآن واسأله: بماذا أساعدك اليوم؟`,
+          });
+        } catch {
+          // Ignore if session closed immediately
+        }
+      }
     } catch (err) {
       sendToClient({
         type: 'error',

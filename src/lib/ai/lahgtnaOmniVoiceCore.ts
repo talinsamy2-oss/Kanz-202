@@ -20,11 +20,12 @@ export interface LahgtnaTimbreProfile {
   gender: VoiceGender;
   dialect: YemeniDialectRegion;
   pitch: number; // 0.60 to 1.35
-  detuneCents: number; // -600 to +350 cents
+  detuneCents: number; // -600 to +450 cents
   speechRate: number; // 0.75 to 1.30
   bassWarmthGainDb: number; // +1.5 to +6.5 dB
   lowShelfFreqHz: number; // 140 to 220 Hz
   highDampingGainDb: number; // -4.5 to -2.0 dB
+  presenceGainDb?: number; // +1.0 to +2.8 dB at 1.9 kHz for Arabic consonant clarity
   descriptionAr: string;
 }
 
@@ -35,11 +36,12 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
     gender: 'male',
     dialect: 'sanaani',
     pitch: 0.75,
-    detuneCents: -500,
+    detuneCents: -498,
     speechRate: 0.94,
-    bassWarmthGainDb: 6.0,
+    bassWarmthGainDb: 5.5,
     lowShelfFreqHz: 160,
-    highDampingGainDb: -4.0,
+    highDampingGainDb: -3.8,
+    presenceGainDb: 1.6,
     descriptionAr:
       'نبرة رجالية عميقة هادئة بنغمات وقورة دافئة وصدى صدري يلغي الرتابة والتكلف، مع مخارج حروف صنعانية أصيلة.',
   },
@@ -49,11 +51,12 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
     gender: 'male',
     dialect: 'hadhrami',
     pitch: 0.80,
-    detuneCents: -385,
+    detuneCents: -386,
     speechRate: 0.95,
-    bassWarmthGainDb: 5.0,
+    bassWarmthGainDb: 4.8,
     lowShelfFreqHz: 175,
-    highDampingGainDb: -3.5,
+    highDampingGainDb: -3.4,
+    presenceGainDb: 1.8,
     descriptionAr:
       'نبرة رجالية موثوقة ومحسوبة الإيقاع، مثالية للمتابعة المالية والمخزون والصفقات.',
   },
@@ -65,9 +68,10 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
     pitch: 0.92,
     detuneCents: -144,
     speechRate: 1.06,
-    bassWarmthGainDb: 3.5,
+    bassWarmthGainDb: 3.4,
     lowShelfFreqHz: 210,
-    highDampingGainDb: -3.0,
+    highDampingGainDb: -2.8,
+    presenceGainDb: 2.0,
     descriptionAr:
       'نبرة رجالية حيوية وسريعة الانطلاق تناسب التوصيل والبحث الذكي والردود المباشرة.',
   },
@@ -77,11 +81,12 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
     gender: 'female',
     dialect: 'adeni',
     pitch: 1.15,
-    detuneCents: +240,
+    detuneCents: +242,
     speechRate: 1.02,
-    bassWarmthGainDb: 1.5,
+    bassWarmthGainDb: 1.8,
     lowShelfFreqHz: 220,
-    highDampingGainDb: -2.5,
+    highDampingGainDb: -2.4,
+    presenceGainDb: 2.2,
     descriptionAr:
       'نبرة أنثوية مشرقة وعفوية بلكنة عدنية لطيفة وعذبة، واضحة ومرحبة في خدمة العملاء والتسوق.',
   },
@@ -93,9 +98,10 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
     pitch: 1.10,
     detuneCents: +165,
     speechRate: 1.00,
-    bassWarmthGainDb: 2.0,
+    bassWarmthGainDb: 2.1,
     lowShelfFreqHz: 215,
-    highDampingGainDb: -2.8,
+    highDampingGainDb: -2.6,
+    presenceGainDb: 2.0,
     descriptionAr:
       'نبرة نسائية مهذبة ومتأنية بنطق تعزي فصيح وودود، ممتازة لتنسيق المهن والخدمات.',
   },
@@ -103,9 +109,9 @@ export const LAHGTNA_OMNIVOICE_PRESETS: LahgtnaTimbreProfile[] = [
 
 /**
  * Phonetic prosody rules:
- * Replaces stiff classical phraseology with natural Yemeni conversational rhythms,
- * inserting breath micro-pauses (،) so the speech sounds like a live human speaking
- * rather than a rapid, mechanical robot.
+ * Cleans markdown/UI formatting, verbalizes currency codes and percentages cleanly,
+ * applies natural Yemeni conversational rhythms, and inserts micro-pauses (،)
+ * so speech sounds natural rather than robotic.
  */
 export function normalizeLahgtnaPhonetics(
   text: string,
@@ -115,45 +121,65 @@ export function normalizeLahgtnaPhonetics(
 
   let out = text
     .replace(/<[^>]+>/g, ' ')
+    .replace(/https?:\/\/\S+/gi, 'الرابط المتاح')
+    .replace(/[*_`~#]/g, ' ')
+    .replace(/[•▪◦]/g, '، ')
+    .replace(/(\d+)\s*[.،)]\s+(?=[\u0600-\u06FF])/g, '، ')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '') // strip redundant diacritics
+    .replace(/(^|[\s،.(])ر\.ي(?=$|[\s،.)!?])|\bYER\b/gi, '$1 ريال يمني ')
+    .replace(/(^|[\s،.(])ر\.س(?=$|[\s،.)!?])|\bSAR\b/gi, '$1 ريال سعودي ')
+    .replace(/(^|[\s،.(])د\.إ(?=$|[\s،.)!?])|\bAED\b/gi, '$1 درهم إماراتي ')
+    .replace(/\$\s*(\d+(?:[.,]\d+)?)/g, '$1 دولار أمريكي ')
+    .replace(/\bUSD\b|\$/gi, ' دولار أمريكي ')
+    .replace(/(\d+(?:[.,]\d+)?)\s*%/g, '$1 بالمئة ')
+    .replace(/\bOTP\b/gi, 'رمز التحقق')
+    .replace(/\bPIN\b/gi, 'الرمز السري')
+    .replace(/\bQR\b/gi, 'كيو آر')
     .replace(/\s+/g, ' ')
     .trim();
+
+  const arBoundary = (phrase: string) =>
+    new RegExp(`(^|[\\s،])(${phrase})(?=$|[\\s،.!؟?])`, 'g');
 
   // Dialect-specific phonetic naturalizations
   if (dialect === 'sanaani') {
     out = out
-      .replace(/\bماذا تريد\b/g, 'أيش تدور،')
-      .replace(/\bماذا تحتاج\b/g, 'أيش تشتي يا غالي،')
-      .replace(/\bالآن\b/g, 'ذلحين')
-      .replace(/\bكثيراً\b/g, 'خيرات')
-      .replace(/\bجميل جداً\b/g, 'حالي قوي')
-      .replace(/\bأهلاً وسهلاً\b/g, 'حياك الله يا غالي،');
+      .replace(arBoundary('ماذا تريد'), '$1أيش تدور،')
+      .replace(arBoundary('ماذا تحتاج'), '$1أيش تشتي يا غالي،')
+      .replace(arBoundary('الآن'), '$1ذلحين')
+      .replace(arBoundary('كثيرا|كثيراً'), '$1خيرات')
+      .replace(arBoundary('جميل جدا|جميل جداً'), '$1حالي قوي')
+      .replace(arBoundary('حسنا|حسناً'), '$1أبشر بعزك،')
+      .replace(arBoundary('أهلا وسهلا|أهلاً وسهلاً'), '$1حياك الله يا غالي،');
   } else if (dialect === 'adeni') {
     out = out
-      .replace(/\bماذا تريد\b/g, 'إيش تحب،')
-      .replace(/\bالآن\b/g, 'دحين')
-      .replace(/\bممتاز\b/g, 'عال العال')
-      .replace(/\bأهلاً وسهلاً\b/g, 'يا هلا ومرحبا فيك،')
-      .replace(/\bبكل سرور\b/g, 'من عيوني يا طيب،');
+      .replace(arBoundary('ماذا تريد'), '$1إيش تحب،')
+      .replace(arBoundary('الآن'), '$1دحين')
+      .replace(arBoundary('ممتاز'), '$1عال العال')
+      .replace(arBoundary('أهلا وسهلا|أهلاً وسهلاً'), '$1يا هلا ومرحبا فيك،')
+      .replace(arBoundary('بكل سرور'), '$1من عيوني يا طيب،');
   } else if (dialect === 'hadhrami') {
     out = out
-      .replace(/\bأهلاً وسهلاً\b/g, 'حياكم الله يا الحبيب،')
-      .replace(/\bلا مشكلة\b/g, 'ما شي باس،')
-      .replace(/\bحسناً\b/g, 'توكل على الله،')
-      .replace(/\bبالتوفيق\b/g, 'بارك الله في رزقكم،');
+      .replace(arBoundary('أهلا وسهلا|أهلاً وسهلاً'), '$1حياكم الله يا الحبيب،')
+      .replace(arBoundary('لا مشكلة'), '$1ما شي باس،')
+      .replace(arBoundary('حسنا|حسناً'), '$1توكل على الله،')
+      .replace(arBoundary('بالتوفيق'), '$1بارك الله في رزقكم،');
   } else if (dialect === 'taizi') {
     out = out
-      .replace(/\bأهلاً وسهلاً\b/g, 'حيا ومرحبا بكم،')
-      .replace(/\bشكراً لك\b/g, 'تسلم يا طيب،')
-      .replace(/\bتحت أمرك\b/g, 'على الراس والعين،');
+      .replace(arBoundary('أهلا وسهلا|أهلاً وسهلاً'), '$1حيا ومرحبا بكم،')
+      .replace(arBoundary('شكرا لك|شكراً لك'), '$1تسلم يا طيب،')
+      .replace(arBoundary('تحت أمرك'), '$1على الراس والعين،');
+  } else {
+    out = out.replace(arBoundary('أهلا وسهلا|أهلاً وسهلاً'), '$1حياك الله،');
   }
 
-  // Insert natural breath pauses at major conjunctions and numbers
+  // Insert natural breath pauses at conjunctions, numbers, and commas
   out = out
     .replace(/(?<=[^\s])\s+(و|أو|ثم|لكن|علماً بأن|حيث أن)\s+/g, '، $1 ')
-    .replace(/(\d+)\s*(ريال|ر\.ي|دينار)/g, ' $1 $2، ')
-    .replace(/([.!?])\s*/g, '$1\n')
+    .replace(/(\d[\d,]*)\s*(ريال يمني|ريال سعودي|دولار أمريكي|ريال|دينار)/g, '$1 $2، ')
+    .replace(/([.!?])\s*/g, '$1 ')
     .replace(/\s*،\s*،+/g, '، ')
+    .replace(/^[،\s]+|[،\s]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -161,12 +187,37 @@ export function normalizeLahgtnaPhonetics(
 }
 
 /**
- * Calculates timbre acoustic parameters for a given gender, pitch, and rate
+ * Formats any multi-line AI reply into a concise, clean spoken script
+ * capped at a natural sentence boundary for instant audio playback.
+ */
+export function formatReplyForVoiceSpeech(
+  rawReply: string,
+  dialect: YemeniDialectRegion = 'yemeni_balanced',
+  maxChars = 560
+): string {
+  const normalized = normalizeLahgtnaPhonetics(rawReply, dialect);
+  if (normalized.length <= maxChars) return normalized;
+  const sliced = normalized.slice(0, maxChars);
+  const lastStop = Math.max(
+    sliced.lastIndexOf('.'),
+    sliced.lastIndexOf('!'),
+    sliced.lastIndexOf('؟'),
+    sliced.lastIndexOf('،')
+  );
+  if (lastStop > maxChars * 0.45) {
+    return sliced.slice(0, lastStop + 1).trim();
+  }
+  return sliced.trim();
+}
+
+/**
+ * Calculates calibrated timbre acoustic parameters for a given gender, pitch, and rate
  */
 export function resolveLahgtnaTimbre(
   gender: VoiceGender,
   targetPitch?: number,
-  targetRate?: number
+  targetRate?: number,
+  dialect?: YemeniDialectRegion
 ): {
   pitch: number;
   detuneCents: number;
@@ -174,29 +225,102 @@ export function resolveLahgtnaTimbre(
   bassWarmthGainDb: number;
   lowShelfFreqHz: number;
   highDampingGainDb: number;
+  presenceGainDb: number;
 } {
+  const preset = dialect
+    ? LAHGTNA_OMNIVOICE_PRESETS.find(
+        (p) => p.gender === gender && p.dialect === dialect
+      )
+    : undefined;
+
   const isMale = gender === 'male';
   const pitch =
     typeof targetPitch === 'number' && Number.isFinite(targetPitch)
-      ? Math.min(1.45, Math.max(0.55, targetPitch))
-      : isMale
-        ? 0.76
-        : 1.14;
+      ? Math.min(1.45, Math.max(0.55, Number(targetPitch.toFixed(2))))
+      : preset?.pitch ?? (isMale ? 0.76 : 1.14);
 
   const detuneCents = Math.round(1200 * Math.log2(pitch));
   const speechRate =
     typeof targetRate === 'number' && Number.isFinite(targetRate)
-      ? Math.min(1.35, Math.max(0.7, targetRate))
-      : isMale
-        ? 0.96
-        : 1.02;
+      ? Math.min(1.35, Math.max(0.7, Number(targetRate.toFixed(2))))
+      : preset?.speechRate ?? (isMale ? 0.96 : 1.02);
 
   return {
     pitch,
     detuneCents,
     speechRate,
-    bassWarmthGainDb: isMale ? 5.8 : 1.8,
-    lowShelfFreqHz: isMale ? 165 : 220,
-    highDampingGainDb: -3.5,
+    bassWarmthGainDb: preset?.bassWarmthGainDb ?? (isMale ? 5.5 : 1.8),
+    lowShelfFreqHz: preset?.lowShelfFreqHz ?? (isMale ? 165 : 220),
+    highDampingGainDb: preset?.highDampingGainDb ?? (isMale ? -3.6 : -2.5),
+    presenceGainDb: preset?.presenceGainDb ?? (isMale ? 1.7 : 2.1),
+  };
+}
+
+export interface VoiceCalibrationAuditResult {
+  ok: boolean;
+  presetCount: number;
+  dialectCoverage: YemeniDialectRegion[];
+  malePresetCount: number;
+  femalePresetCount: number;
+  issues: string[];
+  summaryAr: string;
+}
+
+/**
+ * Self-tests and validates all Lahgtna-OmniVoice dialect presets, mathematical pitch/detune consistency,
+ * and DSP equalizer bounds.
+ */
+export function runLahgtnaVoiceCalibrationAudit(): VoiceCalibrationAuditResult {
+  const issues: string[] = [];
+  const coveredDialects = new Set<YemeniDialectRegion>();
+  let malePresetCount = 0;
+  let femalePresetCount = 0;
+
+  for (const preset of LAHGTNA_OMNIVOICE_PRESETS) {
+    coveredDialects.add(preset.dialect);
+    if (preset.gender === 'male') malePresetCount += 1;
+    else femalePresetCount += 1;
+
+    if (preset.pitch < 0.55 || preset.pitch > 1.45) {
+      issues.push(`${preset.id}: pitch ${preset.pitch} out of bounds`);
+    }
+    const expectedCents = Math.round(1200 * Math.log2(preset.pitch));
+    if (Math.abs(preset.detuneCents - expectedCents) > 25) {
+      issues.push(
+        `${preset.id}: detuneCents ${preset.detuneCents} drifted from expected ${expectedCents}`
+      );
+    }
+    if (preset.speechRate < 0.7 || preset.speechRate > 1.35) {
+      issues.push(`${preset.id}: speechRate ${preset.speechRate} out of bounds`);
+    }
+    if (preset.lowShelfFreqHz < 120 || preset.lowShelfFreqHz > 260) {
+      issues.push(`${preset.id}: lowShelfFreqHz ${preset.lowShelfFreqHz} out of bounds`);
+    }
+  }
+
+  const requiredDialects: YemeniDialectRegion[] = [
+    'sanaani',
+    'adeni',
+    'taizi',
+    'hadhrami',
+    'yemeni_balanced',
+  ];
+  for (const d of requiredDialects) {
+    if (!coveredDialects.has(d)) {
+      issues.push(`Missing dialect preset: ${d}`);
+    }
+  }
+
+  const ok = issues.length === 0 && malePresetCount >= 2 && femalePresetCount >= 2;
+  return {
+    ok,
+    presetCount: LAHGTNA_OMNIVOICE_PRESETS.length,
+    dialectCoverage: Array.from(coveredDialects),
+    malePresetCount,
+    femalePresetCount,
+    issues,
+    summaryAr: ok
+      ? `المعايرة الصوتية سليمة 100%: ${LAHGTNA_OMNIVOICE_PRESETS.length} قوالب (${malePresetCount} رجالي · ${femalePresetCount} نسائي) تغطي 5 لهجات يمنية.`
+      : `توجد ${issues.length} ملاحظات في معايرة المكتبة الصوتية.`,
   };
 }

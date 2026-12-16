@@ -255,6 +255,7 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
 
       const nextResult: AiAssistantPayload = {
         reply: data.reply || 'تم تحليل طلبك بنجاح.',
+        spokenReply: data.spokenReply,
         matches: Array.isArray(data.matches) ? data.matches : [],
         suggestedActions: Array.isArray(data.suggestedActions)
           ? data.suggestedActions
@@ -774,7 +775,11 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => void speakReplyWithYemeniVoice(result.reply)}
+                        onClick={() =>
+                          void speakReplyWithYemeniVoice(
+                            result.spokenReply || result.reply
+                          )
+                        }
                         className="inline-flex items-center gap-1.5 px-3 min-h-[36px] bg-[#F2FBF8] hover:bg-[#E4F6EF] border border-[#0E7C5B]/35 text-[#0E7C5B] rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer"
                       >
                         {isSpeaking ? (

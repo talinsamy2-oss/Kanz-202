@@ -38,6 +38,7 @@ import {
 } from '../utils/kanzAiHelpers';
 import { compressImageToDataUrl } from '../utils/imageHelpers';
 import { formatYER } from '../utils/commissionEngine';
+import { DEFAULT_CURRENCY_CONFIG } from '../utils/currencyEngine';
 import {
   getStoredVoiceSpeed,
   playArabicSpeech,
@@ -299,7 +300,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
   easyMode = false,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [companionMode, setCompanionMode] = useState<'chat' | 'live'>('chat');
+  const [liveOpen, setLiveOpen] = useState(false);
   const [dockSide, setDockSide] = useState<'left' | 'right'>('left');
   const [mood, setMood] = useState<CompanionMood>('IDLE');
   const [prompt, setPrompt] = useState('');
@@ -385,8 +386,13 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
 
   useEffect(() => {
     if (externalOpenRequest && externalOpenRequest.token > 0) {
-      setExpanded(true);
-      setCompanionMode(externalOpenRequest.mode);
+      if (externalOpenRequest.mode === 'live') {
+        setExpanded(false);
+        setLiveOpen(true);
+      } else {
+        setLiveOpen(false);
+        setExpanded(true);
+      }
     }
   }, [externalOpenRequest]);
 
@@ -674,6 +680,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
 
       const payload: AiAssistantPayload = {
         reply: data.reply || 'تم تحليل طلبك بنجاح.',
+        spokenReply: data.spokenReply,
         matches: Array.isArray(data.matches) ? data.matches : [],
         suggestedActions: Array.isArray(data.suggestedActions)
           ? data.suggestedActions
@@ -695,7 +702,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
           payload,
         },
       ]);
-      void speakArabic(payload.reply);
+      void speakArabic(payload.spokenReply || payload.reply);
     } catch (err) {
       setMood('IDLE');
       setErrorMsg(
@@ -804,6 +811,43 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
       ? 'md:bottom-[68px] lg:bottom-3.5'
       : 'md:bottom-5';
 
+  const effectiveLiveConfig: CommissionConfig = config || {
+    merchantCommissionPercent: 8,
+    craftsmanCommissionPercent: 10,
+    driverDeliveryCommissionPercent: 15,
+    directTransportCommissionPercent: 12,
+    harajEscrowCommissionPercent: 3,
+    realEstateListingFee: 3000,
+    realEstateAdDurationDays: 30,
+    interDistrictSurcharge: 300,
+    interGovernorateSurcharge: 1800,
+    requireWhatsappOtp: true,
+    requireAdminApprovalForAll: true,
+    escrowAutoHold: true,
+    supportWhatsappNumber: '967770338281',
+    platformJaibAccount: '770338281',
+    platformOneCashAccount: '770338281',
+    currencyConfig: DEFAULT_CURRENCY_CONFIG,
+  };
+
+  if (liveOpen && currentUser && !assistantDisabledForUser) {
+    return (
+      <LiveAssistantPanel
+        currentUser={currentUser}
+        governorates={governorates}
+        config={effectiveLiveConfig}
+        activeCurrency={activeCurrency}
+        aiSettings={aiSettings}
+        onStateMutated={onStateMutated}
+        onInspectOrder={onInspectOrder}
+        onNavigateSection={(sec) => {
+          onNavigateSection?.(sec);
+        }}
+        onCloseDrawer={() => setLiveOpen(false)}
+      />
+    );
+  }
+
   if (!expanded) {
     return (
       <div
@@ -815,7 +859,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
         <button
           type="button"
           onClick={() => {
-            setCompanionMode('chat');
+            setLiveOpen(false);
             setExpanded(true);
           }}
           aria-label="فتح رفيق كنز اليمن الذكي"
@@ -835,8 +879,9 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
             type="button"
             data-testid="kanz-live-launcher-btn"
             onClick={() => {
-              setCompanionMode('live');
-              setExpanded(true);
+              stopSpeaking();
+              setExpanded(false);
+              setLiveOpen(true);
             }}
             aria-label="فتح وضع المساعد لايف لإتمام المهام"
             className="flex items-center gap-1.5 px-2.5 h-10 sm:h-auto sm:py-1.5 bg-[#0E7C5B] hover:bg-[#0B6449] text-white border border-white/25 rounded-full sm:rounded-2xl shadow-lg text-[11px] font-extrabold cursor-pointer transition-colors"
@@ -856,11 +901,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
       aria-label="رفيق كنز اليمن الذكي"
       data-testid="kanz-ai-companion-drawer"
       data-mood={mood}
-      className={`kanz-ai-launcher-anchor fixed ${easyMode ? 'bottom-16' : 'bottom-24'} ${desktopBottomClass} ${dockPosClass} z-50 w-[calc(100vw-1.5rem)] ${
-        companionMode === 'live'
-          ? 'max-w-[430px] h-[min(650px,82dvh)]'
-          : 'max-w-[400px] max-h-[78dvh]'
-      } bg-[#F7F6F2] border border-[#D1CEC5] rounded-2xl shadow-2xl overflow-hidden flex flex-col`}
+      className={`kanz-ai-launcher-anchor fixed ${easyMode ? 'bottom-16' : 'bottom-24'} ${desktopBottomClass} ${dockPosClass} z-50 w-[calc(100vw-1.5rem)] max-w-[400px] max-h-[78dvh] bg-[#F7F6F2] border border-[#D1CEC5] rounded-2xl shadow-2xl overflow-hidden flex flex-col`}
     >
       {/* Header */}
       <div className="bg-[#121619] text-white px-3 py-2 flex items-center justify-between gap-2 shrink-0">
@@ -934,55 +975,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
         </div>
       </div>
 
-      {/* Live Proactive Context & Mode Switcher Strip */}
-      {currentUser && !assistantDisabledForUser && (
-        <div className="px-2.5 py-1.5 bg-[#192025] border-b border-white/10 grid grid-cols-2 gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-testid="companion-mode-chat-tab"
-            onClick={() => setCompanionMode('chat')}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              companionMode === 'chat'
-                ? 'bg-white text-[#121619]'
-                : 'text-[#CBD5E1] hover:bg-white/10'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#D4A459]" />
-            <span>المحادثة والبحث</span>
-          </button>
-          <button
-            type="button"
-            data-testid="companion-mode-live-tab"
-            onClick={() => {
-              stopSpeaking();
-              setCompanionMode('live');
-            }}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              companionMode === 'live'
-                ? 'bg-[#0E7C5B] text-white'
-                : 'text-[#CBD5E1] hover:bg-white/10'
-            }`}
-          >
-            <Radio className={`w-3.5 h-3.5 ${companionMode === 'live' ? 'animate-pulse' : 'text-[#6EE7B7]'}`} />
-            <span>وضع المساعد لايف</span>
-          </button>
-        </div>
-      )}
-
-      {currentUser && !assistantDisabledForUser && companionMode === 'live' && config ? (
-        <LiveAssistantPanel
-          currentUser={currentUser}
-          governorates={governorates}
-          config={config}
-          activeCurrency={activeCurrency}
-          onStateMutated={onStateMutated}
-          onInspectOrder={onInspectOrder}
-          onNavigateSection={(sec) => {
-            onNavigateSection?.(sec);
-          }}
-          onCloseDrawer={() => setExpanded(false)}
-        />
-      ) : (
       <>
       {currentUser && (
         <div className="border-b border-[#E2DFD7] shrink-0">
@@ -1383,7 +1375,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
         </form>
       )}
       </>
-      )}
     </aside>
   );
 };

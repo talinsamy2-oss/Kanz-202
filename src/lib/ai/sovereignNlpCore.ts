@@ -130,6 +130,35 @@ function lightStemArabicToken(token: string): string {
   return stem;
 }
 
+const ARABIC_SYNONYM_GROUPS: string[][] = [
+  ['عمله', 'عملات', 'صرف', 'مصارفه', 'تصريف', 'تحويل', 'سعودي', 'سعوديه', 'دولار', 'درهم', 'يمني', 'sar', 'usd', 'aed', 'yer'],
+  ['لايف', 'مباشر', 'live', 'تفاعلي', 'حوار', 'صوت'],
+  ['ميسر', 'سهل', 'بسيط', 'قراءه', 'اميه', 'كبار'],
+  ['تخزين', 'مخزون', 'مستودع', 'رفوف', 'جرد'],
+  ['مراجعه', 'مراجعات', 'تقييم', 'تقييمات', 'نجوم', 'اراء'],
+  ['تقرير', 'تقارير', 'احصائيات', 'ارباح', 'مبيعات'],
+  ['جيتهب', 'github', 'vscodroid', 'مستودع', 'تحديثات', 'مزامنه', 'رفع'],
+  ['صوت', 'نطق', 'لهجه', 'لهجات', 'نبره', 'lahgtna', 'omnivoice', 'معايره'],
+];
+
+const TOKEN_SYNONYM_INDEX = new Map<string, string[]>();
+ARABIC_SYNONYM_GROUPS.forEach((group, idx) => {
+  const synTag = `@syn${idx}`;
+  for (const raw of group) {
+    const norm = raw
+      .toLowerCase()
+      .replace(ARABIC_DIACRITICS_REGEX, '')
+      .replace(/[أإآٱ]/g, 'ا')
+      .replace(/ى/g, 'ي')
+      .replace(/ة/g, 'ه');
+    const existing = TOKEN_SYNONYM_INDEX.get(norm) || [];
+    if (!existing.includes(synTag)) {
+      existing.push(synTag);
+      TOKEN_SYNONYM_INDEX.set(norm, existing);
+    }
+  }
+});
+
 export function tokenizeArabicCorpus(text: string): string[] {
   const norm = normalizeArabicText(text);
   if (!norm) return [];
@@ -141,6 +170,13 @@ export function tokenizeArabicCorpus(text: string): string[] {
     const stemmed = lightStemArabicToken(tok);
     if (stemmed !== tok && stemmed.length >= 2) {
       terms.push(stemmed);
+    }
+    const synTags =
+      TOKEN_SYNONYM_INDEX.get(tok) || TOKEN_SYNONYM_INDEX.get(stemmed);
+    if (synTags) {
+      for (const st of synTags) {
+        terms.push(st);
+      }
     }
     if (tok.length >= 4) {
       for (let i = 0; i <= tok.length - 3 && i < 8; i += 1) {
@@ -182,8 +218,9 @@ export function scoreTextRelevance(
     const freq = dFreq.get(qt) || 0;
     if (freq > 0) {
       const isTrigram = qt.startsWith('#');
-      if (!isTrigram) matchedFullWords += 1;
-      const weight = isTrigram ? 0.35 : 1.4;
+      const isSynonym = qt.startsWith('@');
+      if (!isTrigram && !isSynonym) matchedFullWords += 1;
+      const weight = isTrigram ? 0.35 : isSynonym ? 0.65 : 1.4;
       weightedOverlap += weight * (1 + Math.log1p(Math.min(freq, 4)));
     }
   }
@@ -199,8 +236,52 @@ export function scoreTextRelevance(
   return Number((score + weightedOverlap + coverageRatio * 1.5).toFixed(4));
 }
 
-export function extractBudgetAmountYer(text: string): number | undefined {
+export interface CurrencyRateHints {
+  SAR?: number;
+  USD?: number;
+  AED?: number;
+}
+
+export function extractBudgetAmountYer(
+  text: string,
+  rates: CurrencyRateHints = {}
+): number | undefined {
   const norm = normalizeArabicDigits(text).toLowerCase();
+  const sarRate = rates.SAR && rates.SAR > 0 ? rates.SAR : 142;
+  const usdRate = rates.USD && rates.USD > 0 ? rates.USD : 535;
+  const aedRate = rates.AED && rates.AED > 0 ? rates.AED : 145;
+
+  const usdMatch =
+    /(\d{1,6}(?:[.,]\d+)?)\s*(?:دولار(?:\s*أمريكي|\s*امريكي)?|usd|\$)/i.exec(
+      norm
+    );
+  if (usdMatch) {
+    const usdVal = Number(usdMatch[1].replace(',', '.'));
+    if (Number.isFinite(usdVal) && usdVal >= 1 && usdVal <= 1_000_000) {
+      return Math.round(usdVal * usdRate);
+    }
+  }
+
+  const sarMatch =
+    /(\d{1,7}(?:[.,]\d+)?)\s*(?:ريال\s*سعودي|سعودي|ر\.س|sar)/i.exec(norm);
+  if (sarMatch) {
+    const sarVal = Number(sarMatch[1].replace(',', '.'));
+    if (Number.isFinite(sarVal) && sarVal >= 1 && sarVal <= 3_000_000) {
+      return Math.round(sarVal * sarRate);
+    }
+  }
+
+  const aedMatch =
+    /(\d{1,7}(?:[.,]\d+)?)\s*(?:درهم(?:\s*إماراتي|\s*اماراتي)?|د\.إ|aed)/i.exec(
+      norm
+    );
+  if (aedMatch) {
+    const aedVal = Number(aedMatch[1].replace(',', '.'));
+    if (Number.isFinite(aedVal) && aedVal >= 1 && aedVal <= 3_000_000) {
+      return Math.round(aedVal * aedRate);
+    }
+  }
+
   const thousandMatch =
     /(\d{1,5}(?:[.,]\d+)?)\s*(?:الف|ألف|الاف|آلاف|k)\b/i.exec(norm);
   if (thousandMatch) {

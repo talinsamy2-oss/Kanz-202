@@ -321,12 +321,54 @@ test('HTTP Integration: pre-seeded training pack, CRUD (GET/POST/PATCH/DELETE), 
     const testJson = (await testRes.json()) as {
       engineUsed?: string;
       reply: string;
+      spokenReply?: string;
       matches?: unknown[];
       matchedRule?: { id: string };
     };
     assert.equal(testJson.engineUsed, 'sovereign_local');
     assert.ok(testJson.matchedRule?.id.startsWith('sov-pack-erp-'));
     assert.equal((testJson.matches || []).length, 0);
+    assert.ok(typeof testJson.spokenReply === 'string' && testJson.spokenReply.length > 5);
+
+    // 7. Live Assistant currency conversion + admin status voice diagnostics + TTS input validation
+    const currRes = await fetch(`${baseUrl}/api/ai/assistant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        interfaceDomain: 'storefront',
+        mode: 'customer_chat',
+        prompt: 'كم 100 دولار باليمني؟',
+      }),
+    });
+    assert.equal(currRes.status, 200);
+    const currJson = (await currRes.json()) as { reply: string; spokenReply?: string };
+    assert.ok(currJson.reply.includes('53,500'));
+    assert.ok(currJson.spokenReply?.includes('ريال يمني'));
+
+    const statusRes = await fetch(`${baseUrl}/api/ai/status`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as {
+      voiceLibraries?: { engine: string; calibration: { ok: boolean; presetCount: number } };
+      sovereignSummary?: { voiceLibrariesCount: number; enabledCurrencies: string[] };
+    };
+    assert.equal(statusJson.voiceLibraries?.engine, 'Lahgtna-OmniVoice');
+    assert.equal(statusJson.voiceLibraries?.calibration.ok, true);
+    assert.ok((statusJson.sovereignSummary?.enabledCurrencies || []).includes('SAR'));
+
+    const ttsBadRes = await fetch(`${baseUrl}/api/ai/tts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({ text: 'ا' }),
+    });
+    assert.equal(ttsBadRes.status, 400);
   } finally {
     if (prevGemini !== undefined) {
       process.env.GEMINI_API_KEY = prevGemini;
@@ -337,5 +379,46 @@ test('HTTP Integration: pre-seeded training pack, CRUD (GET/POST/PATCH/DELETE), 
         resolve();
       });
     });
+  }
+});
+
+test('Legacy db.json with older sov-pack-* entries auto-merges newly upgraded Sovereign AI seeds on startup', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-sov-upgrade-'));
+  const dbPath = path.join(tmpDir, 'db.json');
+  try {
+    const first = createPlatformApp({
+      dbFilePath: dbPath,
+      mediaDir: path.join(tmpDir, 'media'),
+      sessionSecret: 'test-secret-key-32-chars-minimum!!',
+      disableRateLimit: true,
+    });
+    // Simulate a legacy DB that only had one built-in seed and one custom rule
+    first.db.sovereignTrainingEntries = [
+      first.db.sovereignTrainingEntries.find((e) => e.id === 'sov-pack-all-identity')!,
+      {
+        id: 'custom-legacy-1',
+        domain: 'all',
+        questionOrPrompt: 'قاعدة قديمة مخصصة',
+        triggerKeywords: ['قاعدة قديمة'],
+        answerTemplate: 'إجابة مخصصة محفوظة',
+        active: true,
+        priority: 90,
+        createdAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+    first.saveDb();
+
+    const reloaded = createPlatformApp({
+      dbFilePath: dbPath,
+      mediaDir: path.join(tmpDir, 'media'),
+      sessionSecret: 'test-secret-key-32-chars-minimum!!',
+      disableRateLimit: true,
+    });
+    assert.ok(reloaded.db.sovereignTrainingEntries.some((e) => e.id === 'custom-legacy-1'));
+    assert.ok(reloaded.db.sovereignTrainingEntries.some((e) => e.id === 'sov-pack-all-multi-currency'));
+    assert.ok(reloaded.db.sovereignTrainingEntries.some((e) => e.id === 'sov-pack-all-live-voice'));
+    assert.ok(reloaded.db.sovereignTrainingEntries.some((e) => e.id === 'sov-pack-admin-voice-studio-sync'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

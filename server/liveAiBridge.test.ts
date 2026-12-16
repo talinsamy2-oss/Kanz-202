@@ -171,6 +171,47 @@ test('Live AI Bridge completes full prepare -> confirm purchase -> check_live_st
     };
     assert.equal(trackJson.receipt.trackingCode, confirmJson.receipt.trackingCode);
     assert.equal(trackJson.receipt.deliveryPin, confirmJson.receipt.deliveryPin);
+
+    // Hands-free voice confirmation ("نعم اعتمد") directly confirms activeDraft without extra button clicks
+    const voicePrepRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'أريد شراء عسل سدر دوعني',
+        currencyCode: 'YER',
+      }),
+    });
+    assert.equal(voicePrepRes.status, 200);
+    const voicePrepJson = (await voicePrepRes.json()) as {
+      draft: Record<string, unknown>;
+    };
+    const voiceConfirmRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'نعم اعتمد',
+        activeDraftKind: 'order',
+        activeDraft: {
+          ...voicePrepJson.draft,
+          dropoffGovernorate: 'أمانة العاصمة',
+          dropoffDistrict: 'السبعين',
+          dropoffAddress: 'شارع حدة جوار جولة المصباحي',
+          paymentMethod: 'cod',
+          payFromWallet: true,
+        },
+        currencyCode: 'YER',
+      }),
+    });
+    assert.equal(voiceConfirmRes.status, 200);
+    const voiceConfirmJson = (await voiceConfirmRes.json()) as {
+      ok: boolean;
+      receipt?: { kind: string; trackingCode: string; deliveryPin: string };
+    };
+    assert.equal(voiceConfirmJson.ok, true);
+    assert.equal(voiceConfirmJson.receipt?.kind, 'order');
+    assert.match(voiceConfirmJson.receipt?.trackingCode || '', /^KNZ-\d{4}$/);
   } finally {
     await ctx.cleanup();
   }

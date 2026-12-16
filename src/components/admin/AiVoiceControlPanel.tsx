@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Activity,
   Bot,
   Check,
   Headphones,
@@ -8,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Square,
@@ -34,7 +36,9 @@ import {
 import {
   checkAiTtsCapabilities,
   playArabicSpeech,
+  runVoiceLibraryDiagnostics,
   setStoredVoiceSpeed,
+  type VoiceLibraryDiagnosticReport,
 } from '../../utils/arabicSpeechPlayer';
 import { LAHGTNA_OMNIVOICE_PRESETS } from '../../lib/ai/lahgtnaOmniVoiceCore';
 
@@ -63,6 +67,8 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
   const [saving, setSaving] = useState(false);
   const [testingAudio, setTestingAudio] = useState(false);
   const [playingAudio, setPlayingAudio] = useState(false);
+  const [runningDiagnostics, setRunningDiagnostics] = useState(false);
+  const [diagnostics, setDiagnostics] = useState<VoiceLibraryDiagnosticReport | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -313,6 +319,22 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
     }
   };
 
+  const handleRunDiagnostics = async () => {
+    setErrorMsg('');
+    setRunningDiagnostics(true);
+    try {
+      const report = await runVoiceLibraryDiagnostics();
+      setDiagnostics(report);
+      setStatusMsg(report.summaryAr);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'تعذر إجراء فحص المكاتب الصوتية.'
+      );
+    } finally {
+      setRunningDiagnostics(false);
+    }
+  };
+
   const currentPitch = editingPersona?.pitch ?? (editingPersona?.gender === 'female' ? 1.14 : 0.76);
   const currentRate = editingPersona?.speechRate ?? 1.0;
   const currentGender = editingPersona?.gender ?? 'male';
@@ -340,6 +362,18 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={runningDiagnostics}
+              onClick={() => void handleRunDiagnostics()}
+              data-testid="voice-diagnostics-btn"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[42px] bg-[#EEF2FF] hover:bg-[#E0E7FF] text-[#3730A3] text-xs font-bold rounded-xl border border-[#C7D2FE] cursor-pointer disabled:opacity-60"
+            >
+              <Activity className="w-3.5 h-3.5" />
+              <span>
+                {runningDiagnostics ? 'جارٍ الفحص...' : 'فحص ومعايرة المكاتب الصوتية'}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={handleResetDefaults}
               className="inline-flex items-center gap-1.5 px-3 min-h-[42px] bg-[#F7F6F2] hover:bg-[#ECE9E1] text-[#121619] text-xs font-bold rounded-xl border border-[#D1CEC5] cursor-pointer"
             >
@@ -357,6 +391,59 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {diagnostics && (
+          <div
+            data-testid="voice-diagnostics-report"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3.5 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl text-xs"
+          >
+            <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
+              <div className="font-extrabold text-[#121619] flex items-center justify-between">
+                <span>Lahgtna-OmniVoice</span>
+                <span className={diagnostics.calibration.ok ? 'text-[#0E7C5B]' : 'text-red-600'}>
+                  {diagnostics.calibration.ok ? 'مضبوط 100%' : 'يحتاج مراجعة'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#4B5563]">
+                {diagnostics.calibration.presetCount} قوالب · {diagnostics.calibration.dialectCoverage.length} لهجات يمنية ({diagnostics.calibration.malePresetCount} رجال / {diagnostics.calibration.femalePresetCount} نساء)
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
+              <div className="font-extrabold text-[#121619] flex items-center justify-between">
+                <span>Web Audio DSP</span>
+                <span className={diagnostics.browser.webAudioSupported ? 'text-[#0E7C5B]' : 'text-amber-600'}>
+                  {diagnostics.browser.webAudioSupported ? 'متاح' : 'بديل قياسي'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#4B5563]">
+                معالج 4 مراحل (LowShelf + Presence 1.85kHz + Compressor) بدون تشويش
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
+              <div className="font-extrabold text-[#121619] flex items-center justify-between">
+                <span>محرك الخادم & Gemini TTS</span>
+                <span className={diagnostics.server.geminiTtsAvailable ? 'text-[#0E7C5B]' : 'text-[#3730A3]'}>
+                  {diagnostics.server.geminiTtsAvailable ? 'Neural WAV مفعّل' : 'التبديل السحابي/المحلي نشط'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#4B5563]">
+                النموذج: {diagnostics.server.ttsModel}
+              </div>
+            </div>
+
+            <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
+              <div className="font-extrabold text-[#121619] flex items-center justify-between">
+                <span>أصوات المتصفح والميكروفون</span>
+                <ShieldCheck className="w-4 h-4 text-[#0E7C5B]" />
+              </div>
+              <div className="text-[11px] text-[#4B5563]">
+                أصوات عربية: {diagnostics.browser.arabicVoicesCount} · الميكروفون التفاعلي: {diagnostics.browser.speechRecognitionSupported ? 'مدعوم' : 'كتابي+خادم'}
+              </div>
+            </div>
+          </div>
+        )}
 
         {statusMsg && (
           <div className="p-3 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-xs text-[#065F46] font-bold flex items-center gap-2">

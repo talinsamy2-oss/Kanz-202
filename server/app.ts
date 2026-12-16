@@ -645,11 +645,7 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     parsed.sovereignTrainingEntries.length === 0
   ) {
     parsed.sovereignTrainingEntries = buildComprehensiveTrainingEntries();
-  } else if (
-    !parsed.sovereignTrainingEntries.some(
-      (entry) => typeof entry.id === 'string' && entry.id.startsWith('sov-pack-')
-    )
-  ) {
+  } else {
     parsed.sovereignTrainingEntries = mergeSovereignTrainingPack({
       existing: parsed.sovereignTrainingEntries,
       overwriteBuiltIn: false,

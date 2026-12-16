@@ -44,7 +44,11 @@ import type {
   RealEstateAd,
   WalletTransaction,
 } from '../types/platform';
-import { speakArabicText } from '../utils/arabicSpeechPlayer';
+import {
+  getStoredVoiceSpeed,
+  speakArabicText,
+} from '../utils/arabicSpeechPlayer';
+import { resolveActiveAiPersona } from '../utils/kanzAiHelpers';
 import {
   calculateDeliveryFee,
   formatYER,
@@ -379,6 +383,15 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     };
   }, []);
 
+  const {
+    settings: easyAiSettings,
+    persona: easyPersona,
+    dialect: easyDialect,
+  } = useMemo(
+    () => resolveActiveAiPersona(config?.aiAssistantSettings),
+    [config?.aiAssistantSettings]
+  );
+
   const readAloud = async (text: string) => {
     stopSpeech();
     const clean = text.trim();
@@ -391,9 +404,17 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     try {
       await speakArabicText({
         text: clean,
+        personaId: easyPersona.id,
+        voiceName: easyPersona.voiceName,
+        dialect: easyDialect,
+        stylePrompt: easyPersona.ttsStylePrompt,
+        ttsModel: easyAiSettings.ttsModel,
+        speechRate: Math.min(1.05, Math.max(0.85, getStoredVoiceSpeed() || easyPersona.speechRate || 0.94)),
+        pitch: easyPersona.pitch ?? (easyPersona.gender === 'female' ? 1.12 : 0.78),
+        gender: easyPersona.gender,
+        speechEngine: easyAiSettings.speechEngine || 'lahgtna_omnivoice',
+        preferGeminiNeural: easyAiSettings.useServerGeminiTts,
         signal: controller.signal,
-        preferGeminiNeural: false,
-        speechRate: 0.92,
         onEnded: () => {
           setIsSpeaking(false);
         },

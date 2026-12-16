@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_REMOTE_URL = 'https://github.com/talinsamy2-oss/Kanz-20277.git';
+export const DEFAULT_REMOTE_URL = 'https://github.com/talinsamy2-oss/Kanz-202.git';
 export const DEFAULT_BRANCH = 'main';
 
 const BLOCKED_PATH_PREFIXES = [

@@ -57,6 +57,7 @@ export interface AiImageAttachment {
 
 export interface AiAssistantPayload {
   reply: string;
+  spokenReply?: string;
   matches: AiMatchedItem[];
   suggestedActions?: AiActionSuggestion[];
   followUpChips?: string[];

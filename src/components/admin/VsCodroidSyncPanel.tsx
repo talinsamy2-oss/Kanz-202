@@ -1124,7 +1124,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
                 onClick={() =>
                   void copyText(
                     status?.quickCommand ||
-                      'git remote set-url origin https://github.com/talinsamy2-oss/Kanz-20277.git && git add -A && git commit -m "VsCodroid update" && git push -u origin main',
+                      'git remote set-url origin https://github.com/talinsamy2-oss/Kanz-202.git && git add -A && git commit -m "VsCodroid update" && git push -u origin main',
                     'cmd'
                   )
                 }

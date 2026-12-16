@@ -532,6 +532,7 @@ export interface DomainAssistantResponse {
   engineUsed?: AiEngineSource;
   interfaceDomain?: AiInterfaceDomain;
   reply: string;
+  spokenReply?: string;
   matches: AiMatchedItem[];
   suggestedActions?: AiActionSuggestion[];
   followUpChips?: string[];
@@ -606,6 +607,7 @@ export async function invokeInterfaceAiAssistant(params: {
     engineUsed: data.engineUsed,
     interfaceDomain: data.interfaceDomain || params.interfaceDomain,
     reply: String(data.reply || 'تم تحليل طلبك بنجاح.'),
+    spokenReply: typeof data.spokenReply === 'string' ? data.spokenReply : undefined,
     matches: Array.isArray(data.matches) ? data.matches : [],
     suggestedActions: Array.isArray(data.suggestedActions)
       ? data.suggestedActions

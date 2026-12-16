@@ -23,18 +23,18 @@ import { registerVsCodroidSyncRoutes } from '../../server/vscodroidSyncRoutes';
 import type { PlatformUser } from '../types/platform';
 
 test('VsCodroid pure helpers: GitHub URL allowlist, branch sanitization, path confinement, and leak guard', () => {
-  const valid1 = parseGitHubRepoUrl('https://github.com/talinsamy2-oss/Kanz-20277.git');
+  const valid1 = parseGitHubRepoUrl('https://github.com/talinsamy2-oss/Kanz-202.git');
   assert.equal(valid1.ok, true);
   if (valid1.ok) {
     assert.equal(valid1.owner, 'talinsamy2-oss');
-    assert.equal(valid1.repo, 'Kanz-20277');
-    assert.equal(valid1.gitUrl, 'https://github.com/talinsamy2-oss/Kanz-20277.git');
+    assert.equal(valid1.repo, 'Kanz-202');
+    assert.equal(valid1.gitUrl, 'https://github.com/talinsamy2-oss/Kanz-202.git');
   }
 
-  const valid2 = parseGitHubRepoUrl('https://github.com/talinsamy2-oss/Kanz-20277/');
+  const valid2 = parseGitHubRepoUrl('https://github.com/talinsamy2-oss/Kanz-202/');
   assert.equal(valid2.ok, true);
 
-  assert.equal(normalizeRepoInput('talinsamy2-oss/Kanz-20277'), 'https://github.com/talinsamy2-oss/Kanz-20277.git');
+  assert.equal(normalizeRepoInput('talinsamy2-oss/Kanz-202'), 'https://github.com/talinsamy2-oss/Kanz-202.git');
   assert.equal(normalizeRepoInput('owner/my-repo.git'), 'https://github.com/owner/my-repo.git');
   assert.equal(normalizeRepoInput('http://github.com/a/b'), 'http://github.com/a/b');
   assert.equal(normalizeRepoInput('https://evil.com/a/b'), 'https://evil.com/a/b');
@@ -66,7 +66,7 @@ test('VsCodroid pure helpers: GitHub URL allowlist, branch sanitization, path co
   assert.equal(detectSensitiveSyncText('export const title = "كنز اليمن";'), null);
 
   const cmd = buildVsCodroidQuickCommand(DEFAULT_VSCODROID_REPO, 'main');
-  assert.ok(cmd.includes('https://github.com/talinsamy2-oss/Kanz-20277.git'));
+  assert.ok(cmd.includes('https://github.com/talinsamy2-oss/Kanz-202.git'));
   assert.ok(cmd.includes('git push -u origin main'));
 
   const script = buildVsCodroidShellScript({
@@ -75,7 +75,7 @@ test('VsCodroid pure helpers: GitHub URL allowlist, branch sanitization, path co
     webhookUrl: 'https://kanz.example.com/api/vscodroid/webhook',
   });
   assert.ok(script.startsWith('#!/usr/bin/env bash'));
-  assert.ok(script.includes('REMOTE_URL="https://github.com/talinsamy2-oss/Kanz-20277.git"'));
+  assert.ok(script.includes('REMOTE_URL="https://github.com/talinsamy2-oss/Kanz-202.git"'));
   assert.ok(script.includes('https://kanz.example.com/api/vscodroid/webhook'));
 });
 
@@ -124,7 +124,7 @@ test('VsCodroid routes enforce Admin RBAC, SSRF rejection, script download, and 
   const unauthTest = await fetch(`${baseUrl}/api/admin/vscodroid/test`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ repoUrl: 'talinsamy2-oss/Kanz-20277', branch: 'main' }),
+    body: JSON.stringify({ repoUrl: 'talinsamy2-oss/Kanz-202', branch: 'main' }),
   });
   assert.equal(unauthTest.status, 401);
 
@@ -148,7 +148,7 @@ test('VsCodroid routes enforce Admin RBAC, SSRF rejection, script download, and 
       'Content-Type': 'application/json',
       Authorization: `Bearer ${custLogin.token}`,
     },
-    body: JSON.stringify({ repoUrl: 'talinsamy2-oss/Kanz-20277', branch: 'main' }),
+    body: JSON.stringify({ repoUrl: 'talinsamy2-oss/Kanz-202', branch: 'main' }),
   });
   assert.equal(custTest.status, 403);
 
@@ -192,7 +192,7 @@ test('VsCodroid routes enforce Admin RBAC, SSRF rejection, script download, and 
       Authorization: `Bearer ${adminAuth.token}`,
     },
     body: JSON.stringify({
-      repoUrl: 'talinsamy2-oss/Kanz-20277',
+      repoUrl: 'talinsamy2-oss/Kanz-202',
       branch: '--upload-pack=evil',
     }),
   });
@@ -218,7 +218,7 @@ test('VsCodroid routes enforce Admin RBAC, SSRF rejection, script download, and 
       Authorization: `Bearer ${adminAuth.token}`,
     },
     body: JSON.stringify({
-      repoUrl: 'talinsamy2-oss/Kanz-20277',
+      repoUrl: 'talinsamy2-oss/Kanz-202',
       branch: '--upload-pack=evil',
     }),
   });
@@ -233,7 +233,7 @@ test('VsCodroid routes enforce Admin RBAC, SSRF rejection, script download, and 
     (scriptRes.headers.get('content-disposition') || '').includes('vscodroid-sync-kanz.sh')
   );
   const scriptText = await scriptRes.text();
-  assert.ok(scriptText.includes('https://github.com/talinsamy2-oss/Kanz-20277.git'));
+  assert.ok(scriptText.includes('https://github.com/talinsamy2-oss/Kanz-202.git'));
 
   // Webhook fails closed (503) when secret is unset
   const webhookNoSecret = await fetch(`${baseUrl}/api/vscodroid/webhook`, {
@@ -337,7 +337,7 @@ test('VsCodroid pull engine applies safe updates, backs up overwritten files, an
           JSON.stringify([
             {
               sha: '1111222233334444',
-              html_url: 'https://github.com/talinsamy2-oss/Kanz-20277/commit/11112222',
+              html_url: 'https://github.com/talinsamy2-oss/Kanz-202/commit/11112222',
               commit: {
                 message: 'VsCodroid safe update',
                 author: { name: 'Dev', date: '2026-12-13T17:00:00Z' },
