@@ -1,9 +1,20 @@
 import React, { useMemo } from 'react';
 import { Bell, Compass, HeartHandshake, SlidersHorizontal, Sparkles, Zap } from 'lucide-react';
-import type { PlatformUser, SiteContentConfig } from '../types/platform';
+import type {
+  CurrencyConfig,
+  PlatformUser,
+  SiteContentConfig,
+  SupportedCurrencyCode,
+} from '../types/platform';
+import {
+  CURRENCY_META,
+  DEFAULT_CURRENCY_CONFIG,
+  sanitizeCurrencyConfig,
+} from '../utils/currencyEngine';
 import { hasPermission } from '../utils/permissions';
 import { mergeSiteContent, sanitizeSafeMediaUrl } from '../utils/siteContentEngine';
 import { ApkDownloadButton } from './PWAInstallButton';
+import { preloadSectionBundle } from '../utils/sectionLoader';
 
 export type AppSection =
   | 'storefront'
@@ -20,6 +31,7 @@ export type AppSection =
 interface TopNavbarProps {
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
+  onPrefetchSection?: (section: AppSection) => void;
   currentUser: PlatformUser | null;
   hasBusinessAccess?: boolean;
   onOpenAuth: () => void;
@@ -34,11 +46,15 @@ interface TopNavbarProps {
   apkDownloadUrl?: string;
   siteContent?: SiteContentConfig;
   onOpenSidebarDrawer?: () => void;
+  currencyConfig?: CurrencyConfig;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({
   activeSection,
   onSelectSection,
+  onPrefetchSection,
   currentUser,
   hasBusinessAccess = false,
   onOpenAuth,
@@ -53,7 +69,17 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   apkDownloadUrl,
   siteContent: rawSiteContent,
   onOpenSidebarDrawer,
+  currencyConfig: rawCurrencyConfig,
+  activeCurrency = 'YER',
+  onChangeCurrency,
 }) => {
+  const resolvedCurrencyCfg = useMemo(
+    () => sanitizeCurrencyConfig(rawCurrencyConfig, DEFAULT_CURRENCY_CONFIG),
+    [rawCurrencyConfig]
+  );
+  const currentCurrency = resolvedCurrencyCfg.enabledCurrencies.includes(activeCurrency)
+    ? activeCurrency
+    : resolvedCurrencyCfg.defaultDisplayCurrency;
   const siteContent = useMemo(
     () => mergeSiteContent(rawSiteContent),
     [rawSiteContent]
@@ -64,9 +90,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       {
         id: 'storefront',
         label: 'المتاجر والمهن',
-        allowed:
-          currentUser?.role !== 'customer' &&
-          hasPermission(currentUser, 'view_storefront'),
+        allowed: hasPermission(currentUser, 'view_storefront'),
       },
       {
         id: 'transport',
@@ -76,9 +100,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       {
         id: 'haraj',
         label: 'الحراج',
-        allowed:
-          currentUser?.role !== 'customer' &&
-          hasPermission(currentUser, 'haraj_market'),
+        allowed: hasPermission(currentUser, 'haraj_market'),
       },
       {
         id: 'real_estate',
@@ -87,7 +109,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       },
       {
         id: 'tracking',
-        label: 'طلباتي',
+        label: 'تتبع الطلب',
         allowed: hasPermission(currentUser, 'track_orders'),
       },
       {
@@ -137,7 +159,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const homeSection = visibleNavItems[0]?.id || 'storefront';
 
   return (
-    <header className="kanz-app-header sticky top-0 z-40 backdrop-blur-md border-b shadow-[0_1px_12px_rgba(15,23,42,0.04)]">
+    <header className="sticky top-0 z-40 bg-[#F7F6F2]/95 backdrop-blur-md border-b border-[#E2DFD7]">
       <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
         {/* Zone 1: Sidebar Trigger + Brand Wordmark + Dedicated Role Interface Label */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
@@ -183,16 +205,22 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         >
           {visibleNavItems.map((item) => {
             const isActive = activeSection === item.id;
+            const handlePrefetch = () => {
+              preloadSectionBundle(item.id);
+              onPrefetchSection?.(item.id);
+            };
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onSelectSection(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`kanz-nav-link whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
+                onMouseEnter={handlePrefetch}
+                onFocus={handlePrefetch}
+                onTouchStart={handlePrefetch}
+                className={`py-1 whitespace-nowrap shrink-0 transition-colors border-b-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B] ${
                   isActive
-                    ? 'font-bold'
-                    : 'text-[#4B5563] hover:text-[#121619] hover:bg-[#EEF2F0]'
+                    ? 'text-[#0E7C5B] border-[#0E7C5B] font-semibold'
+                    : 'text-[#4B5563] border-transparent hover:text-[#121619] hover:border-[#D1CEC5]'
                 }`}
               >
                 {item.label}
@@ -231,6 +259,23 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               <Zap className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden xl:inline">وضع سريع</span>
             </button>
+          )}
+          {onChangeCurrency && resolvedCurrencyCfg.enabledCurrencies.length > 1 && (
+            <select
+              data-testid="global-currency-switcher"
+              aria-label="العملة النشطة"
+              value={currentCurrency}
+              onChange={(e) =>
+                onChangeCurrency(e.target.value as SupportedCurrencyCode)
+              }
+              className="px-2 py-2 min-h-[44px] text-xs font-extrabold bg-white text-[#121619] border border-[#D1CEC5] rounded-xl cursor-pointer focus:outline-none focus:border-[#0E7C5B] shrink-0"
+            >
+              {resolvedCurrencyCfg.enabledCurrencies.map((code) => (
+                <option key={code} value={code}>
+                  {CURRENCY_META[code]?.shortAr || code} ({code})
+                </option>
+              ))}
+            </select>
           )}
           {onOpenStoreNotifications && (
             <button

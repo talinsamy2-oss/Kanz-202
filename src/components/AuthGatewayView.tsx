@@ -272,7 +272,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
       const res = await fetch(
         `/api/otp/status?phone=${encodeURIComponent(targetPhone)}`
       );
-      if (!res.ok) return;
+      if (res.ok === false) return;
       const data = (await res.json()) as {
         exists?: boolean;
         verified?: boolean;
@@ -391,7 +391,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر تسجيل الدخول.');
       } else {
         if (rememberMe) {
@@ -437,7 +437,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر إتمام إعداد كلمة مرور المدير الأولية.');
       } else {
         setNeedsAdminBootstrap(false);
@@ -499,7 +499,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         body: JSON.stringify({ identifier: forgotIdentifier.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر إصدار كود استعادة كلمة المرور.');
       } else {
         setForgotPhone(data.phone || '');
@@ -561,7 +561,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر تحديث كلمة المرور.');
       } else {
         setIdentifier(forgotIdentifier.trim());
@@ -598,7 +598,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         body: JSON.stringify({ phone, name, role }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر إرسال كود التحقق.');
       } else {
         setOtpRequested(true);
@@ -707,7 +707,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
       const data = await res.json();
       const { auth } = await import('../firebase');
       await auth.signOut().catch(() => undefined);
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر التحقق من رمز الهاتف.');
         return;
       }
@@ -746,7 +746,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'فشل التحقق من الكود.');
       } else {
         setOtpVerified(true);
@@ -797,7 +797,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
       nationalIdPhoto,
       vehicleDocsPhoto,
     });
-    if (!docsValidation.valid) {
+    if (docsValidation.valid === false) {
       setErrorMsg(
         docsValidation.error ||
           'يرجى إرفاق صورة البطاقة الشخصية وصورة أوراق المركبة لتسجيل السائق.'
@@ -834,7 +834,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
         }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         setErrorMsg(data.error || 'تعذر إتمام التسجيل.');
       } else {
         onRegisterSuccess(data.user, data.token);

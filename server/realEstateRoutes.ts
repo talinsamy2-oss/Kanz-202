@@ -6,6 +6,7 @@ import type {
   RealEstateCategory,
   RealEstateListingType,
   RealtimeNotification,
+  SupportedCurrencyCode,
   UserRole,
   WalletProvider,
 } from '../src/types/platform';
@@ -23,6 +24,12 @@ import {
   mergePaymentMethods,
   validateRealTransferReference,
 } from '../src/utils/paymentMethodsEngine';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  convertToBaseYer,
+  normalizeCurrencyCode,
+  sanitizeCurrencyConfig,
+} from '../src/utils/currencyEngine';
 
 export interface RealEstateRouteDeps {
   app: express.Express;
@@ -72,6 +79,8 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         category?: RealEstateCategory;
         listingType?: RealEstateListingType;
         price?: number;
+        currency?: SupportedCurrencyCode;
+        currencyCode?: SupportedCurrencyCode;
         periodLabel?: string;
         areaSquareMeters?: number;
         areaLocalMeasure?: string;
@@ -93,14 +102,30 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         contactPhone?: string;
       };
 
-      const validation = validateRealEstatePayload(body, db.governorates);
-      if (!validation.ok) {
+      const currCfg = sanitizeCurrencyConfig(
+        db.config.currencyConfig,
+        DEFAULT_CURRENCY_CONFIG
+      );
+      const reqCurrency = normalizeCurrencyCode(body.currencyCode || body.currency);
+      const resolvedCurrency: SupportedCurrencyCode =
+        currCfg.enabledCurrencies.includes(reqCurrency) ? reqCurrency : 'YER';
+      const rawPrice = Number(body.price || 0);
+      const priceYer =
+        resolvedCurrency === 'YER'
+          ? Math.round(rawPrice)
+          : convertToBaseYer(rawPrice, resolvedCurrency, currCfg);
+
+      const validation = validateRealEstatePayload(
+        { ...body, price: priceYer },
+        db.governorates
+      );
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
 
       const refCheck = validateRealTransferReference(body.feePaymentReference);
-      if (!refCheck.ok) {
+      if (refCheck.ok === false) {
         res.status(400).json({ error: refCheck.error });
         return;
       }
@@ -165,8 +190,9 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         description: body.description!.trim(),
         category: body.category!,
         listingType: body.listingType!,
-        price: Math.round(Number(body.price)),
-        currency: 'YER',
+        price: priceYer,
+        currency: resolvedCurrency,
+        originalAmount: rawPrice > 0 ? rawPrice : priceYer,
         periodLabel: body.periodLabel?.trim().slice(0, 40) || undefined,
         areaSquareMeters:
           typeof body.areaSquareMeters === 'number' &&
@@ -323,7 +349,7 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         db.governorates
       );
 
-      if (!validation.ok) {
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -433,7 +459,7 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         };
 
       const refCheck = validateRealTransferReference(feePaymentReference);
-      if (!refCheck.ok) {
+      if (refCheck.ok === false) {
         res.status(400).json({ error: refCheck.error });
         return;
       }

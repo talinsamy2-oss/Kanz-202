@@ -39,6 +39,7 @@ import type {
   RealEstateListingType,
   WalletProvider,
   YemenGovernorate,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   POPULAR_REAL_ESTATE_AMENITIES,
@@ -75,12 +76,6 @@ import {
   type UnifiedCategoryCard,
   type UnifiedFilterChip,
 } from './UnifiedFilterBar';
-import heroCommerceImg from '../assets/images/hero_yemen_commerce_1794956798825.jpg';
-import storeTechCraftImg from '../assets/images/store_tech_craft_1794956799799.jpg';
-import harajLaptopImg from '../assets/images/haraj_laptop_pro_1795634363580.jpg';
-import harajSolarImg from '../assets/images/haraj_solar_inverter_1795634364843.jpg';
-import storeHoneyImg from '../assets/images/store_sidr_honey_1794956799738.jpg';
-import storeCoffeeImg from '../assets/images/store_mocha_coffee_1794956799801.jpg';
 import type { AppSection } from './TopNavbar';
 
 interface RealEstateViewProps {
@@ -135,6 +130,8 @@ interface RealEstateViewProps {
     sourceLabel: string;
   }) => void;
   onNavigateSection?: (section: AppSection) => void;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 export const RealEstateView: React.FC<RealEstateViewProps> = ({
@@ -473,7 +470,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
       return;
     }
     const feeRefCheck = validateRealTransferReference(feePaymentReference);
-    if (!feeRefCheck.ok) {
+    if (feeRefCheck.ok === false) {
       setFormError(feeRefCheck.error);
       return;
     }
@@ -534,7 +531,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
     setRenewError(null);
 
     const renewRefCheck = validateRealTransferReference(renewRef);
-    if (!renewRefCheck.ok) {
+    if (renewRefCheck.ok === false) {
       setRenewError(renewRefCheck.error);
       return;
     }
@@ -567,14 +564,14 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
   };
 
   const reCategoryImages: Record<RealEstateCategory, string> = {
-    apartment: heroCommerceImg,
-    villa: heroCommerceImg,
-    shop: storeTechCraftImg,
-    office: harajLaptopImg,
-    warehouse: harajSolarImg,
-    farm: storeHoneyImg,
-    land: heroCommerceImg,
-    general: storeCoffeeImg,
+    apartment: '/src/assets/images/hero_yemen_commerce_1794956798825.jpg',
+    villa: '/src/assets/images/hero_yemen_commerce_1794956798825.jpg',
+    shop: '/src/assets/images/store_tech_craft_1794956799799.jpg',
+    office: '/src/assets/images/haraj_laptop_pro_1795634363580.jpg',
+    warehouse: '/src/assets/images/haraj_solar_inverter_1795634364843.jpg',
+    farm: '/src/assets/images/store_sidr_honey_1794956799738.jpg',
+    land: '/src/assets/images/hero_yemen_commerce_1794956798825.jpg',
+    general: '/src/assets/images/store_mocha_coffee_1794956799801.jpg',
   };
 
   const reCategoryCards: UnifiedCategoryCard[] = (

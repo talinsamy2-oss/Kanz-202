@@ -9,18 +9,25 @@ import {
   UserCheck,
   Landmark,
 } from 'lucide-react';
-import type { PlatformOrder, UserRole } from '../types/platform';
+import type {
+  CurrencyConfig,
+  PlatformOrder,
+  SupportedCurrencyCode,
+  UserRole,
+} from '../types/platform';
 import {
   DISPUTE_STATUS_LABELS,
   ESCROW_STAGE_LABELS,
-  formatYER,
 } from '../utils/commissionEngine';
+import { createCurrencyFormatter } from '../utils/currencyEngine';
 import { computeFourPartyEscrowState } from '../utils/accountingEngine';
 
 interface FourPartyEscrowCardProps {
   order: PlatformOrder;
   viewerRole?: UserRole;
   compact?: boolean;
+  currency?: SupportedCurrencyCode;
+  currencyConfig?: CurrencyConfig;
   onOpenBoxDispute?: (orderId: string, reason: string) => Promise<void>;
 }
 
@@ -28,8 +35,14 @@ export const FourPartyEscrowCard: React.FC<FourPartyEscrowCardProps> = ({
   order,
   viewerRole,
   compact = false,
+  currency = 'YER',
+  currencyConfig,
   onOpenBoxDispute,
 }) => {
+  const formatYER = React.useMemo(
+    () => createCurrencyFormatter(currency, currencyConfig),
+    [currency, currencyConfig]
+  );
   const [openBoxExpanded, setOpenBoxExpanded] = React.useState(false);
   const [openBoxReason, setOpenBoxReason] = React.useState('');
   const [openBoxBusy, setOpenBoxBusy] = React.useState(false);

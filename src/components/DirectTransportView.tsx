@@ -32,6 +32,7 @@ import type {
   TransportVehicleType,
   WalletProvider,
   YemenGovernorate,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   DIRECT_TRANSPORT_STATUS_LABELS,
@@ -106,6 +107,8 @@ interface DirectTransportViewProps {
   onAcceptBid: (requestId: string, bidId: string) => Promise<void>;
   onCancelRequest: (requestId: string) => Promise<void>;
   onNavigateSection?: (section: AppSection) => void;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 const ALL_VEHICLES: TransportVehicleType[] = [
@@ -473,7 +476,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
     let validatedRef: string | undefined;
     if (!useWallet && paymentMethod !== 'cod') {
       const refCheck = validateRealTransferReference(paymentReference);
-      if (!refCheck.ok) {
+      if (refCheck.ok === false) {
         setErrorMsg(refCheck.error);
         return;
       }

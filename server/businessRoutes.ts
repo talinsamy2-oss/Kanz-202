@@ -593,7 +593,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           return;
         }
         const passCheck = validateStrongPassword(password);
-        if (!passCheck.valid) {
+        if (passCheck.valid === false) {
           res.status(400).json({ error: passCheck.error });
           return;
         }
@@ -1205,7 +1205,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         now: new Date().toISOString(),
       });
 
-      if (!applied.ok) {
+      if (applied.ok === false) {
         res.status(409).json({ error: applied.error });
         return;
       }
@@ -1547,7 +1547,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
       const { store, actor, storeRole } = access;
       const { csvText } = req.body as { csvText?: string };
       const validated = validateImportedContactsCsv(csvText || '');
-      if (!validated.ok) {
+      if (validated.ok === false) {
         res.status(400).json({ error: validated.error });
         return;
       }
@@ -1896,7 +1896,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           actorName: actor.name,
           now,
         });
-        if (!applied.ok) {
+        if (applied.ok === false) {
           res.status(409).json({ error: applied.error });
           return;
         }
@@ -2264,7 +2264,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           actorName: actor.name,
           now,
         });
-        if (!applied.ok) {
+        if (applied.ok === false) {
           res.status(409).json({ error: applied.error });
           return;
         }
@@ -2523,7 +2523,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
             actorName: actor.name,
             now,
           });
-          if (!applied.ok) {
+          if (applied.ok === false) {
             res.status(409).json({ error: applied.error });
             return;
           }
@@ -2621,7 +2621,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           actorName: actor.name,
           now,
         });
-        if (!applied.ok) {
+        if (applied.ok === false) {
           res.status(409).json({ error: applied.error });
           return;
         }
@@ -3582,7 +3582,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
               actorName: actor.name,
               now,
             });
-            if (!applied.ok) {
+            if (applied.ok === false) {
               res.status(409).json({ error: applied.error });
               return;
             }

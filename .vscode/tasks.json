@@ -2,27 +2,76 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Kanz: سحب التحديثات",
-      "type": "shell",
-      "command": "npm run sync:pull",
-      "problemMatcher": []
+      "label": "Kanz: Sync Status (فحص حالة التحديثات)",
+      "type": "npm",
+      "script": "sync:status",
+      "group": "none",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
     },
     {
-      "label": "Kanz: دفع التحديثات",
-      "type": "shell",
-      "command": "npm run sync:push",
-      "problemMatcher": []
+      "label": "Kanz: Pull Updates from GitHub (استيراد التحديثات)",
+      "type": "npm",
+      "script": "sync:pull",
+      "group": "none",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
     },
     {
-      "label": "Kanz: فحص التحديثات",
-      "type": "shell",
-      "command": "npm run sync:check",
-      "problemMatcher": []
+      "label": "Kanz: Push Updates to GitHub (رفع التحديثات)",
+      "type": "npm",
+      "script": "sync:push",
+      "group": "none",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
     },
     {
-      "label": "Kanz: تغليف الملفات المحفوظة",
-      "type": "shell",
-      "command": "npm run sync:pack",
+      "label": "Kanz: VsCodroid Instant Push (رفع فوري من الجوال)",
+      "type": "npm",
+      "script": "sync:vscodroid",
+      "group": "none",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Kanz: Export Update Patch (تصدير ملف تحديثات)",
+      "type": "npm",
+      "script": "sync:pack",
+      "group": "none",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Kanz: Verify All (فحص الأنواع والاختبارات والبناء)",
+      "type": "npm",
+      "script": "vscode:verify",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "Kanz: Start Dev Server (تشغيل الخادم على المنفذ 3000)",
+      "type": "npm",
+      "script": "dev",
+      "isBackground": true,
+      "group": "build",
       "problemMatcher": []
     }
   ]

@@ -317,7 +317,7 @@ export function setSessionCookie(
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'HttpOnly',
     'Path=/',
-    'SameSite=Lax',
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
     `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
   ];
   if (isHttps) {
@@ -337,7 +337,7 @@ export function clearSessionCookie(
     `${SESSION_COOKIE_NAME}=`,
     'HttpOnly',
     'Path=/',
-    'SameSite=Lax',
+    isHttps ? 'SameSite=None' : 'SameSite=Lax',
     'Max-Age=0',
   ];
   if (isHttps) {

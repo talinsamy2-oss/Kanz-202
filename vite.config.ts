@@ -50,16 +50,43 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/push-sw.js'],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**', '**/src/assets/**'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/__cookie_check/, /^\/_aistudio-/, /^\/ws/],
+          maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /^\/(?:src\/assets\/images|api\/media)\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'kanz-media-cache-v1',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/locations\/yemen$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'kanz-static-geo-v1',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 7 * 24 * 60 * 60,
+                },
+              },
+            },
+          ],
         },
         devOptions: {
-          enabled: true,
-          type: 'classic',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
@@ -81,6 +108,37 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 700,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'vendor-icons',
+                test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-firebase',
+                test: /[\\/]node_modules[\\/]firebase[\\/]/,
+                priority: 25,
+              },
+              {
+                name: 'vendor-maps-scanner',
+                test: /[\\/]node_modules[\\/](@vis\.gl|@zxing|motion)[\\/]/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
@@ -89,7 +147,7 @@ export default defineConfig(() => {
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr: process.env.DISABLE_HMR === 'true' ? false : true,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

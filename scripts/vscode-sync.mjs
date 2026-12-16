@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const DEFAULT_REMOTE_URL = 'https://github.com/talinsamy2-oss/Kanz-20277.git';
+export const DEFAULT_REMOTE_URL = 'https://github.com/talinsamy2-oss/Kanz-202.git';
 export const DEFAULT_BRANCH = 'main';
 
 const BLOCKED_PATH_PREFIXES = [
@@ -24,10 +24,33 @@ const BLOCKED_EXACT_PATHS = new Set([
 ]);
 
 const SENSITIVE_PATTERNS = [
+  /abraheemz245222/i,
   /scrypt\$[a-f0-9]+\$[a-f0-9]+/i,
   /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /AIzaSy[0-9A-Za-z_-]{33}/,
+  /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
 ];
+
+export function loadLocalDotEnv(cwd = process.cwd()) {
+  const envPath = path.join(cwd, '.env');
+  if (!fs.existsSync(envPath)) return;
+  const raw = fs.readFileSync(envPath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (key && !(key in process.env)) {
+      process.env[key] = val;
+    }
+  }
+}
 
 export function isBlockedSyncPath(rawPath) {
   const normalized = String(rawPath || '')
@@ -101,6 +124,15 @@ export function parseSyncCliArgs(argv) {
   };
 }
 
+function redactSecrets(text) {
+  let out = String(text || '');
+  const token = String(process.env.GITHUB_TOKEN || '').trim();
+  if (token) {
+    out = out.split(token).join('***');
+  }
+  return out;
+}
+
 function runGit(args, cwd, allowFail = false) {
   const res = spawnSync('git', ['-c', `safe.directory=${cwd}`, ...args], {
     cwd,
@@ -108,13 +140,13 @@ function runGit(args, cwd, allowFail = false) {
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
   if (res.status !== 0 && !allowFail) {
-    const msg = (res.stderr || res.stdout || `git ${args.join(' ')} failed`).trim();
+    const msg = redactSecrets(res.stderr || res.stdout || `git ${args.join(' ')} failed`).trim();
     throw new Error(msg);
   }
   return {
     status: res.status ?? 1,
-    stdout: (res.stdout || '').trim(),
-    stderr: (res.stderr || '').trim(),
+    stdout: redactSecrets(res.stdout || '').trim(),
+    stderr: redactSecrets(res.stderr || '').trim(),
   };
 }
 
@@ -131,8 +163,20 @@ function ensureGitRepoAndRemote(cwd, remoteUrl, branch) {
   }
 }
 
-function getRepoStatusSummary(cwd, branch) {
-  const fetchRes = runGit(['fetch', 'origin', branch], cwd, true);
+function resolveAuthenticatedRemote(opts) {
+  const token = String(process.env.GITHUB_TOKEN || '').trim();
+  if (token && opts.remote.startsWith('https://')) {
+    return opts.remote.replace('https://', `https://x-access-token:${token}@`);
+  }
+  return 'origin';
+}
+
+function getRepoStatusSummary(cwd, opts) {
+  const target = resolveAuthenticatedRemote(opts);
+  const fetchRes = runGit(['fetch', target, opts.branch], cwd, true);
+  if (fetchRes.status === 0 && target !== 'origin') {
+    runGit(['update-ref', `refs/remotes/origin/${opts.branch}`, 'FETCH_HEAD'], cwd, true);
+  }
   const fetchOk = fetchRes.status === 0;
   const porcelain = runGit(['status', '--porcelain'], cwd, true).stdout;
   const localChanges = porcelain ? porcelain.split('\n').filter(Boolean) : [];
@@ -140,8 +184,8 @@ function getRepoStatusSummary(cwd, branch) {
   let incoming = [];
   let outgoing = [];
   if (fetchOk && headCheck.status === 0) {
-    const inLog = runGit(['log', '--oneline', `HEAD..origin/${branch}`], cwd, true).stdout;
-    const outLog = runGit(['log', '--oneline', `origin/${branch}..HEAD`], cwd, true).stdout;
+    const inLog = runGit(['log', '--oneline', `HEAD..origin/${opts.branch}`], cwd, true).stdout;
+    const outLog = runGit(['log', '--oneline', `origin/${opts.branch}..HEAD`], cwd, true).stdout;
     incoming = inLog ? inLog.split('\n').filter(Boolean) : [];
     outgoing = outLog ? outLog.split('\n').filter(Boolean) : [];
   }
@@ -154,7 +198,7 @@ function runCommandOrThrow(cmd, args, cwd) {
 
 function handleStatus(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
-  const summary = getRepoStatusSummary(cwd, opts.branch);
+  const summary = getRepoStatusSummary(cwd, opts);
   console.log(`=== Kanz VS Code Sync (${opts.remote} [${opts.branch}]) ===`);
   console.log(`Fetch status : ${summary.fetchOk ? 'connected' : `unreachable (${summary.fetchError})`}`);
   console.log(`Incoming     : ${summary.incoming.length} commit(s)`);
@@ -167,7 +211,7 @@ function handleStatus(cwd, opts) {
 
 function handlePull(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
-  const summary = getRepoStatusSummary(cwd, opts.branch);
+  const summary = getRepoStatusSummary(cwd, opts);
   if (!summary.fetchOk) {
     throw new Error(`تعذر الاتصال بالمستودع (${opts.remote}): ${summary.fetchError}`);
   }
@@ -189,7 +233,14 @@ function handlePull(cwd, opts) {
   }
 
   try {
-    runGit(['merge', '--no-edit', `origin/${opts.branch}`], cwd);
+    const mergeRes = runGit(['merge', '--no-edit', `origin/${opts.branch}`], cwd, true);
+    if (mergeRes.status !== 0) {
+      if ((mergeRes.stderr || '').includes('refusing to merge unrelated histories')) {
+        runGit(['merge', '--no-edit', '--allow-unrelated-histories', `origin/${opts.branch}`], cwd);
+      } else {
+        throw new Error(mergeRes.stderr || mergeRes.stdout || 'git merge failed');
+      }
+    }
     console.log(`Successfully pulled updates from origin/${opts.branch}.`);
   } finally {
     if (stashed) {
@@ -205,6 +256,10 @@ function handlePull(cwd, opts) {
   }
 }
 
+function resolvePushTarget(opts) {
+  return resolveAuthenticatedRemote(opts);
+}
+
 function handlePush(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
   const statusOut = runGit(['status', '--porcelain'], cwd).stdout;
@@ -212,12 +267,7 @@ function handlePush(cwd, opts) {
   const filesToStage = [];
 
   for (const line of lines) {
-    const normalizedLine = line.trimStart();
-    const separatorIndex = normalizedLine.indexOf(' ');
-    const rawFile = (separatorIndex >= 0
-      ? normalizedLine.slice(separatorIndex + 1)
-      : normalizedLine
-    ).trim().replace(/^"|"$/g, '');
+    const rawFile = line.slice(3).trim().replace(/^"|"$/g, '');
     const targetFile = rawFile.includes(' -> ') ? rawFile.split(' -> ').pop().trim() : rawFile;
     if (isBlockedSyncPath(targetFile)) continue;
     const absPath = path.join(cwd, targetFile);
@@ -238,20 +288,29 @@ function handlePush(cwd, opts) {
     runGit(['commit', '-m', opts.message], cwd);
   }
 
-  runGit(['push', '-u', 'origin', opts.branch], cwd);
-  console.log(`Pushed local updates to origin/${opts.branch}.`);
+  const pushTarget = resolvePushTarget(opts);
+  runGit(['push', '-u', pushTarget, opts.branch], cwd);
+  console.log(`Pushed local updates to ${opts.remote} [${opts.branch}].`);
 }
 
 function handleDiff(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
-  runGit(['fetch', 'origin', opts.branch], cwd, true);
+  const target = resolveAuthenticatedRemote(opts);
+  const fetchRes = runGit(['fetch', target, opts.branch], cwd, true);
+  if (fetchRes.status === 0 && target !== 'origin') {
+    runGit(['update-ref', `refs/remotes/origin/${opts.branch}`, 'FETCH_HEAD'], cwd, true);
+  }
   const stat = runGit(['diff', '--stat', `origin/${opts.branch}`], cwd, true);
   console.log(stat.stdout || `Workspace matches origin/${opts.branch} (clean).`);
 }
 
 function handlePack(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
-  runGit(['fetch', 'origin', opts.branch], cwd, true);
+  const target = resolveAuthenticatedRemote(opts);
+  const fetchRes = runGit(['fetch', target, opts.branch], cwd, true);
+  if (fetchRes.status === 0 && target !== 'origin') {
+    runGit(['update-ref', `refs/remotes/origin/${opts.branch}`, 'FETCH_HEAD'], cwd, true);
+  }
   const diffRes = runGit(['diff', `origin/${opts.branch}`], cwd, true);
   const outFile = path.join(cwd, `kanz-updates-${new Date().toISOString().slice(0, 10)}.patch`);
   fs.writeFileSync(outFile, diffRes.stdout + '\n', 'utf8');
@@ -259,6 +318,7 @@ function handlePack(cwd, opts) {
 }
 
 export function runCli(argv = process.argv.slice(2), cwd = process.cwd()) {
+  loadLocalDotEnv(cwd);
   const opts = parseSyncCliArgs(argv);
   if (opts.command === 'status') return handleStatus(cwd, opts);
   if (opts.command === 'pull') return handlePull(cwd, opts);
@@ -273,7 +333,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFil
   try {
     runCli();
   } catch (err) {
-    console.error(`[vscode-sync] ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[vscode-sync] ${redactSecrets(err instanceof Error ? err.message : String(err))}`);
     process.exit(1);
   }
 }

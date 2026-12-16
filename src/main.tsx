@@ -28,31 +28,44 @@ if (typeof window !== 'undefined') {
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('load', () => {
-    registerSW({
-      immediate: true,
-      onRegisteredSW(_swUrl, registration) {
-        if (!registration || typeof window === 'undefined') return;
-        window.__waslaSwRegistration = registration;
+  if (import.meta.env.PROD) {
+    window.addEventListener('load', () => {
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (!registration || typeof window === 'undefined') return;
+          window.__waslaSwRegistration = registration;
 
-        const checkForUpdates = () => {
-          if (navigator.onLine) {
-            registration.update().catch(() => {
-              // Ignore transient offline update check error
-            });
-          }
-        };
-        window.setInterval(checkForUpdates, 60_000);
-        window.addEventListener('online', checkForUpdates);
-        window.addEventListener('pageshow', checkForUpdates);
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) {
-            checkForUpdates();
-          }
-        });
-      },
+          const checkForUpdates = () => {
+            if (navigator.onLine) {
+              registration.update().catch(() => {
+                // Ignore transient offline update check error
+              });
+            }
+          };
+          window.setInterval(checkForUpdates, 60_000);
+          window.addEventListener('online', checkForUpdates);
+          window.addEventListener('pageshow', checkForUpdates);
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+              checkForUpdates();
+            }
+          });
+        },
+      });
     });
-  });
+  } else if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => {
+        for (const reg of registrations) {
+          void reg.unregister();
+        }
+      })
+      .catch(() => {
+        // Ignore cleanup failure in restricted browser contexts
+      });
+  }
 }
 
 function isUserActivelyEditing(): boolean {
@@ -64,7 +77,7 @@ function isUserActivelyEditing(): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+if (typeof window !== 'undefined' && import.meta.env.PROD && 'serviceWorker' in navigator) {
   const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
   let refreshingForSwUpdate = false;
   let pendingSwReload = false;

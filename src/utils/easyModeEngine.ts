@@ -22,7 +22,15 @@ import {
 } from './commissionEngine';
 import { validateRealTransferReference } from './paymentMethodsEngine';
 
-export type EasyModeTab = 'hub' | 'buy' | 'craft' | 'transport' | 'track' | 'haraj';
+export type EasyModeTab =
+  | 'hub'
+  | 'buy'
+  | 'craft'
+  | 'transport'
+  | 'track'
+  | 'haraj'
+  | 'realestate'
+  | 'wallet';
 
 export interface EasyQuickShortcut {
   id: string;
@@ -106,6 +114,26 @@ export const EASY_QUICK_SHORTCUTS: EasyQuickShortcut[] = [
     accentBg: 'bg-teal-50 border-teal-300',
     accentText: 'text-teal-950',
     emoji: '🚚',
+  },
+  {
+    id: 'realestate_easy',
+    label: 'عقارات وشقق',
+    subtitle: 'شقق للإيجار والبيع',
+    keywords: ['عقار', 'شقة', 'بيت', 'إيجار', 'أرض', 'عقارات'],
+    targetTab: 'realestate',
+    accentBg: 'bg-orange-50 border-orange-300',
+    accentText: 'text-orange-950',
+    emoji: '🏢',
+  },
+  {
+    id: 'wallet_easy',
+    label: 'المحفظة والرصيد',
+    subtitle: 'شحن رصيد وسحب أرباح',
+    keywords: ['رصيد', 'محفظة', 'فلوس', 'شحن', 'سحب'],
+    targetTab: 'wallet',
+    accentBg: 'bg-purple-50 border-purple-300',
+    accentText: 'text-purple-950',
+    emoji: '💳',
   },
   {
     id: 'track_help',
@@ -273,6 +301,24 @@ export function matchEasyVoiceOrTextIntent(params: {
       matchedProducts: [],
       matchedStoreIds: [],
       spokenFeedback: 'نفتح لك سوق الحراج المبسط للمعروضات.',
+    };
+  }
+
+  if (/عقار|شقة|بيت|إيجار|أرض|عقارات/.test(clean)) {
+    return {
+      targetTab: 'realestate',
+      matchedProducts: [],
+      matchedStoreIds: [],
+      spokenFeedback: 'نفتح لك سوق العقارات والشقق المبسط.',
+    };
+  }
+
+  if (/رصيد|محفظة|فلوس|شحن|سحب/.test(clean)) {
+    return {
+      targetTab: 'wallet',
+      matchedProducts: [],
+      matchedStoreIds: [],
+      spokenFeedback: 'نفتح لك شاشة المحفظة ورصيدك في المنصة.',
     };
   }
 
@@ -494,7 +540,7 @@ export function validateAndBuildEasyOrder(
   let validatedRef: string | undefined;
   if (requiresExternalRef) {
     const refCheck = validateRealTransferReference(input.paymentReference);
-    if (!refCheck.ok) {
+    if (refCheck.ok === false) {
       return {
         ok: false,
         error: refCheck.error,

@@ -210,7 +210,7 @@ export const StoreNotificationPrefsModal: React.FC<
     try {
       const result = await subscribeBrowserToWebPush({ authHeaders });
       setPermissionState(getNotificationPermissionState());
-      if (!result.ok) {
+      if (result.ok === false) {
         showError(result.error || 'تعذر تفعيل إشعارات الجوال.');
         return;
       }

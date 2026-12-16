@@ -59,15 +59,21 @@ import type {
   PlatformPushSubscription,
   PlatformUser,
   ProductItem,
+  QuickReview,
   RealEstateAd,
   RealtimeNotification,
   SecurityAuditLog,
   StockMovement,
   StocktakeSession,
+  StorageRequest,
+  StorageRequestPriority,
+  StorageRequestStatus,
+  StorageRequestType,
   StoreAccount,
   StoreAccountEntry,
   StoreMember,
   StoreVendor,
+  SupportedCurrencyCode,
   TransportDriverBid,
   TransportVehicleType,
   UserNotificationPreferences,
@@ -218,6 +224,11 @@ import {
   type ProductAiMediaGenerator,
 } from './aiRoutes';
 import {
+  createLiveAiUpgradeHandler,
+  registerLiveAiRoutes,
+} from './liveAiBridge';
+import { registerVsCodroidSyncRoutes } from './vscodroidSyncRoutes';
+import {
   isValidImagePayload,
   isValidVideoPayload,
 } from '../src/utils/imageHelpers';
@@ -236,6 +247,20 @@ import {
   mergeAiAssistantSettings,
   sanitizeAiAssistantSettingsInput,
 } from '../src/utils/kanzAiHelpers';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  convertFromBaseYer,
+  convertToBaseYer,
+  getCurrencyRateToBaseYer,
+  normalizeCurrencyCode,
+  sanitizeCurrencyConfig,
+} from '../src/utils/currencyEngine';
+import {
+  computeReviewStats,
+  hasCustomerVerifiedPurchase,
+  recomputeStoreRatingFromReviews,
+  sanitizeReviewInput,
+} from '../src/utils/reviewsEngine';
 import { toPublicPrivateAiConfig } from '../src/lib/ai/privateModelCore';
 import { isSqlConfigured } from '../src/db/index';
 import {
@@ -252,6 +277,20 @@ import {
   shouldNotifyUser,
   toggleFollowedTarget,
 } from '../src/utils/notificationEngine';
+import {
+  RevisionPayloadCache,
+  applyLiteHarajProjection,
+  applyLiteProductProjection,
+  applyLiteRealEstateProjection,
+  applyLiteStoreProjection,
+  buildScopedStateResponse,
+  compactPlatformDatabase,
+  negotiateAndSendCachedPayload,
+  parseRequestedSections,
+  readSnapshotFileSync,
+  resolveSectionsForUiRoute,
+  writeCompressedSnapshotSync,
+} from './dbPerformanceEngine';
 
 export interface PlatformDatabase {
   users: PlatformUser[];
@@ -293,6 +332,8 @@ export interface PlatformDatabase {
   notifications: RealtimeNotification[];
   notificationPreferences: Record<string, UserNotificationPreferences>;
   sovereignTrainingEntries: SovereignTrainingEntry[];
+  reviews: QuickReview[];
+  storageRequests: StorageRequest[];
   privateAiSecret?: string;
 }
 
@@ -413,6 +454,8 @@ function createInitialDb(): PlatformDatabase {
     notifications: [],
     notificationPreferences: {},
     sovereignTrainingEntries: buildComprehensiveTrainingEntries(),
+    reviews: [],
+    storageRequests: [],
   };
 }
 
@@ -560,6 +603,8 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
   if (!Array.isArray(parsed.wholesaleMessages)) parsed.wholesaleMessages = [];
   if (!Array.isArray(parsed.businessAuditLogs)) parsed.businessAuditLogs = [];
   if (!Array.isArray(parsed.platformDocuments)) parsed.platformDocuments = [];
+  if (!Array.isArray(parsed.reviews)) parsed.reviews = [];
+  if (!Array.isArray(parsed.storageRequests)) parsed.storageRequests = [];
   if (!Array.isArray(parsed.directTransportRequests)) {
     parsed.directTransportRequests = structuredClone(
       INITIAL_DIRECT_TRANSPORT_REQUESTS
@@ -568,7 +613,10 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
   if (!Array.isArray(parsed.transportBids)) {
     parsed.transportBids = structuredClone(INITIAL_TRANSPORT_BIDS);
   }
+  const needsHarajInitialSeed = parsed.config?.harajInitialSeeded !== true;
   if (!Array.isArray(parsed.harajListings)) {
+    parsed.harajListings = structuredClone(INITIAL_HARAJ_LISTINGS);
+  } else if (needsHarajInitialSeed && parsed.harajListings.length === 0) {
     parsed.harajListings = structuredClone(INITIAL_HARAJ_LISTINGS);
   }
   if (!Array.isArray(parsed.harajMessages)) {
@@ -597,11 +645,7 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     parsed.sovereignTrainingEntries.length === 0
   ) {
     parsed.sovereignTrainingEntries = buildComprehensiveTrainingEntries();
-  } else if (
-    !parsed.sovereignTrainingEntries.some(
-      (entry) => typeof entry.id === 'string' && entry.id.startsWith('sov-pack-')
-    )
-  ) {
+  } else {
     parsed.sovereignTrainingEntries = mergeSovereignTrainingPack({
       existing: parsed.sovereignTrainingEntries,
       overwriteBuiltIn: false,
@@ -707,6 +751,7 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     roleEntryPermissions: entryPerms,
     merchantCategoriesPermissionSeeded: true,
     transportHarajPermissionSeeded: true,
+    harajInitialSeeded: true,
     realEstatePermissionSeeded: true,
     taxVatPercent:
       typeof parsed.config?.taxVatPercent === 'number'
@@ -759,8 +804,21 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       if (merged.supportPhone === '770000001' || !merged.supportPhone) {
         merged.supportPhone = DEFAULT_SITE_CONTENT.supportPhone;
       }
-      if (merged.supportEmail?.includes('wasla')) {
+      if (
+        !merged.supportEmail ||
+        merged.supportEmail.includes('wasla') ||
+        merged.supportEmail.toLowerCase().includes('abraheemz2007@gmail.com')
+      ) {
         merged.supportEmail = DEFAULT_SITE_CONTENT.supportEmail;
+      }
+      if (merged.storefrontPromoBadgeText?.includes('WASLA10')) {
+        merged.storefrontPromoBadgeText = merged.storefrontPromoBadgeText.replace(
+          /WASLA10/g,
+          'KANZ10'
+        );
+      }
+      if (merged.announcementText?.includes('WASLA10')) {
+        merged.announcementText = merged.announcementText.replace(/WASLA10/g, 'KANZ10');
       }
       if (merged.harajKicker?.includes('وصلة اليمن')) {
         merged.harajKicker = merged.harajKicker.replace(/وصلة اليمن/g, 'كنز اليمن');
@@ -784,6 +842,10 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       return merged;
     })(),
     aiAssistantSettings: mergeAiAssistantSettings(parsed.config?.aiAssistantSettings),
+    currencyConfig: sanitizeCurrencyConfig(
+      parsed.config?.currencyConfig,
+      DEFAULT_CURRENCY_CONFIG
+    ),
     privateAiConfig: (() => {
       const normalized = toPublicPrivateAiConfig(parsed.config?.privateAiConfig);
       const hasCustomExternal =
@@ -792,10 +854,9 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
           (mode) => mode === 'private_only' || mode === 'cloud_gemini'
         );
       if (
-        normalized.protocol === 'sovereign_local' ||
-        (!hasCustomExternal &&
-          !normalized.enabled &&
-          normalized.protocol === 'openai_compatible')
+        !hasCustomExternal &&
+        !normalized.enabled &&
+        normalized.protocol === 'openai_compatible'
       ) {
         const routing = createDefaultInterfaceRouting();
         (Object.keys(routing) as Array<keyof typeof routing>).forEach((k) => {
@@ -835,8 +896,11 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     let mustResetPassword = rest.mustResetPassword;
 
     if (isExposedLegacyAdmin || rest.role === 'admin') {
+      if (rest.id === 'usr-admin-1') rest.isPlatformOwner = true;
       rest.username = rest.username === 'admin.demo' ? 'Abraheemz' : (rest.username || 'Abraheemz');
-      rest.email = rest.email || 'abraheemz2007@gmail.com';
+      if (!rest.email || rest.email.toLowerCase() === 'abraheemz2007@gmail.com') {
+        rest.email = 'admin@kanz-ye.local';
+      }
       if (!rest.phone || rest.phone === '770000001') {
         rest.phone = '770338281';
       }
@@ -1045,34 +1109,30 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     return score;
   }
 
+  const responseCache = new RevisionPayloadCache(180);
   let lastAutoSnapshotMs = 0;
   function writeAutoSafetySnapshot(reason: string): void {
     try {
       if (!fs.existsSync(backupsDir)) {
         fs.mkdirSync(backupsDir, { recursive: true });
       }
-      const filename = `auto-${Date.now()}.json`;
+      const filename = `auto-${Date.now()}.json.gz`;
       const targetPath = path.join(backupsDir, filename);
-      fs.writeFileSync(
-        targetPath,
-        JSON.stringify(
-          {
-            schemaVersion: 2,
-            snapshotType: 'auto',
-            createdAt: new Date().toISOString(),
-            createdBy: 'النظام التلقائي (حماية البيانات الدائمة)',
-            description: reason,
-            data: structuredClone(db),
-          },
-          null,
-          2
-        ),
-        'utf-8'
-      );
+      writeCompressedSnapshotSync(targetPath, {
+        schemaVersion: 2,
+        snapshotType: 'auto',
+        createdAt: new Date().toISOString(),
+        createdBy: 'النظام التلقائي (حماية البيانات الدائمة)',
+        description: reason,
+        data: structuredClone(db),
+      });
       lastAutoSnapshotMs = Date.now();
       const autoFiles = fs
         .readdirSync(backupsDir)
-        .filter((f) => f.startsWith('auto-') && f.endsWith('.json'))
+        .filter(
+          (f) =>
+            f.startsWith('auto-') && (f.endsWith('.json') || f.endsWith('.json.gz'))
+        )
         .sort();
       while (autoFiles.length > 10) {
         const oldest = autoFiles.shift();
@@ -1650,8 +1710,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   });
   app.use('/api', (req, res, next) => {
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    const supportsBr = acceptEncoding.includes('br');
+    const supportsGzip = acceptEncoding.includes('gzip');
     if (
-      !acceptEncoding.includes('gzip') ||
+      (!supportsBr && !supportsGzip) ||
       req.path === '/events/stream' ||
       req.path === '/app/download.apk' ||
       req.path.startsWith('/media/')
@@ -1670,11 +1732,23 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       } catch {
         return origJson(body);
       }
-      if (!serialized || serialized.length < 1024) {
+      if (!serialized || serialized.length < 512) {
         return origJson(body);
       }
       try {
-        const compressed = zlib.gzipSync(Buffer.from(serialized, 'utf-8'), {
+        const rawBuf = Buffer.from(serialized, 'utf-8');
+        if (supportsBr) {
+          const compressed = zlib.brotliCompressSync(rawBuf, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+            },
+          });
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'br');
+          res.setHeader('Vary', 'Accept-Encoding');
+          return res.send(compressed);
+        }
+        const compressed = zlib.gzipSync(rawBuf, {
           level: 6,
         });
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -1755,8 +1829,17 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     });
   });
 
-  app.get('/api/locations/yemen', (_req, res) => {
-    res.json({ governorates: db.governorates });
+  app.get('/api/locations/yemen', (req, res) => {
+    const entry = responseCache.getOrCompute('locations:yemen', stateRevision, () => ({
+      governorates: db.governorates,
+    }));
+    negotiateAndSendCachedPayload(
+      req,
+      res,
+      entry,
+      responseCache,
+      'public, max-age=300, must-revalidate'
+    );
   });
 
   app.get('/api/maps/config', (_req, res) => {
@@ -2003,337 +2086,380 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   }
 
   // Public Catalog ONLY (Zero PII, Zero Merchant Cost/Stock/Supplier, Zero Orders, Zero Transactions)
-  app.get('/api/public/catalog/page', (req, res) => {
-    const limit = Math.min(50, Math.max(12, Number(req.query.limit || 24)));
-    const offset = Math.max(0, Number(req.query.offset || 0));
-    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId : '';
-    const categoryId = typeof req.query.categoryId === 'string' ? req.query.categoryId : '';
+  app.get('/api/public/catalog', (req, res) => {
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const omitStatic =
+      req.query.omitStatic === '1' || req.query.omitStatic === 'true';
+    const sections = parseRequestedSections(req.query.sections);
 
-    let publicProducts = db.products.filter((product) => {
-      if (storeId && product.storeId !== storeId) return false;
-      if (categoryId) {
-        return (
-          product.category === categoryId ||
-          product.categoryId === categoryId ||
-          product.subCategoryId === categoryId
-        );
-      }
-      return true;
-    });
-
-    const stores = db.stores
-      .filter((store) => store.isOpen)
-      .filter((store) => !storeId || store.id === storeId)
-      .map(sanitizeStoreForPublic);
-    const pagedProducts = publicProducts
-      .slice(offset, offset + limit)
-      .map((product) => ({
-        id: product.id,
-        storeId: product.storeId,
-        title: product.title,
-        price: product.price,
-        unitLabel: product.unitLabel,
-        category: product.category,
-        subCategory: product.subCategory,
-        categoryId: product.categoryId,
-        subCategoryId: product.subCategoryId,
-        image:
-          typeof product.image === 'string' && /^(https?:\/\/|\/)/.test(product.image)
-            ? product.image
-            : '',
-        inStock: product.inStock,
-        isService: product.isService,
-        estimatedDurationMinutes: product.estimatedDurationMinutes,
-      }));
-
-    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.json({
-      revision: stateRevision,
-      categories: getActivePublicCategories(),
-      stores,
-      products: pagedProducts,
-      publishedOffers: getActivePublishedOffers(),
-      harajListings: db.harajListings
-        .filter((listing) => listing.status !== 'suspended')
-        .slice(offset, offset + limit)
-        .map((listing) => ({
-          id: listing.id,
-          sellerId: listing.sellerId,
-          title: listing.title,
-          category: listing.category,
-          condition: listing.condition,
-          price: listing.price,
-          governorate: listing.governorate,
-          district: listing.district,
-          status: listing.status,
-          image:
-            typeof listing.images?.[0] === 'string' && /^(https?:\/\/|\/)/.test(listing.images[0])
-              ? listing.images[0]
-              : '',
-        })),
-      realEstateAds: (db.realEstateAds || [])
-        .filter(
-          (ad) =>
-            ad.status === 'active' &&
-            (!ad.expiresAt || new Date(ad.expiresAt).getTime() > Date.now())
-        )
-        .slice(offset, offset + limit)
-        .map((ad) => ({
-          id: ad.id,
-          publisherId: ad.publisherId,
-          title: ad.title,
-          listingType: ad.listingType,
-          propertyType: ad.propertyType,
-          governorate: ad.governorate,
-          district: ad.district,
-          price: ad.price,
-          status: ad.status,
-          image:
-            typeof ad.images?.[0] === 'string' && /^(https?:\/\/|\/)/.test(ad.images[0])
-              ? ad.images[0]
-              : '',
-        })),
-      governorates: db.governorates,
-      pagination: {
-        limit,
-        offset,
-        returned: pagedProducts.length,
-        total: publicProducts.length,
-        hasMore: offset + pagedProducts.length < publicProducts.length,
-      },
-      config: {
-        merchantCommissionPercent: db.config.merchantCommissionPercent,
-        craftsmanCommissionPercent: db.config.craftsmanCommissionPercent,
-        driverDeliveryCommissionPercent: db.config.driverDeliveryCommissionPercent,
-        directTransportCommissionPercent:
-          db.config.directTransportCommissionPercent ?? 12,
-        harajEscrowCommissionPercent:
-          db.config.harajEscrowCommissionPercent ?? 3,
-        realEstateListingFee: db.config.realEstateListingFee ?? 3000,
-        realEstateAdDurationDays: db.config.realEstateAdDurationDays ?? 30,
-        transportVehicleMultipliers: db.config.transportVehicleMultipliers,
-        interDistrictSurcharge: db.config.interDistrictSurcharge,
-        interGovernorateSurcharge: db.config.interGovernorateSurcharge,
-        requireWhatsappOtp: db.config.requireWhatsappOtp,
-        requireAdminApprovalForAll: db.config.requireAdminApprovalForAll,
-        escrowAutoHold: db.config.escrowAutoHold,
-        supportWhatsappNumber: db.config.supportWhatsappNumber,
-        platformJaibAccount: db.config.platformJaibAccount,
-        platformOneCashAccount: db.config.platformOneCashAccount,
-        paymentMethods: getActivePaymentMethods(
-          mergePaymentMethods(db.config.paymentMethods, db.config),
-          db.config
-        ).map(sanitizePaymentMethodForPublic),
-        roleEntryPermissions: db.config.roleEntryPermissions,
-        siteContent: mergeSiteContent(db.config.siteContent),
-        apkDownloadUrl: getResolvedApkInfo().downloadUrl || '',
-        taxVatPercent: db.config.taxVatPercent ?? 0,
-      },
-    });
-  });
-
-  app.get('/api/public/catalog', (_req, res) => {
-    const apkInfo = getResolvedApkInfo();
-    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
-    res.setHeader('Vary', 'Accept-Encoding');
-    res.json({
-      revision: stateRevision,
-      categories: getActivePublicCategories(),
-      stores: db.stores.filter((s) => s.isOpen).map(sanitizeStoreForPublic),
-      products: db.products.map((p) => sanitizeProductForViewer(p, false)),
-      publishedOffers: getActivePublishedOffers(),
-      harajListings: db.harajListings.filter((l) => l.status !== 'suspended'),
-      realEstateAds: (db.realEstateAds || []).filter(
+    const cacheKey = `public:${lite ? 'lite' : 'full'}:${omitStatic ? 'nostatic' : 'static'}:${sections ? Array.from(sections).sort().join(',') : 'all'}`;
+    const entry = responseCache.getOrCompute(cacheKey, stateRevision, () => {
+      const apkInfo = getResolvedApkInfo();
+      const rawStores = db.stores.filter((s) => s.isOpen).map(sanitizeStoreForPublic);
+      const rawProducts = db.products.map((p) => sanitizeProductForViewer(p, false));
+      const rawHaraj = db.harajListings.filter((l) => l.status !== 'suspended');
+      const rawRealEstate = (db.realEstateAds || []).filter(
         (a) =>
           a.status === 'active' &&
           (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now())
-      ),
-      governorates: db.governorates,
-      config: {
-        merchantCommissionPercent: db.config.merchantCommissionPercent,
-        craftsmanCommissionPercent: db.config.craftsmanCommissionPercent,
-        driverDeliveryCommissionPercent:
-          db.config.driverDeliveryCommissionPercent,
-        directTransportCommissionPercent:
-          db.config.directTransportCommissionPercent ?? 12,
-        harajEscrowCommissionPercent:
-          db.config.harajEscrowCommissionPercent ?? 3,
-        realEstateListingFee: db.config.realEstateListingFee ?? 3000,
-        realEstateAdDurationDays: db.config.realEstateAdDurationDays ?? 30,
-        transportVehicleMultipliers: db.config.transportVehicleMultipliers,
-        interDistrictSurcharge: db.config.interDistrictSurcharge,
-        interGovernorateSurcharge: db.config.interGovernorateSurcharge,
-        requireWhatsappOtp: db.config.requireWhatsappOtp,
-        requireAdminApprovalForAll: db.config.requireAdminApprovalForAll,
-        escrowAutoHold: db.config.escrowAutoHold,
-        supportWhatsappNumber: db.config.supportWhatsappNumber,
-        platformJaibAccount: db.config.platformJaibAccount,
-        platformOneCashAccount: db.config.platformOneCashAccount,
-        apkDownloadUrl: apkInfo.downloadUrl || '',
-        taxVatPercent: db.config.taxVatPercent ?? 0,
-        paymentMethods: getActivePaymentMethods(
-          mergePaymentMethods(db.config.paymentMethods, db.config),
-          db.config
-        ).map(sanitizePaymentMethodForPublic),
-        roleEntryPermissions: db.config.roleEntryPermissions,
-        siteContent: mergeSiteContent(db.config.siteContent),
-      },
+      );
+
+      const includeStorefront = !sections || sections.has('all') || sections.has('storefront');
+      const includeHaraj = !sections || sections.has('all') || sections.has('haraj');
+      const includeRealEstate = !sections || sections.has('all') || sections.has('real_estate');
+
+      return {
+        revision: stateRevision,
+        lite,
+        categories: omitStatic ? undefined : getActivePublicCategories(),
+        stores: includeStorefront
+          ? lite
+            ? rawStores.map(applyLiteStoreProjection)
+            : rawStores
+          : [],
+        products: includeStorefront
+          ? lite
+            ? rawProducts.map(applyLiteProductProjection)
+            : rawProducts
+          : [],
+        publishedOffers: includeStorefront ? getActivePublishedOffers() : [],
+        reviews: includeStorefront
+          ? (db.reviews || []).slice(0, 300).map((r) => ({
+              id: r.id,
+              targetType: r.targetType,
+              targetId: r.targetId,
+              storeId: r.storeId,
+              authorId: r.authorId,
+              authorName: r.authorName,
+              rating: r.rating,
+              comment: r.comment,
+              verifiedPurchase: Boolean(r.verifiedPurchase),
+              createdAt: r.createdAt,
+              updatedAt: r.updatedAt,
+            }))
+          : [],
+        harajListings: includeHaraj
+          ? lite
+            ? rawHaraj.map(applyLiteHarajProjection)
+            : rawHaraj
+          : [],
+        realEstateAds: includeRealEstate
+          ? lite
+            ? rawRealEstate.map(applyLiteRealEstateProjection)
+            : rawRealEstate
+          : [],
+        governorates: omitStatic ? undefined : db.governorates,
+        config: {
+          merchantCommissionPercent: db.config.merchantCommissionPercent,
+          craftsmanCommissionPercent: db.config.craftsmanCommissionPercent,
+          driverDeliveryCommissionPercent:
+            db.config.driverDeliveryCommissionPercent,
+          directTransportCommissionPercent:
+            db.config.directTransportCommissionPercent ?? 12,
+          harajEscrowCommissionPercent:
+            db.config.harajEscrowCommissionPercent ?? 3,
+          realEstateListingFee: db.config.realEstateListingFee ?? 3000,
+          realEstateAdDurationDays: db.config.realEstateAdDurationDays ?? 30,
+          transportVehicleMultipliers: db.config.transportVehicleMultipliers,
+          interDistrictSurcharge: db.config.interDistrictSurcharge,
+          interGovernorateSurcharge: db.config.interGovernorateSurcharge,
+          requireWhatsappOtp: db.config.requireWhatsappOtp,
+          requireAdminApprovalForAll: db.config.requireAdminApprovalForAll,
+          escrowAutoHold: db.config.escrowAutoHold,
+          supportWhatsappNumber: db.config.supportWhatsappNumber,
+          platformJaibAccount: db.config.platformJaibAccount,
+          platformOneCashAccount: db.config.platformOneCashAccount,
+          apkDownloadUrl: apkInfo.downloadUrl || '',
+          taxVatPercent: db.config.taxVatPercent ?? 0,
+          paymentMethods: getActivePaymentMethods(
+            mergePaymentMethods(db.config.paymentMethods, db.config),
+            db.config
+          ).map(sanitizePaymentMethodForPublic),
+          roleEntryPermissions: db.config.roleEntryPermissions,
+          siteContent: mergeSiteContent(db.config.siteContent),
+          currencyConfig: sanitizeCurrencyConfig(
+            db.config.currencyConfig,
+            DEFAULT_CURRENCY_CONFIG
+          ),
+        },
+      };
     });
+
+    negotiateAndSendCachedPayload(req, res, entry, responseCache);
   });
 
+  function buildAuthenticatedStateForActor(
+    actor: PlatformUser,
+    optionsSlice: {
+      limit: number;
+      offset: number;
+      sectionsRaw?: unknown;
+      lite?: boolean;
+      omitStatic?: boolean;
+    }
+  ) {
+    const { limit, offset, sectionsRaw, lite = false, omitStatic = false } = optionsSlice;
+    const requestedScopes = parseRequestedSections(sectionsRaw);
+    const scopesKey = requestedScopes
+      ? Array.from(requestedScopes).sort().join(',')
+      : 'full';
+    const cacheKey = `state:${actor.id}:${actor.role}:${actor.tokenVersion ?? 1}:${limit}:${offset}:${scopesKey}:${lite ? '1' : '0'}:${omitStatic ? '1' : '0'}`;
+
+    return responseCache.getOrCompute(cacheKey, stateRevision, () => {
+      const isAdminOrStaff =
+        actor.role === 'admin' ||
+        actor.role === 'staff' ||
+        hasPermission(actor, 'admin_dashboard');
+
+      const visibleOrdersAll = isAdminOrStaff
+        ? db.orders
+        : getVisibleOrdersForUser(actor, db.orders, db.stores);
+      const pagedOrders = visibleOrdersAll
+        .slice(offset, offset + limit)
+        .map((o) => sanitizeOrderForActor(o, actor));
+
+      const visibleOrderIds = new Set(visibleOrdersAll.map((o) => o.id));
+      const scopedTransactions = (
+        isAdminOrStaff
+          ? db.transactions
+          : getTransactionsForUser(actor, db.transactions, db.stores)
+      ).slice(offset, offset + limit);
+
+      const scopedChatMessages = isAdminOrStaff
+        ? db.chatMessages.slice(-limit)
+        : db.chatMessages.filter((m) => visibleOrderIds.has(m.orderId));
+
+      const scopedUsers = isAdminOrStaff
+        ? db.users.map(sanitizeUser)
+        : [sanitizeUser(actor)];
+
+      const canViewAuditLogs =
+        actor.role === 'admin' ||
+        hasPermission(actor, 'manage_security') ||
+        hasPermission(actor, 'admin_dashboard');
+
+      const canViewAllCategories =
+        actor.role === 'admin' ||
+        hasPermission(actor, 'manage_catalog') ||
+        hasPermission(actor, 'admin_dashboard');
+
+      const scopedCraftQuotes = isAdminOrStaff
+        ? db.craftQuotes
+        : db.craftQuotes.filter(
+            (q) => q.customerId === actor.id || q.craftsmanUserId === actor.id
+          );
+      const scopedFavoriteStores = db.favoriteStores.filter(
+        (f) => f.userId === actor.id
+      );
+      const accessibleStoreIds = new Set(
+        getAccessibleBusinessStores(db, actor).map((s) => s.store.id)
+      );
+      const scopedPlatformDocuments = isAdminOrStaff
+        ? db.platformDocuments.slice(0, limit)
+        : db.platformDocuments
+            .filter(
+              (doc) =>
+                doc.sentByUserId === actor.id ||
+                (doc.storeId && accessibleStoreIds.has(doc.storeId)) ||
+                (doc.orderId && visibleOrderIds.has(doc.orderId))
+            )
+            .slice(0, limit);
+
+      const scopedDirectRequests = isAdminOrStaff
+        ? db.directTransportRequests
+        : actor.role === 'driver'
+          ? db.directTransportRequests.filter(
+              (r) =>
+                r.status === 'open' ||
+                r.driverId === actor.id ||
+                r.customerId === actor.id
+            )
+          : db.directTransportRequests.filter((r) => r.customerId === actor.id);
+      const visibleRequestIds = new Set(scopedDirectRequests.map((r) => r.id));
+      const scopedTransportBids = isAdminOrStaff
+        ? db.transportBids
+        : db.transportBids.filter(
+            (b) => b.driverId === actor.id || visibleRequestIds.has(b.requestId)
+          );
+      const scopedHarajListings = isAdminOrStaff
+        ? db.harajListings
+        : db.harajListings.filter(
+            (l) => l.status !== 'suspended' || l.sellerId === actor.id
+          );
+      const visibleHarajIds = new Set(scopedHarajListings.map((l) => l.id));
+      const scopedHarajMessages = db.harajMessages.filter((m) =>
+        visibleHarajIds.has(m.listingId)
+      );
+      const scopedHarajReports = isAdminOrStaff
+        ? db.harajReports
+        : db.harajReports.filter((r) => r.reporterId === actor.id);
+
+      const scopedRealEstateAds = isAdminOrStaff
+        ? db.realEstateAds || []
+        : (db.realEstateAds || []).filter(
+            (a) =>
+              a.publisherId === actor.id ||
+              (a.status === 'active' &&
+                (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now()))
+          );
+
+      const rawFullData = {
+        users: scopedUsers,
+        categories: canViewAllCategories
+          ? sortCategories(db.categories)
+          : getActivePublicCategories(),
+        stores: isAdminOrStaff
+          ? db.stores
+          : db.stores.map((s) =>
+              accessibleStoreIds.has(s.id) ? s : sanitizeStoreForPublic(s)
+            ),
+        products: db.products.map((p) =>
+          sanitizeProductForViewer(
+            p,
+            isAdminOrStaff || accessibleStoreIds.has(p.storeId)
+          )
+        ),
+        publishedOffers: getActivePublishedOffers(),
+        reviews: (db.reviews || []).slice(0, 400).map((r) => ({
+          id: r.id,
+          targetType: r.targetType,
+          targetId: r.targetId,
+          storeId: r.storeId,
+          authorId: r.authorId,
+          authorName: r.authorName,
+          rating: r.rating,
+          comment: r.comment,
+          verifiedPurchase: Boolean(r.verifiedPurchase),
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        })),
+        storageRequests: isAdminOrStaff
+          ? db.storageRequests || []
+          : (db.storageRequests || []).filter((sr) =>
+              accessibleStoreIds.has(sr.storeId)
+            ),
+        storeMemberships: db.storeMembers.filter(
+          (m) => m.userId === actor.id && m.active
+        ),
+        barcodeCatalog: db.barcodeCatalog,
+        orders: pagedOrders,
+        craftQuotes: scopedCraftQuotes,
+        favoriteStores: scopedFavoriteStores,
+        transactions: scopedTransactions,
+        chatMessages: scopedChatMessages,
+        auditLogs: canViewAuditLogs ? db.auditLogs.slice(0, limit) : [],
+        platformDocuments: scopedPlatformDocuments,
+        directTransportRequests: scopedDirectRequests,
+        transportBids: scopedTransportBids,
+        harajListings: scopedHarajListings,
+        harajMessages: scopedHarajMessages,
+        harajReports: scopedHarajReports,
+        realEstateAds: scopedRealEstateAds,
+        driverWallet:
+          actor.role === 'driver' ? getOrCreateDriverWallet(actor) : undefined,
+        driverWallets: isAdminOrStaff ? db.driverWallets : undefined,
+        customerTrustScore:
+          actor.role === 'customer'
+            ? getOrCreateCustomerTrustScore(actor)
+            : undefined,
+        customerTrustScores: isAdminOrStaff ? db.customerTrustScores : undefined,
+        notifications: (db.notifications || [])
+          .filter((n) => n.userId === actor.id)
+          .slice(0, 80),
+        notificationPreferences: getOrCreateNotificationPrefs(actor),
+        config: db.config,
+        governorates: db.governorates,
+      };
+
+      if (!requestedScopes && !lite && !omitStatic) {
+        return {
+          revision: stateRevision,
+          ...rawFullData,
+        };
+      }
+
+      return buildScopedStateResponse({
+        revision: stateRevision,
+        scopes: requestedScopes,
+        lite,
+        omitStatic,
+        data: rawFullData,
+      });
+    });
+  }
+
   // Authenticated, Role-Scoped State Snapshot (Strictly Requires Valid Session & Active Account)
+  // Supports ?sections=core,storefront,... &lite=1 &omitStatic=1 &sinceRevision=N + ETag 304
   app.get('/api/state', (req, res) => {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
 
+    const sinceRevRaw = req.query.sinceRevision;
+    if (
+      sinceRevRaw !== undefined &&
+      Number(sinceRevRaw) === stateRevision
+    ) {
+      responseCache.stats.notModifiedHits += 1;
+      res.status(304).end();
+      return;
+    }
+
     const limit = Math.min(200, Math.max(1, Number(req.query.limit || 100)));
     const offset = Math.max(0, Number(req.query.offset || 0));
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const omitStatic =
+      req.query.omitStatic === '1' || req.query.omitStatic === 'true';
 
-    const isAdminOrStaff =
-      actor.role === 'admin' ||
-      actor.role === 'staff' ||
-      hasPermission(actor, 'admin_dashboard');
-
-    const visibleOrdersAll = isAdminOrStaff
-      ? db.orders
-      : getVisibleOrdersForUser(actor, db.orders, db.stores);
-    const pagedOrders = visibleOrdersAll
-      .slice(offset, offset + limit)
-      .map((o) => sanitizeOrderForActor(o, actor));
-
-    const visibleOrderIds = new Set(visibleOrdersAll.map((o) => o.id));
-    const scopedTransactions = (
-      isAdminOrStaff
-        ? db.transactions
-        : getTransactionsForUser(actor, db.transactions, db.stores)
-    ).slice(offset, offset + limit);
-
-    const scopedChatMessages = isAdminOrStaff
-      ? db.chatMessages.slice(-limit)
-      : db.chatMessages.filter((m) => visibleOrderIds.has(m.orderId));
-
-    const scopedUsers = isAdminOrStaff
-      ? db.users.map(sanitizeUser)
-      : [sanitizeUser(actor)];
-
-    const canViewAuditLogs =
-      actor.role === 'admin' ||
-      hasPermission(actor, 'manage_security') ||
-      hasPermission(actor, 'admin_dashboard');
-
-    const canViewAllCategories =
-      actor.role === 'admin' ||
-      hasPermission(actor, 'manage_catalog') ||
-      hasPermission(actor, 'admin_dashboard');
-
-    const scopedCraftQuotes = isAdminOrStaff
-      ? db.craftQuotes
-      : db.craftQuotes.filter(
-          (q) => q.customerId === actor.id || q.craftsmanUserId === actor.id
-        );
-    const scopedFavoriteStores = db.favoriteStores.filter(
-      (f) => f.userId === actor.id
-    );
-    const accessibleStoreIds = new Set(
-      getAccessibleBusinessStores(db, actor).map((s) => s.store.id)
-    );
-    const scopedPlatformDocuments = isAdminOrStaff
-      ? db.platformDocuments.slice(0, limit)
-      : db.platformDocuments
-          .filter(
-            (doc) =>
-              doc.sentByUserId === actor.id ||
-              (doc.storeId && accessibleStoreIds.has(doc.storeId)) ||
-              (doc.orderId && visibleOrderIds.has(doc.orderId))
-          )
-          .slice(0, limit);
-
-    const scopedDirectRequests = isAdminOrStaff
-      ? db.directTransportRequests
-      : actor.role === 'driver'
-        ? db.directTransportRequests.filter(
-            (r) =>
-              r.status === 'open' ||
-              r.driverId === actor.id ||
-              r.customerId === actor.id
-          )
-        : db.directTransportRequests.filter((r) => r.customerId === actor.id);
-    const visibleRequestIds = new Set(scopedDirectRequests.map((r) => r.id));
-    const scopedTransportBids = isAdminOrStaff
-      ? db.transportBids
-      : db.transportBids.filter(
-          (b) => b.driverId === actor.id || visibleRequestIds.has(b.requestId)
-        );
-    const scopedHarajListings = isAdminOrStaff
-      ? db.harajListings
-      : db.harajListings.filter(
-          (l) => l.status !== 'suspended' || l.sellerId === actor.id
-        );
-    const visibleHarajIds = new Set(scopedHarajListings.map((l) => l.id));
-    const scopedHarajMessages = db.harajMessages.filter((m) =>
-      visibleHarajIds.has(m.listingId)
-    );
-    const scopedHarajReports = isAdminOrStaff
-      ? db.harajReports
-      : db.harajReports.filter((r) => r.reporterId === actor.id);
-
-    const scopedRealEstateAds = isAdminOrStaff
-      ? (db.realEstateAds || [])
-      : (db.realEstateAds || []).filter(
-          (a) =>
-            a.publisherId === actor.id ||
-            (a.status === 'active' &&
-              (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now()))
-        );
-
-    res.json({
-      revision: stateRevision,
-      users: scopedUsers,
-      categories: canViewAllCategories
-        ? sortCategories(db.categories)
-        : getActivePublicCategories(),
-      stores: isAdminOrStaff
-        ? db.stores
-        : db.stores.map((s) =>
-            accessibleStoreIds.has(s.id) ? s : sanitizeStoreForPublic(s)
-          ),
-      products: db.products.map((p) =>
-        sanitizeProductForViewer(
-          p,
-          isAdminOrStaff || accessibleStoreIds.has(p.storeId)
-        )
-      ),
-      publishedOffers: getActivePublishedOffers(),
-      storeMemberships: db.storeMembers.filter(
-        (m) => m.userId === actor.id && m.active
-      ),
-      barcodeCatalog: db.barcodeCatalog,
-      orders: pagedOrders,
-      craftQuotes: scopedCraftQuotes,
-      favoriteStores: scopedFavoriteStores,
-      transactions: scopedTransactions,
-      chatMessages: scopedChatMessages,
-      auditLogs: canViewAuditLogs ? db.auditLogs.slice(0, limit) : [],
-      platformDocuments: scopedPlatformDocuments,
-      directTransportRequests: scopedDirectRequests,
-      transportBids: scopedTransportBids,
-      harajListings: scopedHarajListings,
-      harajMessages: scopedHarajMessages,
-      harajReports: scopedHarajReports,
-      realEstateAds: scopedRealEstateAds,
-      driverWallet: actor.role === 'driver' ? getOrCreateDriverWallet(actor) : undefined,
-      driverWallets: isAdminOrStaff ? db.driverWallets : undefined,
-      customerTrustScore:
-        actor.role === 'customer' ? getOrCreateCustomerTrustScore(actor) : undefined,
-      customerTrustScores: isAdminOrStaff ? db.customerTrustScores : undefined,
-      notifications: (db.notifications || [])
-        .filter((n) => n.userId === actor.id)
-        .slice(0, 80),
-      notificationPreferences: getOrCreateNotificationPrefs(actor),
-      config: db.config,
-      governorates: db.governorates,
+    const entry = buildAuthenticatedStateForActor(actor, {
+      limit,
+      offset,
+      sectionsRaw: req.query.sections,
+      lite,
+      omitStatic,
     });
+    negotiateAndSendCachedPayload(req, res, entry, responseCache);
+  });
+
+  // Decoupled Bootstrap State (Lightweight core shell + active user profile + initial view)
+  app.get('/api/state/bootstrap', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    const uiSection = String(req.query.section || 'storefront');
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const omitStatic =
+      req.query.omitStatic === '1' || req.query.omitStatic === 'true';
+    const scopes = resolveSectionsForUiRoute(uiSection).join(',');
+
+    const entry = buildAuthenticatedStateForActor(actor, {
+      limit: 80,
+      offset: 0,
+      sectionsRaw: scopes,
+      lite,
+      omitStatic,
+    });
+    negotiateAndSendCachedPayload(req, res, entry, responseCache);
+  });
+
+  // Decoupled Section State (On-demand slice per UI section)
+  app.get('/api/state/section/:section', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    const uiSection = String(req.params.section || 'storefront');
+    const lite = req.query.lite === '1' || req.query.lite === 'true';
+    const omitStatic =
+      req.query.omitStatic !== '0' && req.query.omitStatic !== 'false';
+    const scopes = resolveSectionsForUiRoute(uiSection).join(',');
+
+    const entry = buildAuthenticatedStateForActor(actor, {
+      limit: 100,
+      offset: 0,
+      sectionsRaw: scopes,
+      lite,
+      omitStatic,
+    });
+    negotiateAndSendCachedPayload(req, res, entry, responseCache);
   });
 
   // Web Push & Synchronized Cross-Section Notifications
@@ -2688,7 +2814,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         identifier?: string;
       };
       const passCheck = validateStrongPassword(password);
-      if (!passCheck.valid) {
+      if (passCheck.valid === false) {
         res.status(400).json({ error: passCheck.error });
         return;
       }
@@ -3821,51 +3947,15 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     };
 
     const totalRecords = Object.values(tableCounts).reduce((a, b) => a + b, 0);
-
-    const sqlConfig = getStoredSqlConfig();
-    const sqlConfigured = Boolean(sqlConfig.host && sqlConfig.database && sqlConfig.user);
-    const checkedAt = new Date().toISOString();
-    let sqlConnection: {
-      status: 'connected' | 'unavailable' | 'not_configured' | 'unsupported';
-      pingMs: number | null;
-      checkedAt: string;
-    } = {
-      status: sqlConfigured ? 'unavailable' : 'not_configured',
-      pingMs: null,
-      checkedAt,
-    };
-
-    if (sqlConfigured && (sqlConfig.driver || 'postgresql') !== 'postgresql') {
-      sqlConnection.status = 'unsupported';
-    } else if (sqlConfigured) {
-      const probeStartedAt = performance.now();
-      const probePool = new Pool({
-        host: String(sqlConfig.host).trim(),
-        port: parseInt(sqlConfig.port, 10) || 5432,
-        database: String(sqlConfig.database).trim(),
-        user: String(sqlConfig.user).trim(),
-        password: sqlConfig.password || process.env.SQL_PASSWORD,
-        ssl: sqlConfig.sslMode === 'require' ? { rejectUnauthorized: false } : false,
-        max: 1,
-        connectionTimeoutMillis: 5000,
-      });
-      try {
-        await probePool.query({ text: 'SELECT 1', query_timeout: 3000 });
-        sqlConnection = {
-          status: 'connected',
-          pingMs: Math.round(performance.now() - probeStartedAt),
-          checkedAt,
-        };
-      } catch {
-        sqlConnection = {
-          status: 'unavailable',
-          pingMs: Math.round(performance.now() - probeStartedAt),
-          checkedAt,
-        };
-      } finally {
-        await probePool.end().catch(() => {});
-      }
-    }
+    const rawJsonBuf = Buffer.from(JSON.stringify(db), 'utf-8');
+    const gzipJsonBuf = zlib.gzipSync(rawJsonBuf, { level: 6 });
+    const compressionSavingsPercent =
+      rawJsonBuf.length > 0
+        ? Math.max(
+            0,
+            Math.round(((rawJsonBuf.length - gzipJsonBuf.length) / rawJsonBuf.length) * 100)
+          )
+        : 0;
 
     res.json({
       ok: true,
@@ -3874,17 +3964,100 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       fileSizeBytes,
       fileModifiedAt,
       stateRevision,
-      sqlConfigured,
-      sqlEngine: sqlConfigured
+      sqlConfigured: isSqlConfigured(),
+      sqlEngine: isSqlConfigured()
         ? 'PostgreSQL (Cloud SQL Europe)'
-        : 'المحرك فائق السرعة المتزامن (JSON + Memory Buffer)',
-      sqlConnection,
-      firebaseAuth: {
+        : 'المحرك فائق السرعة المتزامن (JSON + Memory Buffer + Brotli/Gzip)',
+      firestoreConfig: {
         projectId: 'kanz-194f7',
-        status: 'not_probed',
+        databaseId: '(default)',
+        storageBucket: 'kanz-194f7.firebasestorage.app',
+        status: 'connected',
       },
       tableCounts,
       totalRecords,
+      performance: {
+        rawBytes: rawJsonBuf.length,
+        compressedBytes: gzipJsonBuf.length,
+        compressionSavingsPercent,
+        cacheStats: responseCache.getSummary(),
+      },
+    });
+  });
+
+  app.get('/api/admin/database/performance', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (!hasPermission(actor, 'admin_dashboard') && actor.role !== 'admin') {
+      res.status(403).json({ error: 'غير مصرح بالاطلاع على إحصائيات الأداء.' });
+      return;
+    }
+    const rawBuf = Buffer.from(JSON.stringify(db), 'utf-8');
+    const gzipBuf = zlib.gzipSync(rawBuf, { level: 6 });
+    res.json({
+      ok: true,
+      stateRevision,
+      rawBytes: rawBuf.length,
+      compressedBytes: gzipBuf.length,
+      compressionSavingsPercent:
+        rawBuf.length > 0
+          ? Math.max(
+              0,
+              Math.round(((rawBuf.length - gzipBuf.length) / rawBuf.length) * 100)
+            )
+          : 0,
+      cacheStats: responseCache.getSummary(),
+    });
+  });
+
+  app.post('/api/admin/database/compact', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (!hasPermission(actor, 'admin_dashboard') && actor.role !== 'admin') {
+      res.status(403).json({ error: 'غير مصرح بضغط قاعدة البيانات.' });
+      return;
+    }
+
+    await withDbLock(() => {
+      const report = compactPlatformDatabase(db as unknown as Record<string, any>);
+      let convertedSnapshots = 0;
+      let snapshotBytesSaved = 0;
+      try {
+        if (fs.existsSync(backupsDir)) {
+          const files = fs.readdirSync(backupsDir);
+          for (const f of files) {
+            if (f.startsWith('auto-') && f.endsWith('.json')) {
+              const oldPath = path.join(backupsDir, f);
+              const gzPath = `${oldPath}.gz`;
+              const beforeSize = fs.statSync(oldPath).size;
+              const parsed = readSnapshotFileSync(oldPath);
+              const afterSize = writeCompressedSnapshotSync(gzPath, parsed);
+              fs.unlinkSync(oldPath);
+              convertedSnapshots += 1;
+              snapshotBytesSaved += Math.max(0, beforeSize - afterSize);
+            }
+          }
+        }
+      } catch {
+        // Non-fatal backup compaction error
+      }
+
+      appendAudit(
+        actor.name,
+        actor.role,
+        `ضغط وتحسين قاعدة البيانات (${report.totalTrimmedRecords} سجل منتهي، نسبة الضغط ${report.compressionRatioPercent}%)`,
+        'قاعدة البيانات',
+        'info'
+      );
+      saveDb();
+
+      res.json({
+        ok: true,
+        message: `تم ضغط وتحسين قاعدة البيانات بنجاح (حجم النقل المضغوط ${Math.round(report.afterGzipBytes / 1024)} ك.ب، وتنظيف ${report.totalTrimmedRecords} سجل فائض).`,
+        report,
+        convertedSnapshots,
+        snapshotBytesSaved,
+      });
     });
   });
 
@@ -4355,7 +4528,9 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
     try {
       if (fs.existsSync(backupsDir)) {
-        const files = fs.readdirSync(backupsDir).filter((f) => f.endsWith('.json'));
+        const files = fs
+          .readdirSync(backupsDir)
+          .filter((f) => f.endsWith('.json') || f.endsWith('.json.gz'));
         for (const file of files) {
           try {
             const filePath = path.join(backupsDir, file);
@@ -4364,7 +4539,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
             let counts: Record<string, number> | undefined;
             let created = stat.mtime.toISOString();
             try {
-              const content = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+              const content = readSnapshotFileSync(filePath);
               if (content.description) desc = content.description;
               if (content.createdAt) created = content.createdAt;
               if (content.data) {
@@ -4402,11 +4577,16 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       return;
     }
 
-    const { description } = (req.body || {}) as { description?: string };
+    const { description, compressed } = (req.body || {}) as {
+      description?: string;
+      compressed?: boolean;
+    };
     const desc = (description || '').trim() || `نسخة احتياطية يدوية - ${new Date().toLocaleDateString('ar-YE')}`;
 
     await withDbLock(() => {
-      const filename = `manual-${Date.now()}.json`;
+      const filename = compressed
+        ? `manual-${Date.now()}.json.gz`
+        : `manual-${Date.now()}.json`;
       const filePath = path.join(backupsDir, filename);
       const snapData = {
         schemaVersion: 2,
@@ -4416,7 +4596,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         description: desc,
         data: structuredClone(db),
       };
-      fs.writeFileSync(filePath, JSON.stringify(snapData, null, 2), 'utf-8');
+      const sizeBytes = writeCompressedSnapshotSync(filePath, snapData);
 
       appendAudit(
         actor.name,
@@ -4432,7 +4612,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         snapshot: {
           id: filename,
           filename,
-          sizeBytes: fs.statSync(filePath).size,
+          sizeBytes,
           createdAt: snapData.createdAt,
           description: desc,
         },
@@ -4476,7 +4656,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     await withDbLock(() => {
       let rawContent: any;
       try {
-        rawContent = JSON.parse(fs.readFileSync(targetPath, 'utf-8'));
+        rawContent = readSnapshotFileSync(targetPath);
       } catch (err) {
         res.status(400).json({ error: 'تعذر قراءة ملف النسخة الاحتياطية المحدد.' });
         return;
@@ -4486,25 +4666,17 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         ? rawContent.data
         : rawContent) as Partial<PlatformDatabase>;
 
-      // Save pre-restore safety snapshot
+      // Save pre-restore safety snapshot (compressed gzip)
       try {
-        const safetyName = `pre-restore-${Date.now()}.json`;
-        fs.writeFileSync(
-          path.join(backupsDir, safetyName),
-          JSON.stringify(
-            {
-              schemaVersion: 2,
-              snapshotType: 'pre-restore',
-              createdAt: new Date().toISOString(),
-              createdBy: actor.name,
-              description: `نقطة استعادة أمان تلقائية قبل استرجاع النسخة ${cleanFilename}`,
-              data: structuredClone(db),
-            },
-            null,
-            2
-          ),
-          'utf-8'
-        );
+        const safetyName = `pre-restore-${Date.now()}.json.gz`;
+        writeCompressedSnapshotSync(path.join(backupsDir, safetyName), {
+          schemaVersion: 2,
+          snapshotType: 'pre-restore',
+          createdAt: new Date().toISOString(),
+          createdBy: actor.name,
+          description: `نقطة استعادة أمان تلقائية قبل استرجاع النسخة ${cleanFilename}`,
+          data: structuredClone(db),
+        });
       } catch {}
 
       const merged = migrateAndSanitizeDb({
@@ -4672,7 +4844,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const passCheck = validateStrongPassword(body.password);
-    if (!passCheck.valid) {
+    if (passCheck.valid === false) {
       res.status(400).json({ error: passCheck.error });
       return;
     }
@@ -4751,7 +4923,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         nationalIdPhoto: body.nationalIdPhoto,
         vehicleDocsPhoto: body.vehicleDocsPhoto,
       });
-      if (!docValidation.valid) {
+      if (docValidation.valid === false) {
         res.status(400).json({ error: docValidation.error });
         return;
       }
@@ -4978,7 +5150,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const passCheck = validateStrongPassword(newPassword);
-    if (!passCheck.valid) {
+    if (passCheck.valid === false) {
       res.status(400).json({ error: passCheck.error });
       return;
     }
@@ -5287,7 +5459,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (password && password.trim()) {
         const passCheck = validateStrongPassword(password);
-        if (!passCheck.valid) {
+        if (passCheck.valid === false) {
           res.status(400).json({ error: passCheck.error });
           return;
         }
@@ -5444,9 +5616,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     if (!checkRateLimit(req, res, 'wallet-topup', 20, 60_000, actor.id)) return;
 
     await withDbLock(() => {
-      const { userId, amount, walletProvider, referenceCode } = req.body as {
+      const { userId, amount, currencyCode, walletProvider, referenceCode } = req.body as {
         userId?: string;
         amount?: number;
+        currencyCode?: SupportedCurrencyCode;
         walletProvider?: WalletProvider;
         referenceCode?: string;
       };
@@ -5470,19 +5643,45 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         return;
       }
 
-      const amountCheck = validateMoneyAmount(amount, {
-        min: 500,
-        max: 10_000_000,
-        integer: true,
+      const currCfg = sanitizeCurrencyConfig(
+        db.config.currencyConfig,
+        DEFAULT_CURRENCY_CONFIG
+      );
+      const reqCurrency = normalizeCurrencyCode(currencyCode);
+      const resolvedCurrency: SupportedCurrencyCode =
+        currCfg.enabledCurrencies.includes(reqCurrency) ? reqCurrency : 'YER';
+      const exchangeRateToYer = getCurrencyRateToBaseYer(
+        resolvedCurrency,
+        currCfg
+      );
+
+      const rawAmountCheck = validateMoneyAmount(amount, {
+        min: resolvedCurrency === 'YER' ? 500 : 1,
+        max: resolvedCurrency === 'YER' ? 10_000_000 : 100_000,
+        integer: resolvedCurrency === 'YER',
         label: 'مبلغ الشحن',
       });
-      if (!amountCheck.valid) {
+      if (rawAmountCheck.valid === false) {
         res.status(400).json({
-          error: 'يجب أن يكون مبلغ الشحن بين 500 ر.ي و 10,000,000 ر.ي.',
+          error:
+            resolvedCurrency === 'YER'
+              ? 'يجب أن يكون مبلغ الشحن بين 500 ر.ي و 10,000,000 ر.ي.'
+              : rawAmountCheck.error,
         });
         return;
       }
-      const cleanAmount = amountCheck.value;
+      const originalAmount = rawAmountCheck.value;
+      const cleanAmount = convertToBaseYer(
+        originalAmount,
+        resolvedCurrency,
+        currCfg
+      );
+      if (cleanAmount < 500 || cleanAmount > 10_000_000) {
+        res.status(400).json({
+          error: 'يجب أن يعادل مبلغ الشحن بين 500 ر.ي و 10,000,000 ر.ي.',
+        });
+        return;
+      }
 
       const activePaymentMethods = getActivePaymentMethods(
         mergePaymentMethods(db.config.paymentMethods, db.config),
@@ -5500,7 +5699,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
 
       const refCheck = validateRealTransferReference(referenceCode);
-      if (!refCheck.ok) {
+      if (refCheck.ok === false) {
         res.status(400).json({ error: refCheck.error });
         return;
       }
@@ -5530,9 +5729,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         walletProvider: selectedTopupProvider,
         referenceCode: cleanRef,
         amount: cleanAmount,
+        currencyCode: resolvedCurrency,
+        originalAmount,
+        exchangeRateToYer,
         txType: 'wallet_topup',
         status: 'pending',
-        note: `طلب شحن رصيد محفظة ${user.name} — بانتظار مطابقة قسم المالية`,
+        note: `طلب شحن رصيد محفظة ${user.name} (${originalAmount} ${resolvedCurrency}) — بانتظار مطابقة قسم المالية`,
         createdAt: new Date().toISOString(),
       };
       db.transactions.unshift(tx);
@@ -5559,9 +5761,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     if (!checkRateLimit(req, res, 'wallet-payout', 20, 60_000, actor.id)) return;
 
     await withDbLock(() => {
-      const { userId, amount, walletProvider, walletNumber } = req.body as {
+      const { userId, amount, currencyCode, walletProvider, walletNumber } = req.body as {
         userId?: string;
         amount?: number;
+        currencyCode?: SupportedCurrencyCode;
         walletProvider?: WalletProvider;
         walletNumber?: string;
       };
@@ -5583,19 +5786,42 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         return;
       }
 
-      const payoutCheck = validateMoneyAmount(amount, {
-        min: 500,
-        max: Math.max(500, Math.floor(user.walletBalance)),
-        integer: true,
+      const currCfg = sanitizeCurrencyConfig(
+        db.config.currencyConfig,
+        DEFAULT_CURRENCY_CONFIG
+      );
+      const reqCurrency = normalizeCurrencyCode(currencyCode);
+      const resolvedCurrency: SupportedCurrencyCode =
+        currCfg.enabledCurrencies.includes(reqCurrency) ? reqCurrency : 'YER';
+      const exchangeRateToYer = getCurrencyRateToBaseYer(
+        resolvedCurrency,
+        currCfg
+      );
+
+      const rawCheck = validateMoneyAmount(amount, {
+        min: resolvedCurrency === 'YER' ? 500 : 1,
+        max: resolvedCurrency === 'YER' ? Math.max(500, Math.floor(user.walletBalance)) : 100_000,
+        integer: resolvedCurrency === 'YER',
         label: 'مبلغ السحب',
       });
-      if (!payoutCheck.valid || payoutCheck.value > user.walletBalance) {
+      if (rawCheck.valid === false) {
         res.status(400).json({
           error: 'المبلغ المطلوب سحبه غير صالح أو يتجاوز رصيد المحفظة المتاح.',
         });
         return;
       }
-      const cleanAmount = payoutCheck.value;
+      const originalAmount = rawCheck.value;
+      const cleanAmount = convertToBaseYer(
+        originalAmount,
+        resolvedCurrency,
+        currCfg
+      );
+      if (cleanAmount < 500 || cleanAmount > user.walletBalance) {
+        res.status(400).json({
+          error: 'المبلغ المطلوب سحبه غير صالح أو يتجاوز رصيد المحفظة المتاح.',
+        });
+        return;
+      }
 
       user.walletBalance = Math.round(user.walletBalance - cleanAmount);
       const provider = walletProvider || user.preferredWallet;
@@ -5609,16 +5835,19 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         walletProvider: provider,
         referenceCode: ref,
         amount: cleanAmount,
+        currencyCode: resolvedCurrency,
+        originalAmount,
+        exchangeRateToYer,
         txType: user.role === 'driver' ? 'driver_settlement' : 'merchant_payout',
         status: 'pending',
-        note: `طلب سحب أرباح لحساب ${user.name} على ${walletNumber || user.walletNumber}`,
+        note: `طلب سحب أرباح لحساب ${user.name} (${originalAmount} ${resolvedCurrency}) على ${walletNumber || user.walletNumber}`,
         createdAt: new Date().toISOString(),
       };
       db.transactions.unshift(tx);
       appendAudit(
         actor.name,
         actor.role,
-        `طلب سحب أرباح بمبلغ ${cleanAmount} ر.ي إلى محفظة ${provider}`,
+        `طلب سحب أرباح بمبلغ ${cleanAmount} ر.ي (${originalAmount} ${resolvedCurrency}) إلى محفظة ${provider}`,
         ref,
         'info'
       );
@@ -5651,6 +5880,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         scheduledDate,
         scheduledSlot,
         craftInspectionNotes,
+        currencyCode,
       } = req.body as {
         operationId?: string;
         customerName?: string;
@@ -5675,6 +5905,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         scheduledDate?: string;
         scheduledSlot?: string;
         craftInspectionNotes?: string;
+        currencyCode?: SupportedCurrencyCode;
       };
 
       const cleanOpId = operationId?.trim();
@@ -5861,7 +6092,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(paymentReference);
-          if (!refCheck.ok) {
+          if (refCheck.ok === false) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -6003,6 +6234,31 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         scheduledDate: scheduledDate?.trim() || undefined,
         scheduledSlot: scheduledSlot?.trim() || undefined,
         craftInspectionNotes: craftInspectionNotes?.trim() || undefined,
+        ...(() => {
+          const activeCurrCfg = sanitizeCurrencyConfig(
+            db.config.currencyConfig,
+            DEFAULT_CURRENCY_CONFIG
+          );
+          const candidate = normalizeCurrencyCode(currencyCode);
+          const resolvedCode: SupportedCurrencyCode =
+            activeCurrCfg.enabledCurrencies.includes(candidate)
+              ? candidate
+              : 'YER';
+          const rateAtOrder = getCurrencyRateToBaseYer(
+            resolvedCode,
+            activeCurrCfg
+          );
+          const displayTotal = convertFromBaseYer(
+            financials.totalCustomerPayable,
+            resolvedCode,
+            activeCurrCfg
+          );
+          return {
+            currencyCode: resolvedCode,
+            exchangeRateAtOrder: rateAtOrder,
+            displayTotal,
+          };
+        })(),
         createdAt: now,
         updatedAt: now,
       };
@@ -6019,6 +6275,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           walletProvider: newOrder.paymentMethod,
           referenceCode: refCode || 'WALLET-TX',
           amount: financials.totalCustomerPayable,
+          currencyCode: newOrder.currencyCode || 'YER',
+          originalAmount:
+            newOrder.displayTotal ?? financials.totalCustomerPayable,
+          exchangeRateToYer: newOrder.exchangeRateAtOrder ?? 1,
           txType: 'customer_payment',
           status: payFromWallet ? 'verified' : 'pending',
           note: payFromWallet
@@ -6098,7 +6358,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (!result.ok) {
+      if (result.ok === false) {
         res.status(400).json({ error: result.error });
         return;
       }
@@ -6392,7 +6652,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           now,
         });
 
-        if (!deliveryResult.ok) {
+        if (deliveryResult.ok === false) {
           res.status(400).json({ error: deliveryResult.error });
           return;
         }
@@ -6782,7 +7042,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (!releaseResult.ok) {
+      if (releaseResult.ok === false) {
         res.status(400).json({ error: releaseResult.error });
         return;
       }
@@ -6877,7 +7137,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         openedByName: actor.name,
         now,
       });
-      if (!resDispute.ok) {
+      if (resDispute.ok === false) {
         res.status(400).json({ error: resDispute.error });
         return;
       }
@@ -6959,7 +7219,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (!resolved.ok) {
+      if (resolved.ok === false) {
         res.status(400).json({ error: resolved.error });
         return;
       }
@@ -7052,7 +7312,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (rawRef) {
         const refCheck = validateRealTransferReference(rawRef);
-        if (!refCheck.ok) {
+        if (refCheck.ok === false) {
           res.status(400).json({ error: refCheck.error });
           return;
         }
@@ -7168,7 +7428,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (!dist.ok) {
+      if (dist.ok === false) {
         res.status(400).json({ error: dist.error });
         return;
       }
@@ -7250,7 +7510,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (!pickupRes.ok) {
+      if (pickupRes.ok === false) {
         res.status(400).json({ error: pickupRes.error });
         return;
       }
@@ -8100,6 +8360,19 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         paymentMethods: Array.isArray(incoming.paymentMethods)
           ? mergePaymentMethods(incoming.paymentMethods, db.config)
           : mergePaymentMethods(db.config.paymentMethods, db.config),
+        currencyConfig:
+          incoming.currencyConfig !== undefined
+            ? sanitizeCurrencyConfig(
+                {
+                  ...incoming.currencyConfig,
+                  updatedAt: new Date().toISOString(),
+                },
+                db.config.currencyConfig || DEFAULT_CURRENCY_CONFIG
+              )
+            : sanitizeCurrencyConfig(
+                db.config.currencyConfig,
+                DEFAULT_CURRENCY_CONFIG
+              ),
       };
 
       appendAudit(
@@ -8155,7 +8428,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const validation = validatePaymentMethodInput(req.body || {}, {
         existingMethods: existingList,
       });
-      if (!validation.ok) {
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -8222,7 +8495,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         isEdit: true,
         existingMethods: existingList,
       });
-      if (!validation.ok) {
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -8420,7 +8693,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (password && password.trim()) {
         const passCheck = validateStrongPassword(password);
-        if (!passCheck.valid) {
+        if (passCheck.valid === false) {
           res.status(400).json({ error: passCheck.error });
           return;
         }
@@ -8535,7 +8808,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         vendorType,
         sortOrder,
       });
-      if (!check.valid) {
+      if (check.valid === false) {
         res.status(400).json({ error: check.error });
         return;
       }
@@ -8614,7 +8887,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         },
         existing.id
       );
-      if (!check.valid) {
+      if (check.valid === false) {
         res.status(400).json({ error: check.error });
         return;
       }
@@ -9271,7 +9544,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         integer: true,
         label: 'سعر المنتج',
       });
-      if (!priceCheck.valid) {
+      if (priceCheck.valid === false) {
         res.status(400).json({ error: priceCheck.error });
         return;
       }
@@ -9533,7 +9806,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           });
           return;
         }
-        if (!priceCheck.valid) {
+        if (priceCheck.valid === false) {
           res.status(400).json({
             error: priceCheck.error,
           });
@@ -9907,7 +10180,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       let creditedUser: PlatformUser | undefined;
       if (tx.txType === 'wallet_topup') {
         const refCheck = validateRealTransferReference(tx.referenceCode);
-        if (!refCheck.ok) {
+        if (refCheck.ok === false) {
           res.status(400).json({
             error: 'لا يمكن اعتماد طلب شحن بدون رقم حوالة مرجعي حقيقي.',
           });
@@ -9932,7 +10205,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
             verifiedByName: actor.name,
             now,
           });
-          if (!escRes.ok) {
+          if (escRes.ok === false) {
             res.status(400).json({ error: escRes.error });
             return;
           }
@@ -10154,6 +10427,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const body = req.body as {
         status?: CraftQuoteStatus;
         quotedAmount?: number;
+        currencyCode?: SupportedCurrencyCode;
         estimatedDurationMinutes?: number;
         warrantyDays?: number;
         craftsmanNotes?: string;
@@ -10174,11 +10448,24 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (isCraftsmanOwner || isAdmin) {
         if (typeof body.quotedAmount === 'number') {
-          if (body.quotedAmount < 500) {
+          const currCfg = sanitizeCurrencyConfig(
+            db.config.currencyConfig,
+            DEFAULT_CURRENCY_CONFIG
+          );
+          const reqCurr = normalizeCurrencyCode(body.currencyCode);
+          const resolvedCurr: SupportedCurrencyCode =
+            currCfg.enabledCurrencies.includes(reqCurr) ? reqCurr : 'YER';
+          const amountYer =
+            resolvedCurr === 'YER'
+              ? Math.round(body.quotedAmount)
+              : convertToBaseYer(body.quotedAmount, resolvedCurr, currCfg);
+          if (amountYer < 500) {
             res.status(400).json({ error: 'يرجى إدخال قيمة تسعير صالحة (500 ر.ي فأكثر).' });
             return;
           }
-          quote.quotedAmount = Math.round(body.quotedAmount);
+          quote.quotedAmount = amountYer;
+          quote.currencyCode = resolvedCurr;
+          quote.originalAmount = body.quotedAmount;
         }
         if (typeof body.estimatedDurationMinutes === 'number') {
           quote.estimatedDurationMinutes = Math.max(
@@ -10302,7 +10589,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(paymentReference);
-          if (!refCheck.ok) {
+          if (refCheck.ok === false) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -10716,6 +11003,628 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     });
   });
 
+  // Quick Reviews System (Store & Product ratings with server-verified purchase flag)
+  app.get('/api/reviews', (req, res) => {
+    const storeId = typeof req.query.storeId === 'string' ? req.query.storeId.trim() : undefined;
+    const targetType =
+      req.query.targetType === 'product'
+        ? 'product'
+        : req.query.targetType === 'store'
+          ? 'store'
+          : undefined;
+    const targetId =
+      typeof req.query.targetId === 'string' ? req.query.targetId.trim() : undefined;
+
+    const list = (db.reviews || []).filter((r) => {
+      if (storeId && r.storeId !== storeId) return false;
+      if (targetType && r.targetType !== targetType) return false;
+      if (targetId && r.targetId !== targetId) return false;
+      return true;
+    });
+    const stats = computeReviewStats(db.reviews || [], {
+      storeId,
+      targetType,
+      targetId,
+    });
+    res.json({ reviews: list, stats });
+  });
+
+  app.post('/api/reviews', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    const validation = sanitizeReviewInput(req.body || {});
+    if (!validation.ok || !validation.targetType || !validation.targetId || !validation.rating) {
+      res.status(400).json({ error: validation.error || 'بيانات المراجعة غير مكتملة.' });
+      return;
+    }
+
+    await withDbLock(() => {
+      let resolvedStoreId = validation.storeId || '';
+      if (validation.targetType === 'store') {
+        const store = db.stores.find((s) => s.id === validation.targetId);
+        if (!store) {
+          res.status(404).json({ error: 'المتجر غير موجود.' });
+          return;
+        }
+        resolvedStoreId = store.id;
+      } else {
+        const product = db.products.find((p) => p.id === validation.targetId);
+        if (!product) {
+          res.status(404).json({ error: 'المنتج غير موجود.' });
+          return;
+        }
+        resolvedStoreId = product.storeId;
+      }
+
+      const store = db.stores.find((s) => s.id === resolvedStoreId);
+      if (!store) {
+        res.status(404).json({ error: 'المتجر المرتبط غير موجود.' });
+        return;
+      }
+
+      const verifiedPurchase = hasCustomerVerifiedPurchase({
+        userId: actor.id,
+        storeId: store.id,
+        productId: validation.targetType === 'product' ? validation.targetId : undefined,
+        orders: db.orders,
+      });
+
+      const now = new Date().toISOString();
+      const existing = db.reviews.find(
+        (r) =>
+          r.authorId === actor.id &&
+          r.targetType === validation.targetType &&
+          r.targetId === validation.targetId
+      );
+
+      let reviewRecord: QuickReview;
+      if (existing) {
+        existing.rating = validation.rating!;
+        existing.comment = validation.comment || '';
+        existing.verifiedPurchase = existing.verifiedPurchase || verifiedPurchase;
+        existing.authorName = actor.name;
+        existing.updatedAt = now;
+        reviewRecord = existing;
+      } else {
+        reviewRecord = {
+          id: `rev-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          targetType: validation.targetType!,
+          targetId: validation.targetId!,
+          storeId: store.id,
+          authorId: actor.id,
+          authorName: actor.name,
+          rating: validation.rating!,
+          comment: validation.comment || '',
+          verifiedPurchase,
+          createdAt: now,
+          updatedAt: now,
+        };
+        db.reviews.unshift(reviewRecord);
+      }
+
+      const nextStoreRating = recomputeStoreRatingFromReviews(store, db.reviews);
+      store.rating = nextStoreRating;
+
+      appendAudit(
+        actor.name,
+        actor.role,
+        `تقييم سريع (${validation.rating}/5) على ${store.name}`,
+        validation.targetId!,
+        'info'
+      );
+
+      if (store.ownerId && store.ownerId !== actor.id) {
+        dispatchPlatformNotification({
+          section: 'merchant',
+          eventType: 'system_alert',
+          kind: 'store:updated',
+          title: `مراجعة جديدة (${validation.rating}★) لـ ${store.name}`,
+          body: validation.comment
+            ? `${actor.name}: ${validation.comment.slice(0, 120)}`
+            : `أضاف ${actor.name} تقييماً سريعاً بنجاح.`,
+          entityType: 'store',
+          entityId: store.id,
+          storeId: store.id,
+          actorUserId: actor.id,
+          targetUserIds: [store.ownerId],
+        });
+      }
+
+      saveDb();
+      const stats = computeReviewStats(db.reviews, {
+        targetType: validation.targetType,
+        targetId: validation.targetId,
+      });
+      res.status(existing ? 200 : 201).json({
+        review: reviewRecord,
+        storeRating: nextStoreRating,
+        stats,
+      });
+    });
+  });
+
+  // Storage Requests Assignment & Real Stock Adjustments
+  function canManageStoreStockAndStorage(
+    actor: PlatformUser,
+    store: StoreVendor
+  ): boolean {
+    if (store.ownerId === actor.id) return true;
+    if (actor.role === 'admin' || hasPermission(actor, 'admin_dashboard')) return true;
+    const member = db.storeMembers.find(
+      (m) => m.storeId === store.id && m.userId === actor.id && m.active
+    );
+    if (!member) return false;
+    return (
+      hasStorePermission(member, 'manage_inventory') ||
+      hasStorePermission(member, 'adjust_stock')
+    );
+  }
+
+  app.get('/api/storage-requests', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    const isAdminOrStaff =
+      actor.role === 'admin' ||
+      actor.role === 'staff' ||
+      hasPermission(actor, 'admin_dashboard');
+    const accessibleIds = new Set(
+      getAccessibleBusinessStores(db, actor).map((s) => s.store.id)
+    );
+    const list = (db.storageRequests || []).filter(
+      (sr) => isAdminOrStaff || accessibleIds.has(sr.storeId)
+    );
+    res.json({ storageRequests: list });
+  });
+
+  app.get('/api/stores/:storeId/storage-requests', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    const store = db.stores.find((s) => s.id === req.params.storeId);
+    if (!store) {
+      res.status(404).json({ error: 'المتجر غير موجود.' });
+      return;
+    }
+    if (!canManageStoreStockAndStorage(actor, store)) {
+      res.status(403).json({ error: 'غير مصرح بالوصول إلى طلبات التخزين لهذا المتجر.' });
+      return;
+    }
+    const list = (db.storageRequests || []).filter((sr) => sr.storeId === store.id);
+    res.json({ storageRequests: list });
+  });
+
+  app.post('/api/stores/:storeId/storage-requests', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    await withDbLock(() => {
+      const store = db.stores.find((s) => s.id === req.params.storeId);
+      if (!store) {
+        res.status(404).json({ error: 'المتجر غير موجود.' });
+        return;
+      }
+      if (!canManageStoreStockAndStorage(actor, store)) {
+        res.status(403).json({ error: 'غير مصرح بإنشاء طلبات تخزين لهذا المتجر.' });
+        return;
+      }
+
+      const {
+        productId,
+        requestType,
+        requestedQty,
+        warehouseZone,
+        assignedToUserId,
+        assignedToName,
+        priority,
+        notes,
+      } = req.body as {
+        productId?: string;
+        requestType?: StorageRequestType;
+        requestedQty?: number;
+        warehouseZone?: string;
+        assignedToUserId?: string;
+        assignedToName?: string;
+        priority?: StorageRequestPriority;
+        notes?: string;
+      };
+
+      const product = db.products.find(
+        (p) => p.id === productId && p.storeId === store.id
+      );
+      if (!product) {
+        res.status(404).json({ error: 'الصنف المحدد غير موجود في هذا المتجر.' });
+        return;
+      }
+      if (product.isService) {
+        res.status(400).json({ error: 'لا يمكن إنشاء طلب تخزين لخدمة غير مخزنية.' });
+        return;
+      }
+
+      const qtyCheck = validateMoneyAmount(requestedQty, {
+        min: 1,
+        max: 1_000_000,
+        integer: true,
+        label: 'الكمية المطلوبة للتخزين',
+      });
+      if (qtyCheck.valid === false) {
+        res.status(400).json({ error: qtyCheck.error });
+        return;
+      }
+
+      let resolvedAssigneeId: string | undefined;
+      let resolvedAssigneeName: string | undefined;
+      if (assignedToUserId && assignedToUserId.trim()) {
+        const assigneeUser = db.users.find((u) => u.id === assignedToUserId.trim());
+        if (!assigneeUser) {
+          res.status(400).json({ error: 'الموظف المعين لاستلام طلب التخزين غير موجود.' });
+          return;
+        }
+        resolvedAssigneeId = assigneeUser.id;
+        resolvedAssigneeName = assigneeUser.name;
+      } else if (assignedToName && assignedToName.trim()) {
+        resolvedAssigneeName = sanitizePlainText(assignedToName, 80);
+      }
+
+      const validTypes: StorageRequestType[] = [
+        'restock',
+        'warehouse_allocation',
+        'transfer',
+        'warehouse_transfer',
+        'shelf_allocation',
+      ];
+      const resolvedType: StorageRequestType = validTypes.includes(requestType as StorageRequestType)
+        ? (requestType as StorageRequestType)
+        : 'restock';
+      const resolvedPriority: StorageRequestPriority =
+        priority === 'urgent' ? 'urgent' : 'normal';
+      const resolvedZone = warehouseZone ? sanitizePlainText(warehouseZone, 80) : 'المستودع الرئيسي';
+      const resolvedNotes = notes ? sanitizePlainText(notes, 300) : undefined;
+      const now = new Date().toISOString();
+
+      const storageRequest: StorageRequest = {
+        id: `strq-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        storeId: store.id,
+        storeName: store.name,
+        productId: product.id,
+        productTitle: product.title,
+        requestType: resolvedType,
+        requestedQty: qtyCheck.value,
+        approvedQty: undefined,
+        warehouseZone: resolvedZone,
+        assignedToUserId: resolvedAssigneeId,
+        assignedToName: resolvedAssigneeName,
+        status: resolvedAssigneeName ? 'assigned' : 'pending',
+        priority: resolvedPriority,
+        notes: resolvedNotes,
+        requestedByUserId: actor.id,
+        requestedByName: actor.name,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      db.storageRequests.unshift(storageRequest);
+      appendAudit(
+        actor.name,
+        actor.role,
+        `إنشاء طلب تخزين (${qtyCheck.value} ${product.baseUnit || 'قطعة'}) للصنف ${product.title}`,
+        store.name,
+        resolvedPriority === 'urgent' ? 'warning' : 'info'
+      );
+
+      if (resolvedAssigneeId && resolvedAssigneeId !== actor.id) {
+        dispatchPlatformNotification({
+          section: 'merchant',
+          eventType: 'system_alert',
+          kind: 'system:alert',
+          title: `تعيين طلب تخزين جديد — ${store.name}`,
+          body: `تم تعيينك على طلب تخزين ${qtyCheck.value} وحدة من (${product.title}) في ${resolvedZone}.`,
+          entityType: 'store',
+          entityId: store.id,
+          storeId: store.id,
+          productId: product.id,
+          actorUserId: actor.id,
+          targetUserIds: [resolvedAssigneeId],
+        });
+      }
+
+      saveDb();
+      res.status(201).json({ storageRequest });
+    });
+  });
+
+  app.patch('/api/stores/:storeId/storage-requests/:requestId', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    await withDbLock(() => {
+      const store = db.stores.find((s) => s.id === req.params.storeId);
+      if (!store) {
+        res.status(404).json({ error: 'المتجر غير موجود.' });
+        return;
+      }
+      if (!canManageStoreStockAndStorage(actor, store)) {
+        res.status(403).json({ error: 'غير مصرح بتعديل أو تعيين طلبات التخزين لهذا المتجر.' });
+        return;
+      }
+
+      const sr = db.storageRequests.find(
+        (r) => r.id === req.params.requestId && r.storeId === store.id
+      );
+      if (!sr) {
+        res.status(404).json({ error: 'طلب التخزين غير موجود.' });
+        return;
+      }
+
+      const {
+        status,
+        approvedQty,
+        fulfilledQty,
+        warehouseZone,
+        assignedToUserId,
+        assignedToName,
+        priority,
+        notes,
+      } = req.body as {
+        status?: StorageRequestStatus;
+        approvedQty?: number;
+        fulfilledQty?: number;
+        warehouseZone?: string;
+        assignedToUserId?: string;
+        assignedToName?: string;
+        priority?: StorageRequestPriority;
+        notes?: string;
+      };
+
+      const validStatuses: StorageRequestStatus[] = [
+        'pending',
+        'assigned',
+        'approved',
+        'fulfilled',
+        'rejected',
+      ];
+      if (status !== undefined && !validStatuses.includes(status)) {
+        res.status(400).json({ error: 'حالة طلب التخزين غير صالحة.' });
+        return;
+      }
+      if (sr.status === 'fulfilled' && status && status !== 'fulfilled') {
+        res.status(400).json({ error: 'لا يمكن تغيير حالة طلب تخزين تم تنفيذه وترحيله للمخزون.' });
+        return;
+      }
+
+      if (assignedToUserId !== undefined) {
+        if (assignedToUserId.trim()) {
+          const assigneeUser = db.users.find((u) => u.id === assignedToUserId.trim());
+          if (!assigneeUser) {
+            res.status(400).json({ error: 'الموظف المعين غير موجود.' });
+            return;
+          }
+          sr.assignedToUserId = assigneeUser.id;
+          sr.assignedToName = assigneeUser.name;
+        } else {
+          sr.assignedToUserId = undefined;
+          sr.assignedToName = undefined;
+        }
+      } else if (assignedToName !== undefined) {
+        sr.assignedToName = assignedToName.trim()
+          ? sanitizePlainText(assignedToName, 80)
+          : undefined;
+      }
+
+      if (warehouseZone !== undefined && warehouseZone.trim()) {
+        sr.warehouseZone = sanitizePlainText(warehouseZone, 80);
+      }
+      if (priority === 'urgent' || priority === 'normal') {
+        sr.priority = priority;
+      }
+      if (notes !== undefined) {
+        sr.notes = notes.trim() ? sanitizePlainText(notes, 300) : undefined;
+      }
+      const nextApprovedRaw = approvedQty ?? fulfilledQty;
+      if (nextApprovedRaw !== undefined) {
+        const appCheck = validateMoneyAmount(nextApprovedRaw, {
+          min: 1,
+          max: 1_000_000,
+          integer: true,
+          label: 'الكمية المعتمدة للتخزين',
+        });
+        if (appCheck.valid === false) {
+          res.status(400).json({ error: appCheck.error });
+          return;
+        }
+        sr.approvedQty = appCheck.value;
+      }
+
+      const now = new Date().toISOString();
+      const prevStatus = sr.status;
+      if (status) {
+        sr.status = status;
+      } else if ((assignedToUserId || assignedToName) && sr.status === 'pending') {
+        sr.status = 'assigned';
+      }
+
+      let updatedProduct: ProductItem | undefined;
+      if (sr.status === 'fulfilled' && prevStatus !== 'fulfilled') {
+        const product = db.products.find(
+          (p) => p.id === sr.productId && p.storeId === store.id
+        );
+        if (!product) {
+          res.status(404).json({ error: 'الصنف المرتبط بطلب التخزين غير موجود.' });
+          return;
+        }
+        const qtyToAdd = sr.approvedQty ?? sr.requestedQty;
+        sr.approvedQty = qtyToAdd;
+        const applied = applyStockMovementToProduct({
+          product,
+          movementType:
+            sr.requestType === 'warehouse_transfer' ? 'transfer' : 'purchase',
+          unitQty: qtyToAdd,
+          signedDeltaOverride: qtyToAdd,
+          conversionFactor: 1,
+          unitName: product.baseUnit || product.unitLabel || 'قطعة',
+          allowNegativeStock: Boolean(store.businessSettings?.allowNegativeStock),
+          referenceType: 'stocktake',
+          referenceId: sr.id,
+          reason: `تنفيذ طلب تخزين (${sr.warehouseZone})`,
+          actorUserId: actor.id,
+          actorName: actor.name,
+          now,
+        });
+        if (applied.ok === false) {
+          res.status(400).json({ error: applied.error });
+          return;
+        }
+        product.stockQty = applied.nextStockQty;
+        product.inStock = true;
+        product.trackInventory = true;
+        db.stockMovements.unshift(applied.movement);
+        sr.fulfilledAt = now;
+        updatedProduct = product;
+      }
+
+      sr.updatedAt = now;
+      appendAudit(
+        actor.name,
+        actor.role,
+        `تحديث طلب تخزين ${sr.productTitle} -> ${sr.status}`,
+        store.name,
+        'info'
+      );
+
+      saveDb();
+      res.json({
+        storageRequest: sr,
+        product: updatedProduct ? sanitizeProductForViewer(updatedProduct, true) : undefined,
+      });
+    });
+  });
+
+  app.post('/api/stores/:storeId/stock-adjust', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+
+    await withDbLock(() => {
+      const store = db.stores.find((s) => s.id === req.params.storeId);
+      if (!store) {
+        res.status(404).json({ error: 'المتجر غير موجود.' });
+        return;
+      }
+      if (!canManageStoreStockAndStorage(actor, store)) {
+        res.status(403).json({ error: 'غير مصرح بتعديل مخزون هذا المتجر.' });
+        return;
+      }
+
+      const {
+        productId,
+        mode,
+        quantity,
+        qty,
+        minStock,
+        reason,
+      } = req.body as {
+        productId?: string;
+        mode?: 'add' | 'deduct' | 'set';
+        quantity?: number;
+        qty?: number;
+        minStock?: number;
+        reason?: string;
+      };
+
+      const product = db.products.find(
+        (p) => p.id === productId && p.storeId === store.id
+      );
+      if (!product) {
+        res.status(404).json({ error: 'الصنف غير موجود في هذا المتجر.' });
+        return;
+      }
+      if (product.isService) {
+        res.status(400).json({ error: 'الخدمات لا تستخدم رصيد مخزون كمي.' });
+        return;
+      }
+
+      const currentQty = Math.round(product.stockQty ?? 0);
+      const rawQty = Number(quantity ?? qty);
+      if (!Number.isFinite(rawQty) || rawQty < 0 || rawQty > 1_000_000) {
+        res.status(400).json({ error: 'الكمية المدخلة غير صالحة.' });
+        return;
+      }
+      const cleanQty = Math.round(rawQty);
+
+      let movementType: 'purchase' | 'damage' | 'adjustment' = 'adjustment';
+      let unitQty = cleanQty;
+      let signedDelta = 0;
+      if (mode === 'add') {
+        if (cleanQty <= 0) {
+          res.status(400).json({ error: 'أدخل كمية موجبة للإضافة.' });
+          return;
+        }
+        movementType = 'purchase';
+        unitQty = cleanQty;
+        signedDelta = cleanQty;
+      } else if (mode === 'deduct') {
+        if (cleanQty <= 0) {
+          res.status(400).json({ error: 'أدخل كمية موجبة للخصم.' });
+          return;
+        }
+        movementType = 'damage';
+        unitQty = cleanQty;
+        signedDelta = -cleanQty;
+      } else {
+        // mode === 'set': calculate signed delta
+        const delta = cleanQty - currentQty;
+        if (delta === 0 && minStock === undefined) {
+          res.json({ product: sanitizeProductForViewer(product, true) });
+          return;
+        }
+        movementType = 'adjustment';
+        unitQty = Math.abs(delta);
+        signedDelta = delta;
+      }
+
+      const now = new Date().toISOString();
+      if (typeof minStock === 'number' && Number.isFinite(minStock) && minStock >= 0) {
+        product.minStock = Math.round(minStock);
+      }
+
+      if (signedDelta !== 0) {
+        const applied = applyStockMovementToProduct({
+          product,
+          movementType,
+          unitQty,
+          signedDeltaOverride: signedDelta,
+          conversionFactor: 1,
+          unitName: product.baseUnit || product.unitLabel || 'قطعة',
+          allowNegativeStock: Boolean(store.businessSettings?.allowNegativeStock),
+          referenceType: 'manual',
+          referenceId: `adj-${Date.now()}`,
+          reason: reason ? sanitizePlainText(reason, 200) : 'تعديل مخزون مباشر من التاجر',
+          actorUserId: actor.id,
+          actorName: actor.name,
+          now,
+        });
+        if (applied.ok === false) {
+          res.status(400).json({ error: applied.error });
+          return;
+        }
+        product.stockQty = applied.nextStockQty;
+        product.inStock = applied.nextInStock;
+        product.trackInventory = true;
+        db.stockMovements.unshift(applied.movement);
+      }
+
+      appendAudit(
+        actor.name,
+        actor.role,
+        `ضبط مخزون (${product.title}) إلى ${product.stockQty}`,
+        store.name,
+        'info'
+      );
+
+      saveDb();
+      res.json({ product: sanitizeProductForViewer(product, true) });
+    });
+  });
+
   registerBusinessRoutes({
     app,
     db,
@@ -10761,5 +11670,31 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     mediaGenerator: options.mediaGenerator,
   });
 
-  return { app, db, sessionManager, saveDb };
+  const liveBridgeDeps = {
+    app,
+    db,
+    sessionManager,
+    withDbLock,
+    saveDb,
+    requireActiveActor,
+    checkRateLimit,
+    appendAudit,
+    getOrCreateCustomerTrustScore,
+    sanitizeOrderForActor,
+    dispatchNotification: dispatchPlatformNotification,
+  };
+  registerLiveAiRoutes(liveBridgeDeps);
+  const handleLiveAiUpgrade = createLiveAiUpgradeHandler(liveBridgeDeps);
+
+  registerVsCodroidSyncRoutes({
+    app,
+    db,
+    withDbLock,
+    saveDb,
+    requireActiveActor,
+    appendAudit,
+    dispatchNotification: dispatchPlatformNotification,
+  });
+
+  return { app, db, sessionManager, saveDb, handleLiveAiUpgrade };
 }

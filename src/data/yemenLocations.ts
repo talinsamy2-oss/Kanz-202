@@ -1,13 +1,5 @@
 import type { YemenGovernorate } from '../types/platform';
 
-export type { YemenGovernorate };
-
-export interface YemenDistrict {
-  id: string;
-  nameAr: string;
-  nameEn: string;
-}
-
 export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
   {
     id: 'gov-sanaa-capital',
@@ -193,13 +185,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-AB',
     baseDeliveryFee: 1500,
     active: true,
-    districts: [
-      'زنجبار',
-      'خنفر',
-      'لودر',
-      'مودية',
-      'أحور',
-    ],
+    districts: ['زنجبار', 'خنفر', 'لودر', 'مودية', 'أحور'],
   },
   {
     id: 'gov-shabwah',
@@ -207,13 +193,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-SH',
     baseDeliveryFee: 1800,
     active: true,
-    districts: [
-      'عتق',
-      'بيحان',
-      'ميفعة',
-      'حبان',
-      'نصاب',
-    ],
+    districts: ['عتق', 'بيحان', 'ميفعة', 'حبان', 'نصاب'],
   },
   {
     id: 'gov-marib',
@@ -221,12 +201,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-MR',
     baseDeliveryFee: 1600,
     active: true,
-    districts: [
-      'مدينة مأرب',
-      'مأرب الوادي',
-      'صرواح',
-      'حريب',
-    ],
+    districts: ['مدينة مأرب', 'مأرب الوادي', 'صرواح', 'حريب'],
   },
   {
     id: 'gov-al-mahrah',
@@ -234,12 +209,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-MH',
     baseDeliveryFee: 2200,
     active: true,
-    districts: [
-      'الغيضة',
-      'حوف',
-      'سيحوت',
-      'قشن',
-    ],
+    districts: ['الغيضة', 'حوف', 'سيحوت', 'قشن'],
   },
   {
     id: 'gov-saada',
@@ -247,12 +217,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-SD',
     baseDeliveryFee: 1700,
     active: true,
-    districts: [
-      'صعدة',
-      'سحار',
-      'حيدان',
-      'رازح',
-    ],
+    districts: ['صعدة', 'سحار', 'حيدان', 'رازح'],
   },
   {
     id: 'gov-amran',
@@ -260,12 +225,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-AM',
     baseDeliveryFee: 1400,
     active: true,
-    districts: [
-      'عمران',
-      'خمر',
-      'ريدة',
-      'شهارة',
-    ],
+    districts: ['عمران', 'خمر', 'ريدة', 'شهارة'],
   },
   {
     id: 'gov-dhale',
@@ -273,12 +233,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-DL',
     baseDeliveryFee: 1500,
     active: true,
-    districts: [
-      'الضالع',
-      'دمت',
-      'قعطبة',
-      'جبن',
-    ],
+    districts: ['الضالع', 'دمت', 'قعطبة', 'جبن'],
   },
   {
     id: 'gov-bayda',
@@ -286,12 +241,15 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-BA',
     baseDeliveryFee: 1600,
     active: true,
-    districts: [
-      'مدينة البيضاء',
-      'رداع',
-      'مكيراس',
-      'الزاهر',
-    ],
+    districts: ['مدينة البيضاء', 'رداع', 'مكيراس', 'الزاهر'],
+  },
+  {
+    id: 'gov-mahwit',
+    name: 'المحويت',
+    code: 'YE-MW',
+    baseDeliveryFee: 1600,
+    active: true,
+    districts: ['مدينة المحويت', 'شبام كوكبان', 'الطويلة', 'الرجم'],
   },
   {
     id: 'gov-jawf',
@@ -299,11 +257,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-JF',
     baseDeliveryFee: 1800,
     active: true,
-    districts: [
-      'الحزم',
-      'المتون',
-      'خب والشعف',
-    ],
+    districts: ['الحزم', 'المتون', 'خب والشعف'],
   },
   {
     id: 'gov-raymah',
@@ -311,11 +265,7 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-RY',
     baseDeliveryFee: 1700,
     active: true,
-    districts: [
-      'الجبين',
-      'بلاد الطعام',
-      'كسمة',
-    ],
+    districts: ['الجبين', 'بلاد الطعام', 'كسمة'],
   },
   {
     id: 'gov-socotra',
@@ -323,89 +273,64 @@ export const YEMEN_GOVERNORATES: YemenGovernorate[] = [
     code: 'YE-SO',
     baseDeliveryFee: 3000,
     active: true,
-    districts: [
-      'حديبو',
-      'قلنسية',
-    ],
+    districts: ['حديبو', 'قلنسية'],
   },
 ];
 
 export const GOVERNORATE_COORDS: Record<string, { lat: number; lng: number }> = {
   'أمانة العاصمة': { lat: 15.3694, lng: 44.191 },
-  'أمانة العاصمة صنعاء': { lat: 15.3694, lng: 44.191 },
-  'صنعاء': { lat: 15.3547, lng: 44.2066 },
-  'محافظة صنعاء': { lat: 15.3547, lng: 44.2066 },
-  'عدن': { lat: 12.7972, lng: 45.0187 },
-  'محافظة عدن': { lat: 12.7972, lng: 45.0187 },
-  'تعز': { lat: 13.5789, lng: 44.0219 },
-  'محافظة تعز': { lat: 13.5789, lng: 44.0219 },
+  'صنعاء': { lat: 15.3547, lng: 44.2067 },
+  'عدن': { lat: 12.7855, lng: 45.0187 },
+  'تعز': { lat: 13.5795, lng: 44.0209 },
   'الحديدة': { lat: 14.7979, lng: 42.9545 },
-  'محافظة الحديدة': { lat: 14.7979, lng: 42.9545 },
-  'حضرموت': { lat: 14.5428, lng: 49.1296 },
-  'محافظة حضرموت': { lat: 14.5428, lng: 49.1296 },
+  'حضرموت': { lat: 14.5425, lng: 49.1242 },
   'إب': { lat: 13.9667, lng: 44.1833 },
-  'محافظة إب': { lat: 13.9667, lng: 44.1833 },
-  'ذمار': { lat: 14.5425, lng: 44.4005 },
-  'محافظة ذمار': { lat: 14.5425, lng: 44.4005 },
-  'حجة': { lat: 15.7064, lng: 43.6025 },
-  'محافظة حجة': { lat: 15.7064, lng: 43.6025 },
-  'لحج': { lat: 13.0617, lng: 44.8828 },
-  'محافظة لحج': { lat: 13.0617, lng: 44.8828 },
-  'أبين': { lat: 13.1287, lng: 45.3807 },
-  'محافظة أبين': { lat: 13.1287, lng: 45.3807 },
-  'شبوة': { lat: 14.5367, lng: 46.8319 },
-  'محافظة شبوة': { lat: 14.5367, lng: 46.8319 },
-  'مأرب': { lat: 15.4597, lng: 45.3253 },
-  'محافظة مأرب': { lat: 15.4597, lng: 45.3253 },
-  'المهرة': { lat: 16.5273, lng: 52.2236 },
-  'محافظة المهرة': { lat: 16.5273, lng: 52.2236 },
-  'صعدة': { lat: 16.9402, lng: 43.7638 },
-  'محافظة صعدة': { lat: 16.9402, lng: 43.7638 },
+  'ذمار': { lat: 14.5426, lng: 44.4051 },
+  'حجة': { lat: 15.6942, lng: 43.6058 },
+  'لحج': { lat: 13.0567, lng: 44.8819 },
+  'أبين': { lat: 13.1287, lng: 45.3806 },
+  'شبوة': { lat: 14.5377, lng: 46.8319 },
+  'مأرب': { lat: 15.4622, lng: 45.3258 },
+  'المهرة': { lat: 16.2079, lng: 52.176 },
+  'صعدة': { lat: 16.9402, lng: 43.7639 },
   'عمران': { lat: 15.6594, lng: 43.9439 },
-  'محافظة عمران': { lat: 15.6594, lng: 43.9439 },
   'الضالع': { lat: 13.6957, lng: 44.7314 },
-  'محافظة الضالع': { lat: 13.6957, lng: 44.7314 },
   'البيضاء': { lat: 13.9852, lng: 45.5727 },
-  'محافظة البيضاء': { lat: 13.9852, lng: 45.5727 },
-  'الجوف': { lat: 16.3333, lng: 45.1667 },
-  'محافظة الجوف': { lat: 16.3333, lng: 45.1667 },
-  'ريمة': { lat: 14.6333, lng: 43.7167 },
-  'محافظة ريمة': { lat: 14.6333, lng: 43.7167 },
-  'سقطرى': { lat: 12.4634, lng: 53.8237 },
-  'محافظة سقطرى': { lat: 12.4634, lng: 53.8237 },
+  'المحويت': { lat: 15.4701, lng: 43.5448 },
+  'الجوف': { lat: 16.1667, lng: 44.7833 },
+  'ريمة': { lat: 14.6828, lng: 43.7119 },
+  'سقطرى': { lat: 12.6489, lng: 54.0189 },
 };
 
-export function calculateSmartZonedDelivery(input: {
-  pickupGov?: string;
-  pickupDistrict?: string;
-  dropoffGov?: string;
-  dropoffDistrict?: string;
-}): {
+export interface SmartZonedDeliveryResult {
   isSameDistrict: boolean;
   isSameGovernorate: boolean;
   estimatedMinutes: number;
   baseFee: number;
   zoneDescriptionAr: string;
-} {
-  const pGov = (input.pickupGov || '').trim().replace(/^محافظة\s+/, '');
-  const dGov = (input.dropoffGov || '').trim().replace(/^محافظة\s+/, '');
-  const pDist = (input.pickupDistrict || '').trim().replace(/^مديرية\s+/, '');
-  const dDist = (input.dropoffDistrict || '').trim().replace(/^مديرية\s+/, '');
+}
 
-  const normGov = (g: string) => {
-    if (g.includes('أمانة') || g.includes('صنعاء العاصمة') || g === 'صنعاء المدينة') {
-      return 'أمانة العاصمة';
-    }
-    return g;
-  };
+export function calculateSmartZonedDelivery(params: {
+  pickupGov?: string;
+  pickupDistrict?: string;
+  dropoffGov?: string;
+  dropoffDistrict?: string;
+}): SmartZonedDeliveryResult {
+  const pickupGovRaw = (params.pickupGov || '').trim().replace(/^محافظة\s+/, '');
+  const dropoffGovRaw = (params.dropoffGov || '').trim().replace(/^محافظة\s+/, '');
+  const pickupDistrict = (params.pickupDistrict || '').trim().replace(/^مديرية\s+/, '');
+  const dropoffDistrict = (params.dropoffDistrict || '').trim().replace(/^مديرية\s+/, '');
 
-  const cleanPGov = normGov(pGov);
-  const cleanDGov = normGov(dGov);
+  const normalizeGov = (gov: string) =>
+    gov.includes('أمانة') || gov.includes('صنعاء العاصمة') || gov === 'صنعاء المدينة'
+      ? 'أمانة العاصمة'
+      : gov;
 
-  const isSameGovernorate = !cleanPGov || !cleanDGov || cleanPGov === cleanDGov;
-  const isSameDistrict = isSameGovernorate && (!pDist || !dDist || pDist === dDist);
+  const pGov = normalizeGov(pickupGovRaw);
+  const dGov = normalizeGov(dropoffGovRaw);
+  const isSameGov = !pGov || !dGov || pGov === dGov;
 
-  if (isSameDistrict) {
+  if (isSameGov && (!pickupDistrict || !dropoffDistrict || pickupDistrict === dropoffDistrict)) {
     return {
       isSameDistrict: true,
       isSameGovernorate: true,
@@ -415,7 +340,7 @@ export function calculateSmartZonedDelivery(input: {
     };
   }
 
-  if (isSameGovernorate) {
+  if (isSameGov) {
     return {
       isSameDistrict: false,
       isSameGovernorate: true,

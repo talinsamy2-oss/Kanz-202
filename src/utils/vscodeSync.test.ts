@@ -22,6 +22,8 @@ test('vscode-sync blocks sensitive paths and secret payloads while allowing .env
 
   assert.ok(detectSensitiveContent('password = "scrypt$abcd1234$ef5678"'));
   assert.ok(detectSensitiveContent('const x = "abraheemz245222";'));
+  assert.ok(detectSensitiveContent('GITHUB_TOKEN="ghp_1234567890abcdefghijklmnop"'));
+  assert.ok(detectSensitiveContent('GITHUB_TOKEN="github_pat_1234567890abcdefghijklmnop"'));
   assert.equal(detectSensitiveContent('export const safe = "hello";'), null);
 });
 

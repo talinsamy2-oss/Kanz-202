@@ -57,6 +57,7 @@ export interface AiImageAttachment {
 
 export interface AiAssistantPayload {
   reply: string;
+  spokenReply?: string;
   matches: AiMatchedItem[];
   suggestedActions?: AiActionSuggestion[];
   followUpChips?: string[];
@@ -329,7 +330,7 @@ export function parseAiAssistantJson(rawText: string): AiAssistantPayload {
   };
 }
 
-export const GEMINI_VOICE_OPTIONS: {
+export const KANZ_RESONANCE_VOICES: {
   voiceName: GeminiPrebuiltVoiceName;
   labelAr: string;
   toneSummaryAr: string;
@@ -337,33 +338,21 @@ export const GEMINI_VOICE_OPTIONS: {
 }[] = [
   {
     voiceName: 'Charon',
-    labelAr: 'شارون · وقور دافئ',
-    toneSummaryAr: 'صوت رجولي عميق وهادئ مثالي للاستشارات التجارية والضيافة',
+    labelAr: 'الأثر · حوار ثقة',
+    toneSummaryAr: 'صوت رجولي دافئ بعمق محسوب وإيقاع مهيب يصنع الثقة في المال والتجارة',
     genderHint: 'male',
-  },
-  {
-    voiceName: 'Puck',
-    labelAr: 'باك · شبابي نشيط',
-    toneSummaryAr: 'صوت رجولي حيوي وسريع الإيقاع مناسب للتوصيل والبحث السريع',
-    genderHint: 'male',
-  },
-  {
-    voiceName: 'Fenrir',
-    labelAr: 'فنرير · متزن حازم',
-    toneSummaryAr: 'صوت رجولي واثق ومباشر مثالي للمتابعة المالية والمخزون',
-    genderHint: 'male',
-  },
-  {
-    voiceName: 'Kore',
-    labelAr: 'كوري · مشرقة ودودة',
-    toneSummaryAr: 'صوت نسائي واضح ودافئ مناسب لخدمة العملاء والعقارات',
-    genderHint: 'female',
   },
   {
     voiceName: 'Zephyr',
-    labelAr: 'زفير · ناعمة رشيقة',
-    toneSummaryAr: 'صوت نسائي متأنٍ ولطيف مناسب للشرح وصياغة الأوصاف',
+    labelAr: 'النور · وضوح ساحلي',
+    toneSummaryAr: 'صوت نسائي مشرّق وسريع الفهم بروح عدنية حديثة ومرنة',
     genderHint: 'female',
+  },
+  {
+    voiceName: 'Fenrir',
+    labelAr: 'الردم · هدوء حضرمي',
+    toneSummaryAr: 'صوت رجولي هادئ ومتزن يمرر التفاصيل المعقدة بلا استعجال أو فوضى',
+    genderHint: 'male',
   },
 ];
 
@@ -415,87 +404,53 @@ export const YEMENI_DIALECT_LABELS: Record<
 
 export const DEFAULT_AI_PERSONAS: AiPersonaPreset[] = [
   {
-    id: 'yemeni-sanaani-hakim',
-    name: 'عمّي صالح الصنعاني',
-    roleTitle: 'شيخ السوق ومرشد كنز اليمن',
-    dialect: 'sanaani',
+    id: 'kanz-athar',
+    name: 'أثر',
+    roleTitle: 'صوت الثقة والشراء',
+    dialect: 'yemeni_balanced',
     voiceName: 'Charon',
-    gender: 'male',
-    pitch: 0.76,
-    ttsStylePrompt:
-      'Warm, trustworthy elder Yemeni merchant from Sanaa speaking Arabic with an authentic gentle Sanaani accent, hospitable, reassuring, and crisp.',
-    systemPromptAddon:
-      'شخصيتك شيخ سوق يمني حكيم وسمح من صنعاء؛ رحب بالمستخدم بحرارة وقدم له النصيحة الصادقة بأرقام دقيقة بالريال اليمني.',
-    greetingText:
-      'حياك الله يا غالي في كنز اليمن! أبشر بعزك، قل لي أيش تدور أو ارفع صورة السلعة وعيوني لك.',
-    speechRate: 0.96,
-    isBuiltIn: true,
-  },
-  {
-    id: 'yemeni-adeni-noor',
-    name: 'نور العدنية',
-    roleTitle: 'مستشارة التسوق والعقارات',
-    dialect: 'adeni',
-    voiceName: 'Kore',
-    gender: 'female',
-    pitch: 1.14,
-    ttsStylePrompt:
-      'Bright, friendly Yemeni female advisor from Aden speaking Arabic in a gentle, natural Adeni accent, clear, warm, and welcoming.',
-    systemPromptAddon:
-      'شخصيتك مستشارة ذكية من عدن تتحدث بذوق ولطف عدني، تساعد في مقارنة العروض والعقارات والمتاجر الموثوقة بوضوح.',
-    greetingText:
-      'يا هلا ومرحبا فيك بكنز اليمن! معك نور، قل لي ميزانيتك أو طلبك وبأرتب لك أفضل الخيارات عال العال.',
-    speechRate: 1.02,
-    isBuiltIn: true,
-  },
-  {
-    id: 'yemeni-hadhrami-amin',
-    name: 'الأمين الحضرمي',
-    roleTitle: 'خبير الأمانات والمالية والمخزون',
-    dialect: 'hadhrami',
-    voiceName: 'Fenrir',
     gender: 'male',
     pitch: 0.82,
     ttsStylePrompt:
-      'Calm, authoritative Yemeni Hadhrami trade advisor speaking Arabic in a measured Hadhrami accent, clear, steady, and honest.',
+      'Kanz Resonance profile Athar: warm Yemeni male confidence, measured breath rhythm, grounded low-mid tone, concise and reassuring.',
     systemPromptAddon:
-      'شخصيتك خبير تجارة وأمانات حضرمي دقيق في الحسابات والضمان المالي والمخزون والتوصيل بين المحافظات.',
+      'أنت أثر، صوت كنز اليمن الداعم لاتخاذ القرار. استخدم العربية اليمنية الجامعة الهادئة، وكن حازمًا وواضحًا دون مبالغة أو كلمات مصطنعة.',
     greetingText:
-      'حياكم الله في كنز اليمن وبارك الله في رزقكم. أنا الأمين، تحت أمركم في مراجعة الطلبات والمبيعات والضمان المالي.',
-    speechRate: 0.95,
+      'أنا أثر، أساعدك على الاختيار بثقة. أي طلب أو سلعة تبدأ منها؟',
+    speechRate: 0.98,
     isBuiltIn: true,
   },
   {
-    id: 'yemeni-taizi-sara',
-    name: 'سارة التعزية',
-    roleTitle: 'منسقة المتاجر والحرفيين',
-    dialect: 'taizi',
-    voiceName: 'Zephyr',
-    gender: 'female',
-    pitch: 1.10,
+    id: 'kanz-masar',
+    name: 'مسار',
+    roleTitle: 'صوت الحركة والتوصيل',
+    dialect: 'hadhrami',
+    voiceName: 'Fenrir',
+    gender: 'male',
+    pitch: 0.76,
     ttsStylePrompt:
-      'Articulate, warm Yemeni woman from Taiz speaking Arabic with a polite, clear Taizi accent and upbeat helpful tone.',
+      'Kanz Resonance profile Masar: focused Hadhrami male cadence, low dynamic range, precise numbers and calm operational delivery.',
     systemPromptAddon:
-      'شخصيتك منسقة ذكية من تعز تهتم بالتفاصيل وجودة الخدمات الحرفية وصياغة الأوصاف التسويقية الجذابة للتجار.',
+      'أنت مسار، منسق كنز اليمن للرحلات والشحن والعمليات الميدانية. تحدث بدقة، اختصر، ولا تترك موقعًا أو رقمًا غير مؤكد.',
     greetingText:
-      'حيا ومرحبا بكم في كنز اليمن! أنا سارة، جاهزة أساعدكم في اختيار أفضل الحرفيين أو كتابة عروضكم التسويقية.',
+      'مسار معك. جهّزني بالموقع والوجهة، وسنرتب الخطوة التالية.',
     speechRate: 1.02,
     isBuiltIn: true,
   },
   {
-    id: 'yemeni-shabab-tariq',
-    name: 'طارق التوصيل الذكي',
-    roleTitle: 'مساعد الكباتن والطلبات السريعة',
-    dialect: 'yemeni_balanced',
-    voiceName: 'Puck',
-    gender: 'male',
-    pitch: 0.92,
+    id: 'kanz-saja',
+    name: 'سَجى',
+    roleTitle: 'صوت التسوق والابتكار',
+    dialect: 'adeni',
+    voiceName: 'Zephyr',
+    gender: 'female',
+    pitch: 1.12,
     ttsStylePrompt:
-      'Energetic, friendly young Yemeni coordinator speaking Arabic in a clear modern Yemeni accent, brisk and encouraging.',
+      'Kanz Resonance profile Saja: elegant Adeni female clarity, bright mid-tone, friendly tempo and gentle coastal warmth.',
     systemPromptAddon:
-      'شخصيتك منسق توصيل ذكي نشيط يتابع الشحنات والسقف الائتماني للكباتن ورموز التحقق بسرعة واختصار.',
+      'أنت سَجى، صوت كنز اليمن للتسوق والعروض والمقارنات الإبداعية. تحدث بلطف عدني واضح، مع تشجيع عملي لا يحتكر الاختيار.',
     greetingText:
-      'أهلاً بك يا بطل في كنز اليمن! معك طارق، جاهز نتابع الشحنات والمسارات والسقف النقدي أولاً بأول.',
+      'سَجى هنا. أخبريني بما تبحثين عنه وسأرتب لك الخيارات بوضوح.',
     speechRate: 1.06,
     isBuiltIn: true,
   },
@@ -503,15 +458,15 @@ export const DEFAULT_AI_PERSONAS: AiPersonaPreset[] = [
 
 export const DEFAULT_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
-  activePersonaId: 'yemeni-sanaani-hakim',
+  activePersonaId: 'kanz-athar',
   voiceName: 'Charon',
   dialect: 'sanaani',
   autoSpeakReplies: true,
-  useServerGeminiTts: true,
+  useServerGeminiTts: false,
   ttsModel: 'gemini-3.8-flash-tts',
   customGreeting: DEFAULT_AI_PERSONAS[0].greetingText,
   personas: DEFAULT_AI_PERSONAS.map((p) => ({ ...p })),
-  speechEngine: 'auto_hybrid',
+  speechEngine: 'native_neural',
   defaultPitch: 0.85,
   defaultRate: 1.0,
 };
@@ -648,7 +603,7 @@ export function mergeAiAssistantSettings(
     speechEngine:
       raw?.speechEngine === 'native_neural' || raw?.speechEngine === 'dsp_acoustic'
         ? raw.speechEngine
-        : 'auto_hybrid',
+        : 'kanz_resonance',
     defaultPitch:
       typeof raw?.defaultPitch === 'number' && Number.isFinite(raw.defaultPitch)
         ? Math.min(1.4, Math.max(0.6, Number(raw.defaultPitch.toFixed(2))))

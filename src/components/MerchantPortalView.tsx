@@ -12,18 +12,17 @@ import {
   Search,
   X,
   ShieldCheck,
-  AlertTriangle,
   Briefcase,
   FileText,
-  Upload,
   Video,
   Film,
   Sparkles,
-  Palette,
   MessageCircle,
   PackageCheck,
   Bike,
   Clock,
+  Boxes,
+  BarChart3,
 } from 'lucide-react';
 import type {
   BarcodeCatalogItem,
@@ -34,28 +33,31 @@ import type {
   PlatformOrder,
   PlatformUser,
   ProductItem,
+  StockMovementType,
+  StorageRequest,
+  StorageRequestPriority,
+  StorageRequestStatus,
+  StorageRequestType,
   StoreBusinessType,
   StoreDisplayLayoutId,
   StoreDisplayThemeId,
   StoreVendor,
+  SupportedCurrencyCode,
   WalletProvider,
   WalletTransaction,
   YemenGovernorate,
 } from '../types/platform';
-import {
-  STORE_LAYOUT_PRESETS,
-  STORE_TEMPLATE_PACKS,
-  STORE_THEME_PRESETS,
-  STORE_TYPE_PRESETS,
-  applyStoreTemplatePack,
-  resolveStoreLayout,
-  resolveStoreTheme,
-  resolveStoreType,
-} from '../utils/storeThemeEngine';
+import { resolveStoreType } from '../utils/storeThemeEngine';
 import {
   WALLET_LABELS,
   formatYER,
 } from '../utils/commissionEngine';
+import {
+  CURRENCY_META,
+  DEFAULT_CURRENCY_CONFIG,
+  formatCurrencyAmount,
+  sanitizeCurrencyConfig,
+} from '../utils/currencyEngine';
 import {
   getMainCategories,
   getSubCategories,
@@ -64,10 +66,6 @@ import {
 import {
   getTransactionsForUser,
 } from '../utils/accountingEngine';
-import {
-  compressImageToDataUrl,
-  readVideoToDataUrl,
-} from '../utils/imageHelpers';
 import { merchantCatalogAiLib } from '../lib/ai';
 import { normalizeBarcode } from '../utils/catalogBarcode';
 import {
@@ -77,6 +75,7 @@ import {
 } from '../utils/pdfExport';
 import { BarcodeCameraModal } from './BarcodeCameraModal';
 import { DocumentExportModal } from './business/DocumentExportModal';
+import { ComprehensiveSalesReportPanel } from './business/ComprehensiveSalesReportPanel';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
 import { ProductAiMediaStudioModal } from './media/ProductAiMediaStudioModal';
 import { WhatsAppGroupSyncModal } from './media/WhatsAppGroupSyncModal';
@@ -86,6 +85,7 @@ import {
   resolveStoreOrderPlan,
   type StationStageKey,
 } from './merchant/RestaurantOrderStationModal';
+import { MerchantInventoryStorageTab } from './merchant/MerchantInventoryStorageTab';
 
 interface MerchantPortalViewProps {
   categories?: PlatformCategory[];
@@ -99,6 +99,46 @@ interface MerchantPortalViewProps {
   governorates: YemenGovernorate[];
   config: CommissionConfig;
   currentUser: PlatformUser | null;
+  storageRequests?: StorageRequest[];
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
+  onCreateStorageRequest?: (
+    storeId: string,
+    payload: {
+      productId: string;
+      requestType: StorageRequestType;
+      requestedQty: number;
+      warehouseZone?: string;
+      assignedToUserId?: string;
+      assignedToName?: string;
+      priority?: StorageRequestPriority;
+      notes?: string;
+    }
+  ) => Promise<StorageRequest>;
+  onUpdateStorageRequest?: (
+    storeId: string,
+    requestId: string,
+    payload: {
+      status?: StorageRequestStatus;
+      assignedToUserId?: string;
+      assignedToName?: string;
+      warehouseZone?: string;
+      priority?: StorageRequestPriority;
+      approvedQty?: number;
+      notes?: string;
+    }
+  ) => Promise<StorageRequest>;
+  onAdjustProductStock?: (
+    storeId: string,
+    payload: {
+      productId: string;
+      mode: 'add' | 'deduct' | 'set';
+      qty: number;
+      minStock?: number;
+      movementType?: StockMovementType;
+      reason?: string;
+    }
+  ) => Promise<ProductItem>;
   onAddProduct: (payload: {
     storeId: string;
     barcode?: string;
@@ -106,6 +146,8 @@ interface MerchantPortalViewProps {
     description: string;
     price: number;
     unitLabel: string;
+    stockQty?: number;
+    minStock?: number;
     category?: string;
     subCategory?: string;
     categoryId?: string;
@@ -159,6 +201,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
   governorates,
   config,
   currentUser,
+  storageRequests = [],
+  activeCurrency = 'YER',
+  onChangeCurrency,
+  onCreateStorageRequest,
+  onUpdateStorageRequest,
+  onAdjustProductStock,
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct,
@@ -198,7 +246,10 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
     users.find((u) => u.id === activeStore?.ownerId) ||
     (currentUser?.id === activeStore?.ownerId ? currentUser : undefined);
 
-  // Modals & Drawers State
+  // Modals, Tabs & Drawers State
+  const [merchantTab, setMerchantTab] = useState<
+    'catalog' | 'inventory_storage' | 'reports'
+  >('catalog');
   const [orderStationOpen, setOrderStationOpen] = useState(false);
   const [orderStationInitialStage, setOrderStationInitialStage] =
     useState<StationStageKey>('all');
@@ -223,6 +274,8 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
   const [unitLabel, setUnitLabel] = useState('وجبة / صنف');
+  const [initialStockQty, setInitialStockQty] = useState('25');
+  const [initialMinStock, setInitialMinStock] = useState('5');
   const [prodMainCatId, setProdMainCatId] = useState('');
   const [prodSubCatId, setProdSubCatId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -258,6 +311,21 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
   // Payout State
   const [payoutAmount, setPayoutAmount] = useState('15000');
 
+  const currencyConfig = useMemo(
+    () => sanitizeCurrencyConfig(config.currencyConfig, DEFAULT_CURRENCY_CONFIG),
+    [config.currencyConfig]
+  );
+  const enabledCurrencies = currencyConfig.enabledCurrencies || ['YER'];
+  const currentCurrency: SupportedCurrencyCode = enabledCurrencies.includes(
+    activeCurrency
+  )
+    ? activeCurrency
+    : 'YER';
+  const fmtPrice = (yer: number) =>
+    formatCurrencyAmount(yer, currentCurrency, currencyConfig, {
+      compactDecimals: true,
+    });
+
   const hydratedStoreKeyRef = useRef<string>('');
 
   const mainCategories = useMemo(
@@ -285,8 +353,8 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
       setStoreType(
         resolveStoreType(activeStore.storeType, activeStore.vendorType).id
       );
-      setStoreDisplayTheme(resolveStoreTheme(activeStore.displayTheme).id);
-      setStoreDisplayLayout(resolveStoreLayout(activeStore.displayLayout).id);
+      setStoreDisplayTheme(activeStore.displayTheme || 'emerald_heritage');
+      setStoreDisplayLayout(activeStore.displayLayout || 'grid_cards');
       setStoreCoverImage(activeStore.coverImage || '');
       setProdMainCatId(activeStore.categoryId || '');
       setProdSubCatId(activeStore.subCategoryId || '');
@@ -429,6 +497,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
       const cleanBarcode = normalizeBarcode(barcode);
       const resolvedMainId = prodMainCatId || activeStore.categoryId || undefined;
       const resolvedSubId = prodSubCatId || activeStore.subCategoryId || undefined;
+      const isSvc = activeStore.vendorType === 'craftsman';
       await onAddProduct({
         storeId: activeStore.id,
         barcode: cleanBarcode || undefined,
@@ -436,11 +505,13 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
         description: description.trim(),
         price: Number(price),
         unitLabel: unitLabel.trim() || 'وجبة / صنف',
+        stockQty: isSvc ? 0 : Math.max(0, Math.round(Number(initialStockQty) || 0)),
+        minStock: isSvc ? 0 : Math.max(0, Math.round(Number(initialMinStock) || 5)),
         categoryId: resolvedMainId,
         subCategoryId: resolvedSubId,
         image: productImage.trim() || undefined,
         videoUrl: productVideoUrl.trim() || undefined,
-        isService: activeStore.vendorType === 'craftsman',
+        isService: isSvc,
       });
       setBarcode('');
       setProductImage('');
@@ -480,7 +551,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
         coverImage: storeCoverImage.trim() || undefined,
       });
       setSettingsDrawerOpen(false);
-      setNotice('تم تحديث بيانات المتجر والمظهر والقوالب بنجاح.');
+      setNotice('تم تحديث بيانات المتجر بنجاح.');
     } catch (err) {
       setErrorNotice(
         err instanceof Error ? err.message : 'تعذر حفظ تعديلات المتجر.'
@@ -608,17 +679,15 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
     activeStore.storeType,
     activeStore.vendorType
   );
-  const activeThemeMeta = resolveStoreTheme(activeStore.displayTheme);
-  const activeLayoutMeta = resolveStoreLayout(activeStore.displayLayout);
   const orderPlan = resolveStoreOrderPlan(activeStore);
 
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 space-y-6" dir="rtl">
-      {/* Header: Store Name & Info Only (Pure Store View) */}
+      {/* Header: Clean Store Name, Currency & Actions */}
       <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold text-[#0E7C5B] flex items-center gap-2">
-            <span>واجهة المتجر والأصناف · {activeTypeMeta.labelAr}</span>
+            <span>بوابة المتجر والمخزون · {activeTypeMeta.labelAr}</span>
             <span className="font-mono-num px-2 py-0.5 rounded-full bg-emerald-50 text-[#065F46] text-[11px] font-bold">
               عمولة المنصة {rate}%
             </span>
@@ -636,16 +705,31 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
             <span className={activeStore.isOpen ? 'text-[#0E7C5B] font-bold' : 'text-red-600 font-bold'}>
               {activeStore.isOpen ? 'مفتوح لاستقبال الطلبات' : 'مغلق مؤقتاً'}
             </span>{' '}
-            · زمن التجهيز: <span className="font-mono-num font-semibold">{activeStore.deliveryMinutes} د</span> ·{' '}
-            <span className="text-[#0E7C5B] font-semibold">
-              {activeThemeMeta.labelAr} ({activeLayoutMeta.shortAr})
-            </span>
+            · زمن التجهيز: <span className="font-mono-num font-semibold">{activeStore.deliveryMinutes} د</span>
             {activeStore.tagline ? ` · «${activeStore.tagline}»` : ''}
           </p>
         </div>
 
         {/* Header Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
+          {onChangeCurrency && enabledCurrencies.length > 1 && (
+            <select
+              aria-label="عملة العرض للتاجر"
+              data-testid="merchant-currency-switcher"
+              value={currentCurrency}
+              onChange={(e) =>
+                onChangeCurrency(e.target.value as SupportedCurrencyCode)
+              }
+              className="h-[44px] px-3 text-xs font-bold bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl cursor-pointer"
+            >
+              {enabledCurrencies.map((c) => (
+                <option key={c} value={c}>
+                  {CURRENCY_META[c]?.labelAr || c} ({c})
+                </option>
+              ))}
+            </select>
+          )}
+
           {/* Main Action: Department-Tailored Order Dispatch Station */}
           <button
             type="button"
@@ -665,7 +749,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
             ) : null}
           </button>
 
-          {/* Hidden Side Drawer Toggle: Settings & Themes & Wallet */}
+          {/* Hidden Side Drawer Toggle: Settings & Wallet */}
           <button
             type="button"
             onClick={() => {
@@ -675,7 +759,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
             className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-bold bg-[#121619] text-white rounded-xl hover:bg-[#272D33] cursor-pointer whitespace-nowrap transition-colors"
           >
             <Settings className="w-4 h-4 text-emerald-400" />
-            <span>إعدادات المتجر والقوالب والمحفظة</span>
+            <span>إعدادات المتجر والمحفظة</span>
           </button>
 
           {/* Creative AI Video & Image Studio */}
@@ -839,8 +923,50 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
             <Wallet className="w-3.5 h-3.5" />
           </div>
           <div className="text-base font-extrabold text-[#0E7C5B] font-mono-num mt-1 truncate">
-            {formatYER(storeOwner?.walletBalance || totalNetEarnings)}
+            {fmtPrice(storeOwner?.walletBalance || totalNetEarnings)}
           </div>
+        </button>
+      </div>
+
+      {/* Merchant Workspace Tabs: Catalog | Inventory & Storage | Sales Reports */}
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-1.5 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMerchantTab('catalog')}
+          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+            merchantTab === 'catalog'
+              ? 'bg-[#0E7C5B] text-white'
+              : 'text-[#4B5563] hover:bg-[#F7F6F2]'
+          }`}
+        >
+          <Store className="w-4 h-4" />
+          <span>الأصناف والطلبات</span>
+        </button>
+        <button
+          type="button"
+          data-testid="merchant-inventory-tab"
+          onClick={() => setMerchantTab('inventory_storage')}
+          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+            merchantTab === 'inventory_storage'
+              ? 'bg-[#0E7C5B] text-white'
+              : 'text-[#4B5563] hover:bg-[#F7F6F2]'
+          }`}
+        >
+          <Boxes className="w-4 h-4" />
+          <span>المخزون وطلبات التخزين</span>
+        </button>
+        <button
+          type="button"
+          data-testid="merchant-reports-tab"
+          onClick={() => setMerchantTab('reports')}
+          className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+            merchantTab === 'reports'
+              ? 'bg-[#0E7C5B] text-white'
+              : 'text-[#4B5563] hover:bg-[#F7F6F2]'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>تقارير المبيعات الشاملة</span>
         </button>
       </div>
 
@@ -862,7 +988,59 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
         </div>
       )}
 
+      {merchantTab === 'inventory_storage' && (
+        <MerchantInventoryStorageTab
+          store={activeStore}
+          products={products}
+          storageRequests={storageRequests}
+          users={users}
+          onAdjustProductStock={async (storeId, payload) => {
+            if (!onAdjustProductStock) {
+              throw new Error('خدمة تعديل المخزون غير متاحة حالياً.');
+            }
+            return onAdjustProductStock(storeId, payload);
+          }}
+          onCreateStorageRequest={async (storeId, payload) => {
+            if (!onCreateStorageRequest) {
+              throw new Error('خدمة طلبات التخزين غير متاحة حالياً.');
+            }
+            return onCreateStorageRequest(storeId, payload);
+          }}
+          onUpdateStorageRequest={async (storeId, requestId, payload) => {
+            if (!onUpdateStorageRequest) {
+              throw new Error('خدمة تحديث طلبات التخزين غير متاحة حالياً.');
+            }
+            return onUpdateStorageRequest(storeId, requestId, payload);
+          }}
+        />
+      )}
+
+      {merchantTab === 'reports' && (
+        <ComprehensiveSalesReportPanel
+          orders={storeOrders}
+          products={storeProducts}
+          storageRequests={storageRequests.filter(
+            (sr) => sr.storeId === activeStore.id
+          )}
+          config={config}
+          activeCurrency={currentCurrency}
+          onChangeCurrency={onChangeCurrency}
+          scopeStoreId={activeStore.id}
+          scopeTitle={`تقرير المبيعات الشامل — ${activeStore.name}`}
+          onExportPdf={() =>
+            setExportSpec(
+              buildMerchantSalesReportPdfSpec(
+                activeStore,
+                storeOrders,
+                storeProducts
+              )
+            )
+          }
+        />
+      )}
+
       {/* Main Page View: Direct Products & Assortment Grid (أصناف المتجر فقط) */}
+      {merchantTab === 'catalog' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Add Product / Dish / Service Form */}
         <div className="lg:col-span-5">
@@ -987,6 +1165,42 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                   className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[#D1CEC5] rounded-xl"
                 />
               </div>
+              {activeStore.vendorType !== 'craftsman' && (
+                <>
+                  <div>
+                    <label
+                      htmlFor="prod-stock-qty"
+                      className="block text-xs font-semibold text-[#121619] mb-1.5"
+                    >
+                      الكمية الافتتاحية بالمخزون
+                    </label>
+                    <input
+                      id="prod-stock-qty"
+                      type="number"
+                      min={0}
+                      value={initialStockQty}
+                      onChange={(e) => setInitialStockQty(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[#D1CEC5] rounded-xl font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="prod-min-stock"
+                      className="block text-xs font-semibold text-[#121619] mb-1.5"
+                    >
+                      حد التنبيه لنفاد المخزون
+                    </label>
+                    <input
+                      id="prod-min-stock"
+                      type="number"
+                      min={0}
+                      value={initialMinStock}
+                      onChange={(e) => setInitialMinStock(e.target.value)}
+                      className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[#D1CEC5] rounded-xl font-mono-num"
+                    />
+                  </div>
+                </>
+              )}
             </div>
 
             {mainCategories.length > 0 && (
@@ -1250,6 +1464,11 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                                 <span className={p.inStock ? 'text-[#0E7C5B] font-bold' : 'text-red-600 font-bold'}>
                                   {p.inStock ? 'متوفر للطلب' : 'نفذت الكمية'}
                                 </span>
+                                {!p.isService && (
+                                  <span className="font-mono-num text-[#121619] mr-1.5">
+                                    · المخزون: {p.stockQty ?? 0}
+                                  </span>
+                                )}
                                 {p.barcode && (
                                   <span className="font-mono-num text-[#0E7C5B] mr-1.5">
                                     · باركود: {p.barcode}
@@ -1260,7 +1479,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                           </div>
                           <div className="flex items-center gap-2">
                             <span className="font-mono-num font-extrabold text-[#121619] text-base">
-                              {formatYER(p.price)}
+                              {fmtPrice(p.price)}
                             </span>
                             <button
                               type="button"
@@ -1305,6 +1524,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           </div>
         </div>
       </div>
+      )}
 
       {/* Department-Tailored Orders Dispatch Station Modal */}
       <RestaurantOrderStationModal
@@ -1319,12 +1539,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
         initialStage={orderStationInitialStage}
       />
 
-      {/* Hidden Side Drawer for Store Settings, Template Packs & Wallet */}
+      {/* Hidden Side Drawer for Store Settings & Wallet */}
       {settingsDrawerOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="إعدادات المتجر والقوالب والمحفظة"
+          aria-label="إعدادات المتجر والمحفظة"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSettingsDrawerOpen(false);
           }}
@@ -1336,7 +1556,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Settings className="w-5 h-5 text-[#0E7C5B] shrink-0" />
                 <h2 className="text-base sm:text-lg font-extrabold text-[#121619] truncate">
-                  إعدادات المتجر، القوالب، والمحفظة
+                  إعدادات المتجر والمحفظة
                 </h2>
               </div>
               <button
@@ -1360,7 +1580,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                     : 'bg-[#F7F6F2] text-[#4B5563] hover:bg-[#E2DFD7]'
                 }`}
               >
-                إعدادات المتجر والقوالب
+                إعدادات المتجر
               </button>
               <button
                 type="button"
@@ -1457,68 +1677,6 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Template Packs inside Store Settings */}
-                    <div className="pt-4 border-t border-[#E2DFD7] space-y-3">
-                      <div className="font-extrabold text-[#0E7C5B] flex items-center gap-1.5">
-                        <Palette className="w-4 h-4" />
-                        <span>قوالب المتاجر الجاهزة (تطبيق فوري بضغطة واحدة)</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {STORE_TEMPLATE_PACKS.map((pack) => {
-                          const active =
-                            storeType === pack.storeType &&
-                            storeDisplayTheme === pack.displayTheme &&
-                            storeDisplayLayout === pack.displayLayout;
-                          return (
-                            <button
-                              key={pack.id}
-                              type="button"
-                              onClick={() => {
-                                const applied = applyStoreTemplatePack(pack.id);
-                                setStoreType(applied.storeType);
-                                setStoreDisplayTheme(applied.displayTheme);
-                                setStoreDisplayLayout(applied.displayLayout);
-                                setStoreCoverImage(applied.coverImage);
-                                if (!storeTagline.trim()) {
-                                  setStoreTagline(applied.tagline);
-                                }
-                              }}
-                              className={`p-3 rounded-xl border text-right transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-[#ECFDF5] border-[#0E7C5B] ring-1 ring-[#0E7C5B]'
-                                  : 'bg-[#FAF9F6] border-[#D1CEC5] hover:border-[#0E7C5B]'
-                              }`}
-                            >
-                              <div className="font-bold text-[#121619]">{pack.titleAr}</div>
-                              <div className="text-[11px] text-[#0E7C5B] mt-0.5">
-                                {pack.badgeAr}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="pt-4 border-t border-[#E2DFD7] space-y-2.5">
-                      <span className="block font-bold text-[#121619]">السمة اللونية (Theme)</span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {STORE_THEME_PRESETS.map((th) => (
-                          <button
-                            key={th.id}
-                            type="button"
-                            onClick={() => setStoreDisplayTheme(th.id)}
-                            className={`min-h-[44px] p-3 border rounded-xl text-right cursor-pointer transition-colors ${
-                              storeDisplayTheme === th.id
-                                ? 'border-[#121619] bg-[#FAF9F6] ring-1 ring-[#121619]'
-                                : 'bg-white border-[#D1CEC5] hover:border-[#0E7C5B]'
-                            }`}
-                          >
-                            <div className="font-bold text-[#121619]">{th.labelAr}</div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[#E2DFD7]">
                       <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
                         <input
@@ -1534,7 +1692,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                         disabled={saving}
                         className="min-h-[44px] px-6 py-2.5 bg-[#0E7C5B] text-white text-sm font-bold rounded-xl hover:bg-[#0B6449] cursor-pointer shadow-xs"
                       >
-                        {saving ? 'جاري الحفظ...' : 'حفظ الإعدادات والقالب'}
+                        {saving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}
                       </button>
                     </div>
                   </div>

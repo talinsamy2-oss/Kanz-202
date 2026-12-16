@@ -30,6 +30,7 @@ import type {
   WalletProvider,
   WalletTransaction,
   YemenGovernorate,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   DISPUTE_STATUS_LABELS,
@@ -149,6 +150,8 @@ interface DriverPortalViewProps {
       vehicleLabel?: string;
     }
   ) => Promise<void>;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 const DOORSTEP_QR_WALLETS: { code: WalletProvider; label: string }[] = [
@@ -845,7 +848,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
     if (isCod) {
       if (rawRef) {
         const refCheck = validateRealTransferReference(rawRef);
-        if (!refCheck.ok) {
+        if (refCheck.ok === false) {
           setErrorMsg(refCheck.error);
           return;
         }
@@ -853,7 +856,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
       }
     } else {
       const refCheck = validateRealTransferReference(rawRef);
-      if (!refCheck.ok) {
+      if (refCheck.ok === false) {
         setErrorMsg(refCheck.error);
         return;
       }
@@ -882,7 +885,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
     e.preventDefault();
     if (!activeDriver || !onTopupWallet) return;
     const refCheck = validateRealTransferReference(topupRefInput);
-    if (!refCheck.ok) {
+    if (refCheck.ok === false) {
       setErrorMsg(refCheck.error);
       return;
     }

@@ -43,7 +43,7 @@ async function startServer() {
     }
   };
 
-  const { app, db, sessionManager } = createPlatformApp({
+  const { app, db, sessionManager, handleLiveAiUpgrade } = createPlatformApp({
     onRealtimeEvent: broadcastWsEvent,
   });
   const httpServer = http.createServer(app);
@@ -121,6 +121,8 @@ async function startServer() {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
         });
+      } else if (pathname === '/ws/ai-live') {
+        handleLiveAiUpgrade(req, socket, head);
       }
     } catch {
       // Ignore malformed upgrade URL; let other handlers manage or close
@@ -128,11 +130,12 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        ws: { server: httpServer },
+        hmr: hmrDisabled ? false : { server: httpServer },
       },
       appType: 'spa',
     });
@@ -141,6 +144,8 @@ async function startServer() {
     const distPath = path.resolve(process.cwd(), 'dist');
     app.use(
       express.static(distPath, {
+        etag: true,
+        lastModified: true,
         setHeaders(res, filePath) {
           if (
             filePath.endsWith('.html') ||
@@ -149,6 +154,13 @@ async function startServer() {
             filePath.endsWith('manifest.webmanifest')
           ) {
             res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else if (
+            filePath.includes(`${path.sep}assets${path.sep}`) &&
+            /\.(js|css)$/i.test(filePath)
+          ) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(jpg|jpeg|png|webp|svg|woff2?)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
           }
         },
       })

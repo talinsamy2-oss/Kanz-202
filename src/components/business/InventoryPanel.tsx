@@ -49,7 +49,7 @@ interface InventoryPanelProps extends BusinessCommonProps {
     parentId: string | null;
     description?: string;
     vendorType?: 'all' | 'store' | 'craftsman';
-  }) => Promise<PlatformCategory | void | undefined>;
+  }) => Promise<PlatformCategory | undefined>;
 }
 
 const MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {

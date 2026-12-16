@@ -22,7 +22,18 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { AppShellModeId, PlatformUser, SiteContentConfig } from '../types/platform';
+import type {
+  AppShellModeId,
+  CurrencyConfig,
+  PlatformUser,
+  SiteContentConfig,
+  SupportedCurrencyCode,
+} from '../types/platform';
+import {
+  CURRENCY_META,
+  DEFAULT_CURRENCY_CONFIG,
+  sanitizeCurrencyConfig,
+} from '../utils/currencyEngine';
 import {
   buildDefaultDisplayPreferences,
   type UserDisplayPreferences,
@@ -33,6 +44,7 @@ import { resolvePlatformSurfaceTheme } from '../utils/storefrontLayoutEngine';
 import { ApkDownloadButton } from './PWAInstallButton';
 import { SidebarDisplayControls } from './SidebarDisplayControls';
 import { TopNavbar, type AppSection } from './TopNavbar';
+import { preloadSectionBundle } from '../utils/sectionLoader';
 
 export interface WorkspaceNavItem {
   id: AppSection;
@@ -45,6 +57,7 @@ interface AppWorkspaceShellProps {
   shellMode: AppShellModeId;
   activeSection: AppSection;
   onSelectSection: (section: AppSection) => void;
+  onPrefetchSection?: (section: AppSection) => void;
   currentUser: PlatformUser;
   hasBusinessAccess: boolean;
   onOpenAuth: () => void;
@@ -62,6 +75,9 @@ interface AppWorkspaceShellProps {
   displayPrefs?: UserDisplayPreferences;
   onChangeDisplayPrefs?: (next: UserDisplayPreferences) => void;
   onResetDisplayPrefs?: () => void;
+  currencyConfig?: CurrencyConfig;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
   children: React.ReactNode;
 }
 
@@ -75,6 +91,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
   shellMode,
   activeSection,
   onSelectSection,
+  onPrefetchSection,
   currentUser,
   hasBusinessAccess,
   onOpenAuth,
@@ -92,8 +109,19 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
   displayPrefs: rawDisplayPrefs,
   onChangeDisplayPrefs,
   onResetDisplayPrefs,
+  currencyConfig,
+  activeCurrency,
+  onChangeCurrency,
   children,
 }) => {
+  const resolvedCurrencyCfg = useMemo(
+    () => sanitizeCurrencyConfig(currencyConfig || DEFAULT_CURRENCY_CONFIG),
+    [currencyConfig]
+  );
+  const currentCurrency: SupportedCurrencyCode =
+    activeCurrency && resolvedCurrencyCfg.enabledCurrencies.includes(activeCurrency)
+      ? activeCurrency
+      : resolvedCurrencyCfg.defaultDisplayCurrency || 'YER';
   const siteContent = useMemo(
     () => mergeSiteContent(rawSiteContent),
     [rawSiteContent]
@@ -253,6 +281,11 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     }
   };
 
+  const triggerPrefetch = (section: AppSection) => {
+    preloadSectionBundle(section);
+    onPrefetchSection?.(section);
+  };
+
   // Universal Slide-Over Sidebar Drawer (Accessible on Desktop & Mobile across ALL shell modes)
   const universalSidebarDrawer = sidebarDrawerOpen && (
     <div
@@ -373,6 +406,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => selectAndClose(item.id)}
+                    onMouseEnter={() => triggerPrefetch(item.id)}
+                    onFocus={() => triggerPrefetch(item.id)}
+                    onTouchStart={() => triggerPrefetch(item.id)}
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer text-right"
                     style={
                       isActive
@@ -404,6 +440,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         <TopNavbar
           activeSection={activeSection}
           onSelectSection={selectAndClose}
+          onPrefetchSection={onPrefetchSection}
           currentUser={currentUser}
           hasBusinessAccess={hasBusinessAccess}
           onOpenAuth={onOpenAuth}
@@ -418,6 +455,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           apkDownloadUrl={apkDownloadUrl}
           siteContent={siteContent}
           onOpenSidebarDrawer={() => setSidebarDrawerOpen(true)}
+          currencyConfig={resolvedCurrencyCfg}
+          activeCurrency={currentCurrency}
+          onChangeCurrency={onChangeCurrency}
         />
         {children}
         {universalSidebarDrawer}
@@ -452,6 +492,23 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         <Zap className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden xl:inline">وضع سريع</span>
       </button>
+      {onChangeCurrency && resolvedCurrencyCfg.enabledCurrencies.length > 1 && (
+        <select
+          data-testid="global-currency-switcher"
+          aria-label="العملة النشطة"
+          value={currentCurrency}
+          onChange={(e) =>
+            onChangeCurrency(e.target.value as SupportedCurrencyCode)
+          }
+          className="px-2 py-2 min-h-[40px] text-xs font-extrabold kanz-theme-surface border rounded-xl cursor-pointer focus:outline-none shrink-0"
+        >
+          {resolvedCurrencyCfg.enabledCurrencies.map((code) => (
+            <option key={code} value={code}>
+              {CURRENCY_META[code]?.shortAr || code} ({code})
+            </option>
+          ))}
+        </select>
+      )}
       {onOpenStoreNotifications && (
         <button
           type="button"
@@ -587,6 +644,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => selectAndClose(item.id)}
+                        onMouseEnter={() => triggerPrefetch(item.id)}
+                        onFocus={() => triggerPrefetch(item.id)}
+                        onTouchStart={() => triggerPrefetch(item.id)}
                         title={sidebarCollapsed ? item.label : undefined}
                         aria-current={isActive ? 'page' : undefined}
                         className={`w-full flex items-center ${
@@ -818,6 +878,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => selectAndClose(item.id)}
+                onMouseEnter={() => triggerPrefetch(item.id)}
+                onFocus={() => triggerPrefetch(item.id)}
+                onTouchStart={() => triggerPrefetch(item.id)}
                 className="inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1.5 min-h-[36px] rounded-xl text-[11px] lg:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 style={
                   isActive
@@ -912,6 +975,9 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => selectAndClose(item.id)}
+                  onMouseEnter={() => triggerPrefetch(item.id)}
+                  onFocus={() => triggerPrefetch(item.id)}
+                  onTouchStart={() => triggerPrefetch(item.id)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   style={
                     isActive

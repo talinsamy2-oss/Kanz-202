@@ -107,7 +107,7 @@ interface WaslaBusinessViewProps {
     vendorType?: 'all' | 'store' | 'craftsman';
     sortOrder?: number;
     active?: boolean;
-  }) => Promise<PlatformCategory | void | undefined>;
+  }) => Promise<PlatformCategory | undefined>;
   onRefreshPlatformState: () => Promise<void>;
   onInspectOrder: (orderId: string) => void;
 }
@@ -160,7 +160,7 @@ export const WaslaBusinessView: React.FC<WaslaBusinessViewProps> = ({
         credentials: 'include',
         headers,
       });
-      if (!res.ok) {
+      if (res.ok === false) {
         let msg = 'تعذر إتمام الطلب مع الخادم.';
         try {
           const data = (await res.json()) as { error?: string };
@@ -361,7 +361,7 @@ export const WaslaBusinessView: React.FC<WaslaBusinessViewProps> = ({
         headers: authHeaders(),
       }
     );
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error('تعذر تصدير سجل العملاء والموردين.');
     }
     const text = await res.text();

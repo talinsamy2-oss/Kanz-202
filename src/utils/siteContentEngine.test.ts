@@ -283,3 +283,67 @@ test('SiteContent CMS Server Integration: public exposure, RBAC, sanitization, p
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('DB Migration sanitizes legacy personal email, WASLA10 promo, and seeds Haraj once', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-mig-test-'));
+  const dbFilePath = path.join(tmpDir, 'platform-db.json');
+  const sessionSecret = 'kanz-mig-test-secret-32-bytes-key!!';
+
+  try {
+    const boot1 = createPlatformApp({
+      dbFilePath,
+      sessionSecret,
+      disableRateLimit: true,
+    });
+    const legacyDb = structuredClone(boot1.db);
+    legacyDb.harajListings = [];
+    legacyDb.config.harajInitialSeeded = false;
+    legacyDb.config.siteContent = {
+      ...DEFAULT_SITE_CONTENT,
+      supportEmail: 'abraheemz2007@gmail.com',
+      storefrontPromoBadgeText: 'WASLA10 (خصم 10%)',
+      announcementText: 'استخدم كود WASLA10 للحصول على خصم 10%',
+    };
+    const adminUser = legacyDb.users.find((u) => u.id === 'usr-admin-1');
+    if (adminUser) {
+      adminUser.email = 'abraheemz2007@gmail.com';
+    }
+    fs.writeFileSync(dbFilePath, JSON.stringify(legacyDb, null, 2), 'utf-8');
+
+    const boot2 = createPlatformApp({
+      dbFilePath,
+      sessionSecret,
+      disableRateLimit: true,
+    });
+    assert.equal(
+      boot2.db.config.siteContent?.supportEmail,
+      DEFAULT_SITE_CONTENT.supportEmail
+    );
+    assert.equal(
+      boot2.db.config.siteContent?.storefrontPromoBadgeText,
+      'KANZ10 (خصم 10%)'
+    );
+    assert.ok(boot2.db.config.siteContent?.announcementText.includes('KANZ10'));
+    assert.ok(!boot2.db.config.siteContent?.announcementText.includes('WASLA10'));
+    assert.equal(
+      boot2.db.users.find((u) => u.id === 'usr-admin-1')?.email,
+      'admin@kanz-ye.local'
+    );
+    assert.ok(boot2.db.harajListings.length >= 4);
+    assert.equal(boot2.db.config.harajInitialSeeded, true);
+
+    // Deleting all Haraj listings when harajInitialSeeded is true must NOT re-seed on reload
+    const afterDelete = structuredClone(boot2.db);
+    afterDelete.harajListings = [];
+    fs.writeFileSync(dbFilePath, JSON.stringify(afterDelete, null, 2), 'utf-8');
+    const boot3 = createPlatformApp({
+      dbFilePath,
+      sessionSecret,
+      disableRateLimit: true,
+    });
+    assert.equal(boot3.db.harajListings.length, 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

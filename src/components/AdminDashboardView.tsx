@@ -39,6 +39,8 @@ import {
   Upload,
   ImagePlus,
   Cpu,
+  GitBranch,
+  CloudDownload,
 } from 'lucide-react';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
 import type {
@@ -62,8 +64,14 @@ import type {
   ProductItem,
   RealEstateAd,
   SecurityAuditLog,
+  StockMovementType,
+  StorageRequest,
+  StorageRequestPriority,
+  StorageRequestStatus,
+  StorageRequestType,
   StoreVendor,
   StoreDisplayLayoutId,
+  SupportedCurrencyCode,
   TransportVehicleType,
   UserRole,
   WalletProvider,
@@ -129,13 +137,23 @@ import { DisputeResolutionHub } from './admin/DisputeResolutionHub';
 import { PaymentMethodsManagerPanel } from './admin/PaymentMethodsManagerPanel';
 import { AiVoiceControlPanel } from './admin/AiVoiceControlPanel';
 import { PrivateAiLibrariesPanel } from './admin/PrivateAiLibrariesPanel';
+import { VsCodroidSyncPanel } from './admin/VsCodroidSyncPanel';
+import { AdminStorageQueuePanel } from './admin/AdminStorageQueuePanel';
+import { ComprehensiveSalesReportPanel } from './business/ComprehensiveSalesReportPanel';
 import { downloadFinancialExcelReport } from '../utils/excelExport';
 import { resolveAdminWorkspaceMode } from '../utils/storefrontLayoutEngine';
 import { buildAdminUrgentTasks } from '../utils/fulfillmentEnhancements';
+import {
+  CURRENCY_META,
+  DEFAULT_CURRENCY_CONFIG,
+  SUPPORTED_CURRENCY_CODES,
+  sanitizeCurrencyConfig,
+} from '../utils/currencyEngine';
 
 type AdminTab =
   | 'overview'
   | 'live_ops'
+  | 'vscodroid_sync'
   | 'marketplace_styles'
   | 'content'
   | 'ai_voice'
@@ -278,6 +296,46 @@ interface AdminDashboardViewProps {
     remittedAmount?: number
   ) => Promise<void>;
   onPreviewStorefront?: () => void;
+  storageRequests?: StorageRequest[];
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
+  onCreateStorageRequest?: (
+    storeId: string,
+    payload: {
+      productId: string;
+      requestType: StorageRequestType;
+      requestedQty: number;
+      warehouseZone?: string;
+      assignedToUserId?: string;
+      assignedToName?: string;
+      priority?: StorageRequestPriority;
+      notes?: string;
+    }
+  ) => Promise<StorageRequest>;
+  onUpdateStorageRequest?: (
+    storeId: string,
+    requestId: string,
+    payload: {
+      status?: StorageRequestStatus;
+      assignedToUserId?: string;
+      assignedToName?: string;
+      warehouseZone?: string;
+      priority?: StorageRequestPriority;
+      approvedQty?: number;
+      notes?: string;
+    }
+  ) => Promise<StorageRequest>;
+  onAdjustProductStock?: (
+    storeId: string,
+    payload: {
+      productId: string;
+      mode: 'add' | 'deduct' | 'set';
+      qty: number;
+      minStock?: number;
+      movementType?: StockMovementType;
+      reason?: string;
+    }
+  ) => Promise<ProductItem>;
 }
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -344,6 +402,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   driverWallets = [],
   customerTrustScores = [],
   onVerifyDriverRemittance,
+  storageRequests = [],
+  activeCurrency = 'YER',
+  onChangeCurrency,
+  onCreateStorageRequest,
+  onUpdateStorageRequest,
 }) => {
   const canCommissions = hasPermission(currentUser, 'manage_commissions');
   const canStaffRbac = hasPermission(currentUser, 'manage_staff_rbac');
@@ -386,6 +449,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         group: 'ops',
         icon: <Activity className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'admin_dashboard') || canCatalog,
+      },
+      {
+        id: 'vscodroid_sync',
+        label: 'الربط مع VsCodroid والتحديثات',
+        group: 'ops',
+        icon: <GitBranch className="w-4 h-4 shrink-0" />,
+        allowed: hasPermission(currentUser, 'admin_dashboard'),
       },
       {
         id: 'marketplace_styles',
@@ -916,7 +986,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const data = (await res.json()) as OtpGatewayAdminSummary & {
         error?: string;
       };
-      if (!res.ok) {
+      if (res.ok === false) {
         setStatusNote(data.error || 'تعذر حفظ إعدادات بوابة التحقق.');
         return;
       }
@@ -1035,6 +1105,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const keywordsByTab: Partial<Record<AdminTab, string>> = {
       overview: 'إحصائيات مبيعات ملخص طلبات موافقات',
       live_ops: 'عمليات مباشرة مراقبة طوارئ',
+      vscodroid_sync: 'vscodroid github git مزامنة سحب تحديثات رابط سكربت',
       marketplace_styles: 'ثيم الوان واجهة شريط سفلي تكبير عرض',
       content: 'شعار بنرات نصوص محتوى ترويجي',
       ai_voice: 'ذكاء اصطناعي صوت محادثة gemini',
@@ -1334,6 +1405,21 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </span>
             </button>
 
+            {hasPermission(currentUser, 'admin_dashboard') && (
+              <button
+                type="button"
+                data-testid="admin-vscodroid-sync-btn"
+                onClick={() => setTab('vscodroid_sync')}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-extrabold border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                  tab === 'vscodroid_sync'
+                    ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
+                    : 'bg-[#ECFDF5] text-[#0E7C5B] border-[#A7F3D0] hover:bg-[#0E7C5B] hover:text-white'
+                }`}
+              >
+                <CloudDownload className="w-4 h-4" />
+                <span>سحب تحديثات VsCodroid</span>
+              </button>
+            )}
             {canManageSiteContent && (
               <button
                 type="button"
@@ -2528,13 +2614,129 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
+          {/* Multi-Currency Exchange Rates Settings */}
+          <div
+            data-testid="admin-currency-config-section"
+            className="border-t border-[#E2DFD7] pt-5 space-y-4"
+          >
+            <div>
+              <h3 className="text-sm font-bold text-[#121619]">
+                إعدادات تعدد العملات وأسعار الصرف مقابل الريال اليمني
+              </h3>
+              <p className="text-xs text-[#4B5563] mt-0.5">
+                تحكم بالعملات المفعّلة للعملاء والتجار وسعر صرف كل عملة مقابل الريال اليمني (YER عملة الأساس).
+              </p>
+            </div>
+            {(() => {
+              const cc = sanitizeCurrencyConfig(
+                draftConfig.currencyConfig,
+                DEFAULT_CURRENCY_CONFIG
+              );
+              const updateCc = (patch: Partial<typeof cc>) => {
+                setDraftConfig({
+                  ...draftConfig,
+                  currencyConfig: sanitizeCurrencyConfig(
+                    { ...cc, ...patch },
+                    DEFAULT_CURRENCY_CONFIG
+                  ),
+                });
+              };
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#121619] mb-1">
+                        العملة الافتراضية للعرض
+                      </label>
+                      <select
+                        aria-label="العملة الافتراضية للعرض"
+                        value={cc.defaultDisplayCurrency}
+                        onChange={(e) =>
+                          updateCc({
+                            defaultDisplayCurrency: e.target
+                              .value as SupportedCurrencyCode,
+                          })
+                        }
+                        className="w-full px-3 py-2 text-xs font-semibold bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg"
+                      >
+                        {cc.enabledCurrencies.map((code) => (
+                          <option key={code} value={code}>
+                            {CURRENCY_META[code]?.labelAr} ({code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {(['SAR', 'USD', 'AED'] as SupportedCurrencyCode[]).map(
+                      (code) => (
+                        <div key={code}>
+                          <label
+                            htmlFor={`cfg-rate-${code}`}
+                            className="block text-xs font-semibold text-[#121619] mb-1"
+                          >
+                            1 {CURRENCY_META[code].labelAr} ({code}) = ر.ي
+                          </label>
+                          <input
+                            id={`cfg-rate-${code}`}
+                            type="number"
+                            min={1}
+                            step={0.5}
+                            value={cc.ratesToBaseYer[code]}
+                            onChange={(e) =>
+                              updateCc({
+                                ratesToBaseYer: {
+                                  ...cc.ratesToBaseYer,
+                                  [code]: Number(e.target.value) || 1,
+                                },
+                              })
+                            }
+                            className="w-full px-3 py-2 text-sm bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg font-mono-num"
+                          />
+                        </div>
+                      )
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {SUPPORTED_CURRENCY_CODES.map((code) => {
+                      const isYer = code === 'YER';
+                      const checked = cc.enabledCurrencies.includes(code);
+                      return (
+                        <label
+                          key={code}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 bg-[#FAF9F6] border border-[#E2DFD7] rounded-lg text-xs font-semibold cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={isYer}
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextEnabled = e.target.checked
+                                ? Array.from(
+                                    new Set([...cc.enabledCurrencies, code])
+                                  )
+                                : cc.enabledCurrencies.filter((c) => c !== code);
+                              updateCc({ enabledCurrencies: nextEnabled });
+                            }}
+                            className="w-4 h-4 accent-[#0E7C5B]"
+                          />
+                          <span>
+                            {CURRENCY_META[code].labelAr} ({code})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
           <div className="flex justify-end">
             <button
               type="submit"
               disabled={saving}
               className="px-6 py-2.5 bg-[#0E7C5B] text-white text-sm font-semibold rounded-lg hover:bg-[#0B6449] cursor-pointer"
             >
-              {saving ? 'جاري الحفظ...' : 'اعتماد وحفظ إعدادات العمولات والمحافظ'}
+              {saving ? 'جاري الحفظ...' : 'اعتماد وحفظ إعدادات العمولات والعملات'}
             </button>
           </div>
         </form>
@@ -5375,6 +5577,41 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </div>
           </div>
 
+          {/* Comprehensive Multi-Currency Sales Reports */}
+          <ComprehensiveSalesReportPanel
+            orders={orders}
+            products={products}
+            storageRequests={storageRequests}
+            stores={stores}
+            config={config}
+            activeCurrency={activeCurrency}
+            onChangeCurrency={onChangeCurrency}
+            allowStoreFilter
+            scopeTitle="تقارير المبيعات الشاملة للمنصة والمتاجر"
+            onExportPdf={() =>
+              setExportSpec(
+                buildAdminPlatformReportPdfSpec(
+                  orders,
+                  filteredTransactions,
+                  config,
+                  'تقرير المبيعات الشامل'
+                )
+              )
+            }
+          />
+
+          {/* Admin Storage Requests Assignment & Stock Fulfillment Queue */}
+          <AdminStorageQueuePanel
+            stores={stores}
+            products={products}
+            users={users}
+            storageRequests={storageRequests}
+            onCreateStorageRequest={onCreateStorageRequest}
+            onUpdateStorageRequest={onUpdateStorageRequest}
+            onStatusNote={(msg) => setStatusNote(msg)}
+            onErrorNote={(msg) => setErrorNote(msg)}
+          />
+
           {/* 4-Party Financial Escrow Verification & Dispute Mediation Gate */}
           <div className="bg-white border border-[#E2DFD7] rounded-xl p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] pb-3">
@@ -7054,6 +7291,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* TAB 8: Database Engine, File Path, Storage, Firestore & Backup/Restore Control */}
       {tab === 'database' && (
         <DatabaseControlPanel
+          currentUser={currentUser}
+          onRefreshAppState={() => window.location.reload()}
+        />
+      )}
+
+      {/* TAB: VsCodroid Direct Sync & Pull Updates */}
+      {tab === 'vscodroid_sync' && hasPermission(currentUser, 'admin_dashboard') && (
+        <VsCodroidSyncPanel
           currentUser={currentUser}
           onRefreshAppState={() => window.location.reload()}
         />

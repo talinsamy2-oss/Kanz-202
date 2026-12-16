@@ -33,6 +33,7 @@ import type {
   WalletProvider,
   WalletTransaction,
   YemenGovernorate,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   ESCROW_STAGE_LABELS,
@@ -139,6 +140,8 @@ interface CraftsmanPortalViewProps {
     walletProvider: WalletProvider,
     walletNumber: string
   ) => Promise<void>;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 type CraftsmanTab = 'quotes' | 'services' | 'orders' | 'profile';

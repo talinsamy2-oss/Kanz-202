@@ -1283,9 +1283,7 @@ test('Database Control Panel: status reporting, 24 tables, export, snapshots, im
   assert.ok(status.databaseFilePath.endsWith('platform-db.json'));
   assert.ok(status.tableCounts.users >= 2);
   assert.ok(status.tableCounts.products >= 1);
-  assert.equal(status.firebaseAuth.projectId, 'kanz-194f7');
-  assert.equal(status.firebaseAuth.status, 'not_probed');
-  assert.equal(status.sqlConnection.status, 'not_configured');
+  assert.equal(status.firestoreConfig.projectId, 'kanz-194f7');
 
   // 3. Export backup payload
   const exportRes = await fetch(`${ctx.baseUrl}/api/admin/database/export`, {

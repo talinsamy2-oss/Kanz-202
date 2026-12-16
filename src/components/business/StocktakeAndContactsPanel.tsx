@@ -572,7 +572,7 @@ export const ContactsPanel: React.FC<ContactsPanelProps> = ({
       const res = await fetch(`/api/business/${store.id}/contacts/export`, {
         credentials: 'include',
       });
-      if (!res.ok) throw new Error('تعذر تصدير البيانات.');
+      if (res.ok === false) throw new Error('تعذر تصدير البيانات.');
       const text = await res.text();
       const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);

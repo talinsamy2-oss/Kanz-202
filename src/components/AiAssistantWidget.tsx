@@ -5,6 +5,7 @@ import {
   Camera,
   Check,
   Copy,
+  Radio,
   RotateCcw,
   Search,
   Send,
@@ -42,6 +43,7 @@ interface AiAssistantWidgetProps {
   currentUser: PlatformUser | null;
   aiSettings?: AiAssistantSettings;
   onOpenAuth: () => void;
+  onOpenLiveAssistant?: () => void;
   onSelectMatch: (item: AiMatchedItem) => void;
   onNavigateSection?: (section: AppSection) => void;
   onInspectOrder?: (orderId: string) => void;
@@ -89,6 +91,7 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
   currentUser,
   aiSettings,
   onOpenAuth,
+  onOpenLiveAssistant,
   onSelectMatch,
   onNavigateSection,
   onInspectOrder,
@@ -252,6 +255,7 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
 
       const nextResult: AiAssistantPayload = {
         reply: data.reply || 'تم تحليل طلبك بنجاح.',
+        spokenReply: data.spokenReply,
         matches: Array.isArray(data.matches) ? data.matches : [],
         suggestedActions: Array.isArray(data.suggestedActions)
           ? data.suggestedActions
@@ -328,8 +332,8 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
         speechRate: voiceSpeed,
         pitch: activePersona.pitch ?? (activePersona.gender === 'female' ? 1.14 : 0.76),
         gender: activePersona.gender,
-        speechEngine: activeSettings.speechEngine,
-        preferGeminiNeural: activeSettings.useServerGeminiTts,
+        speechEngine: 'native_neural',
+        preferGeminiNeural: false,
         signal: controller.signal,
         onAudioElement: (el) => {
           audioRef.current = el;
@@ -402,14 +406,30 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق المساعد الذكي"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#CBD5E1] hover:bg-white/10 cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {currentUser && onOpenLiveAssistant && (
+              <button
+                type="button"
+                data-testid="studio-open-live-btn"
+                onClick={() => {
+                  onClose();
+                  onOpenLiveAssistant();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-xs font-extrabold cursor-pointer"
+              >
+                <Radio className="w-3.5 h-3.5 animate-pulse" />
+                <span>المساعد لايف</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="إغلاق المساعد الذكي"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#CBD5E1] hover:bg-white/10 cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -755,7 +775,11 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => void speakReplyWithYemeniVoice(result.reply)}
+                        onClick={() =>
+                          void speakReplyWithYemeniVoice(
+                            result.spokenReply || result.reply
+                          )
+                        }
                         className="inline-flex items-center gap-1.5 px-3 min-h-[36px] bg-[#F2FBF8] hover:bg-[#E4F6EF] border border-[#0E7C5B]/35 text-[#0E7C5B] rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer"
                       >
                         {isSpeaking ? (

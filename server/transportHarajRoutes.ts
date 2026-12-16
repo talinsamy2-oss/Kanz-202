@@ -10,6 +10,7 @@ import type {
   PlatformOrder,
   PlatformUser,
   RealtimeNotification,
+  SupportedCurrencyCode,
   TransportDriverBid,
   TransportVehicleType,
   UserRole,
@@ -43,6 +44,14 @@ import {
 } from '../src/utils/paymentMethodsEngine';
 import { isValidGeoCoordinate } from '../src/utils/authPersistence';
 import { hasPermission } from '../src/utils/permissions';
+import {
+  DEFAULT_CURRENCY_CONFIG,
+  convertFromBaseYer,
+  convertToBaseYer,
+  getCurrencyRateToBaseYer,
+  normalizeCurrencyCode,
+  sanitizeCurrencyConfig,
+} from '../src/utils/currencyEngine';
 import { generateChallengeId } from './security';
 
 export interface TransportHarajRouteDeps {
@@ -119,6 +128,7 @@ export function registerTransportHarajRoutes(
         fragile?: boolean;
         pricingMode?: 'instant' | 'bidding';
         customerBudget?: number;
+        currencyCode?: SupportedCurrencyCode;
         paymentMethod?: WalletProvider;
         paymentReference?: string;
         payFromWallet?: boolean;
@@ -127,7 +137,7 @@ export function registerTransportHarajRoutes(
       };
 
       const validation = validateDirectTransportPayload(body, db.governorates);
-      if (!validation.ok) {
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -145,17 +155,26 @@ export function registerTransportHarajRoutes(
         config: db.config,
       });
 
+      const currCfg = sanitizeCurrencyConfig(
+        db.config.currencyConfig,
+        DEFAULT_CURRENCY_CONFIG
+      );
+      const reqCurrency = normalizeCurrencyCode(body.currencyCode);
+      const resolvedCurrency: SupportedCurrencyCode =
+        currCfg.enabledCurrencies.includes(reqCurrency) ? reqCurrency : 'YER';
+
       const pricingMode = body.pricingMode === 'instant' ? 'instant' : 'bidding';
+      const rawBudgetNum = Number(body.customerBudget || 0);
+      const convertedBudget =
+        rawBudgetNum > 0
+          ? resolvedCurrency === 'YER'
+            ? Math.round(rawBudgetNum)
+            : convertToBaseYer(rawBudgetNum, resolvedCurrency, currCfg)
+          : estimate.estimatedTariff;
       const customerBudget =
         pricingMode === 'instant'
-          ? Math.max(
-              400,
-              Math.round(Number(body.customerBudget || estimate.estimatedTariff))
-            )
-          : Math.max(
-              0,
-              Math.round(Number(body.customerBudget || estimate.estimatedTariff))
-            );
+          ? Math.max(400, convertedBudget)
+          : Math.max(0, convertedBudget);
 
       const method: WalletProvider =
         body.paymentMethod && typeof body.paymentMethod === 'string'
@@ -200,7 +219,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(body.paymentReference);
-          if (!refCheck.ok) {
+          if (refCheck.ok === false) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -298,6 +317,8 @@ export function registerTransportHarajRoutes(
         pricingMode,
         estimatedTariff: estimate.estimatedTariff,
         customerBudget,
+        currencyCode: resolvedCurrency,
+        originalAmount: rawBudgetNum > 0 ? rawBudgetNum : customerBudget,
         paymentMethod: method,
         paymentReference: payFromWallet
           ? `WLT-${generateChallengeId('WL').slice(3)}`
@@ -390,7 +411,7 @@ export function registerTransportHarajRoutes(
         request.paymentMethod !== 'cod' && !request.paidFromWallet;
       if (isExternalTransport) {
         const refCheck = validateRealTransferReference(request.paymentReference);
-        if (!refCheck.ok) {
+        if (refCheck.ok === false) {
           res.status(400).json({
             error:
               'هذا الطلب محدد للدفع بالمحفظة الإلكترونية لكنه لا يحتوي على رقم حوالة مرجعي حقيقي من العميل.',
@@ -670,7 +691,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransport) {
         const candidateRef = bodyBid.paymentReference ?? request.paymentReference;
         const refCheck = validateRealTransferReference(candidateRef);
-        if (!refCheck.ok) {
+        if (refCheck.ok === false) {
           res.status(400).json({ error: refCheck.error });
           return;
         }
@@ -857,6 +878,7 @@ export function registerTransportHarajRoutes(
         category?: HarajCategory;
         condition?: HarajCondition;
         price?: number;
+        currencyCode?: SupportedCurrencyCode;
         negotiable?: boolean;
         governorate?: string;
         district?: string;
@@ -865,8 +887,24 @@ export function registerTransportHarajRoutes(
         suggestedVehicle?: TransportVehicleType;
       };
 
-      const validation = validateHarajListingPayload(body, db.governorates);
-      if (!validation.ok) {
+      const currCfg = sanitizeCurrencyConfig(
+        db.config.currencyConfig,
+        DEFAULT_CURRENCY_CONFIG
+      );
+      const reqCurrency = normalizeCurrencyCode(body.currencyCode);
+      const resolvedCurrency: SupportedCurrencyCode =
+        currCfg.enabledCurrencies.includes(reqCurrency) ? reqCurrency : 'YER';
+      const rawPrice = Number(body.price || 0);
+      const priceYer =
+        resolvedCurrency === 'YER'
+          ? Math.round(rawPrice)
+          : convertToBaseYer(rawPrice, resolvedCurrency, currCfg);
+
+      const validation = validateHarajListingPayload(
+        { ...body, price: priceYer },
+        db.governorates
+      );
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -894,7 +932,9 @@ export function registerTransportHarajRoutes(
         description: body.description!.trim(),
         category: body.category!,
         condition: body.condition!,
-        price: Math.round(Number(body.price)),
+        price: priceYer,
+        currencyCode: resolvedCurrency,
+        originalAmount: rawPrice > 0 ? rawPrice : priceYer,
         negotiable: body.negotiable !== false,
         governorate: body.governorate!,
         district: body.district!,
@@ -999,7 +1039,7 @@ export function registerTransportHarajRoutes(
         nextCandidate,
         db.governorates
       );
-      if (!validation.ok) {
+      if (validation.ok === false) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -1254,6 +1294,7 @@ export function registerTransportHarajRoutes(
         paymentMethod?: WalletProvider;
         paymentReference?: string;
         payFromWallet?: boolean;
+        currencyCode?: SupportedCurrencyCode;
       };
 
       const targetGov = body.dropoffGovernorate || actor.governorate;
@@ -1338,7 +1379,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(body.paymentReference);
-          if (!refCheck.ok) {
+          if (refCheck.ok === false) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -1448,6 +1489,31 @@ export function registerTransportHarajRoutes(
         pickupPin: generateSecurityPin(),
         disputeStatus: 'none',
         escrowVerifiedAt: payFromWallet ? now : undefined,
+        ...(() => {
+          const activeCurrCfg = sanitizeCurrencyConfig(
+            db.config.currencyConfig,
+            DEFAULT_CURRENCY_CONFIG
+          );
+          const candidate = normalizeCurrencyCode(body.currencyCode);
+          const resolvedCode: SupportedCurrencyCode =
+            activeCurrCfg.enabledCurrencies.includes(candidate)
+              ? candidate
+              : 'YER';
+          const rateAtOrder = getCurrencyRateToBaseYer(
+            resolvedCode,
+            activeCurrCfg
+          );
+          const displayTotal = convertFromBaseYer(
+            financials.totalCustomerPayable,
+            resolvedCode,
+            activeCurrCfg
+          );
+          return {
+            currencyCode: resolvedCode,
+            exchangeRateAtOrder: rateAtOrder,
+            displayTotal,
+          };
+        })(),
         createdAt: now,
         updatedAt: now,
       };
@@ -1467,6 +1533,10 @@ export function registerTransportHarajRoutes(
           walletProvider: newOrder.paymentMethod,
           referenceCode: refCode || trackingCode,
           amount: financials.totalCustomerPayable,
+          currencyCode: newOrder.currencyCode || 'YER',
+          originalAmount:
+            newOrder.displayTotal ?? financials.totalCustomerPayable,
+          exchangeRateToYer: newOrder.exchangeRateAtOrder ?? 1,
           txType: 'customer_payment',
           status: payFromWallet ? 'verified' : 'pending',
           note: payFromWallet

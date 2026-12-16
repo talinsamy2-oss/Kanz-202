@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
   CheckCircle2,
   LocateFixed,
   MessageCircle,
@@ -9,6 +10,7 @@ import {
   PackageCheck,
   Phone,
   Plus,
+  Radio,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -16,10 +18,13 @@ import {
   Store,
   Tag,
   Truck,
+  User,
   Volume2,
   VolumeX,
   Wrench,
   X,
+  Building2,
+  Wallet,
 } from 'lucide-react';
 import type {
   CommissionConfig,
@@ -35,8 +40,15 @@ import type {
   TransportVehicleType,
   WalletProvider,
   YemenGovernorate,
+  SupportedCurrencyCode,
+  RealEstateAd,
+  WalletTransaction,
 } from '../types/platform';
-import { speakArabicText } from '../utils/arabicSpeechPlayer';
+import {
+  getStoredVoiceSpeed,
+  speakArabicText,
+} from '../utils/arabicSpeechPlayer';
+import { resolveActiveAiPersona } from '../utils/kanzAiHelpers';
 import {
   calculateDeliveryFee,
   formatYER,
@@ -59,6 +71,8 @@ import {
   validateRealTransferReference,
 } from '../utils/paymentMethodsEngine';
 import { sanitizeSafeMediaUrl } from '../utils/siteContentEngine';
+import { resolveHarajImageSrc } from '../utils/harajMedia';
+import { ApkDownloadButton } from './PWAInstallButton';
 import type { AppSection } from './TopNavbar';
 
 interface EasyModeViewProps {
@@ -74,6 +88,12 @@ interface EasyModeViewProps {
   initialTab?: EasyModeTab;
   onExitEasyMode: () => void;
   onNavigateFullSection: (section: AppSection) => void;
+  onOpenAuth?: () => void;
+  onOpenStoreNotifications?: () => void;
+  onOpenAiAssistant?: () => void;
+  onOpenLiveAssistant?: () => void;
+  unreadNotificationsCount?: number;
+  apkDownloadUrl?: string;
   onPlaceOrder: (payload: {
     customerName: string;
     customerPhone: string;
@@ -123,6 +143,24 @@ interface EasyModeViewProps {
     paymentMethod: WalletProvider;
     payFromWallet?: boolean;
   }) => Promise<DirectTransportRequest>;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
+  realEstateAds?: RealEstateAd[];
+  transactions?: WalletTransaction[];
+  onTopupWallet?: (
+    userId: string,
+    amount: number,
+    walletProvider: WalletProvider,
+    referenceCode: string,
+    currencyCode?: SupportedCurrencyCode
+  ) => Promise<void>;
+  onWithdrawPayout?: (
+    userId: string,
+    amount: number,
+    walletProvider: WalletProvider,
+    walletNumber: string,
+    currencyCode?: SupportedCurrencyCode
+  ) => Promise<void>;
 }
 
 export const EasyModeView: React.FC<EasyModeViewProps> = ({
@@ -137,10 +175,20 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
   initialTab = 'hub',
   onExitEasyMode,
   onNavigateFullSection,
+  onOpenAuth,
+  onOpenStoreNotifications,
+  onOpenAiAssistant,
+  onOpenLiveAssistant,
+  unreadNotificationsCount = 0,
+  apkDownloadUrl,
   onPlaceOrder,
   onConfirmReceipt,
   onRequestCraftQuote,
   onCreateDirectTransport,
+  realEstateAds = [],
+  transactions = [],
+  onTopupWallet,
+  onWithdrawPayout,
 }) => {
   const [activeTab, setActiveTab] = useState<EasyModeTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
@@ -335,6 +383,15 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     };
   }, []);
 
+  const {
+    settings: easyAiSettings,
+    persona: easyPersona,
+    dialect: easyDialect,
+  } = useMemo(
+    () => resolveActiveAiPersona(config?.aiAssistantSettings),
+    [config?.aiAssistantSettings]
+  );
+
   const readAloud = async (text: string) => {
     stopSpeech();
     const clean = text.trim();
@@ -347,9 +404,17 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     try {
       await speakArabicText({
         text: clean,
-        signal: controller.signal,
+        personaId: easyPersona.id,
+        voiceName: easyPersona.voiceName,
+        dialect: easyDialect,
+        stylePrompt: easyPersona.ttsStylePrompt,
+        ttsModel: easyAiSettings.ttsModel,
+        speechRate: Math.min(1.05, Math.max(0.85, getStoredVoiceSpeed() || easyPersona.speechRate || 0.94)),
+        pitch: easyPersona.pitch ?? (easyPersona.gender === 'female' ? 1.12 : 0.78),
+        gender: easyPersona.gender,
+        speechEngine: 'native_neural',
         preferGeminiNeural: false,
-        speechRate: 0.92,
+        signal: controller.signal,
         onEnded: () => {
           setIsSpeaking(false);
         },
@@ -375,6 +440,12 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     }
     if (tab === 'haraj') {
       return 'تصفح المعروضات والسلع في سوق الحراج بأسعار واضحة وصور كبيرة.';
+    }
+    if (tab === 'realestate') {
+      return 'تصفح الشقق والعقارات المتاحة للإيجار والبيع بصور واضحة وأسعار مدروسة.';
+    }
+    if (tab === 'wallet') {
+      return `رصيدك الحالي في المحفظة هو ${formatYER(currentUser.walletBalance)}. يمكنك الاطلاع على المعاملات أو طلب السحب والشحن.`;
     }
     return activeOrdersCount > 0
       ? `لديك ${activeOrdersCount} طلبات نشطة حالياً. يمكنك قراءة رقم الاستلام السري أو الضغط على اسمع حالة الطلب.`
@@ -597,7 +668,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
       config,
     });
 
-    if (!result.ok) {
+    if (result.ok === false) {
       setCheckoutError(result.error);
       readAloud(result.error);
       return;
@@ -730,7 +801,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
     <section
       data-testid="easy-mode-shell"
       aria-label="الوضع الميسّر لكبار السن وذوي التعليم المحدود"
-      className="kanz-easy-shell max-w-[1160px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5"
+      className="kanz-easy-shell max-w-[1160px] mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-24 space-y-5"
     >
       {/* Persistent Top Control & Voice Guidance Strip */}
       <div className="bg-white border-2 border-[#0E7C5B]/35 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
@@ -759,6 +830,57 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
                 <span>العودة للبداية</span>
               </button>
             )}
+            {onOpenAuth && (
+              <button
+                type="button"
+                data-testid="easy-mode-auth-btn"
+                onClick={onOpenAuth}
+                className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[48px] bg-[#F7F6F2] border-2 border-[#D1CEC5] text-[#121619] text-sm font-extrabold rounded-2xl hover:bg-[#EEECE6] cursor-pointer"
+              >
+                <User className="w-4 h-4 text-[#0E7C5B]" />
+                <span>حسابي / خروج</span>
+              </button>
+            )}
+            {onOpenStoreNotifications && (
+              <button
+                type="button"
+                data-testid="easy-mode-notifications-btn"
+                onClick={onOpenStoreNotifications}
+                aria-label="الإشعارات"
+                className="relative inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] bg-[#F7F6F2] border-2 border-[#D1CEC5] text-[#121619] text-sm font-extrabold rounded-2xl hover:bg-[#EEECE6] cursor-pointer"
+              >
+                <Bell className="w-4 h-4 text-[#0E7C5B]" />
+                <span className="hidden sm:inline">الإشعارات</span>
+                {unreadNotificationsCount > 0 && (
+                  <span className="min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center font-mono-num">
+                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+            {onOpenLiveAssistant && (
+              <button
+                type="button"
+                data-testid="easy-mode-live-btn"
+                onClick={onOpenLiveAssistant}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] bg-[#0E7C5B] text-white text-sm font-extrabold rounded-2xl hover:bg-[#0B6449] cursor-pointer shadow-xs"
+              >
+                <Radio className="w-4 h-4 animate-pulse shrink-0" />
+                <span>المساعد لايف المباشر</span>
+              </button>
+            )}
+            {onOpenAiAssistant && (
+              <button
+                type="button"
+                data-testid="easy-mode-ai-btn"
+                onClick={onOpenAiAssistant}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[48px] bg-[#121619] text-white text-sm font-extrabold rounded-2xl hover:bg-[#1F272D] cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-[#D4A459]" />
+                <span className="hidden sm:inline">المساعد الذكي</span>
+              </button>
+            )}
+            <ApkDownloadButton apkUrl={apkDownloadUrl} compactMobile />
             <button
               type="button"
               onClick={onExitEasyMode}
@@ -1610,7 +1732,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
               {harajListings
                 .filter((item) => item.status === 'active')
                 .map((item) => {
-                  const thumb = sanitizeSafeMediaUrl(item.images?.[0]);
+                  const thumb = sanitizeSafeMediaUrl(resolveHarajImageSrc(item.images?.[0]));
                   return (
                     <article
                       key={item.id}
@@ -1835,6 +1957,121 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* REAL ESTATE VIEW */}
+      {activeTab === 'realestate' && (
+        <div className="space-y-4">
+          <div className="bg-[#FEF3C7] border-2 border-[#D4A459] rounded-2xl p-4 text-[#78350F] flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold">سوق العقارات والشقق المبسط</h2>
+              <p className="text-xs font-semibold">تصفح العقارات المتاحة للإيجار والبيع بأسعار واضحة</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => readAloud('تصفح الشقق والعقارات المتاحة للإيجار والبيع بصور واضحة وأسعار مدروسة.')}
+              className="px-3.5 py-2 bg-[#121619] text-white text-xs font-extrabold rounded-xl flex items-center gap-1.5 cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4 text-[#D4A459]" />
+              <span>اسمع الشرح</span>
+            </button>
+          </div>
+
+          {(!realEstateAds || realEstateAds.length === 0) ? (
+            <div className="bg-white border-2 border-[#E2DFD7] rounded-3xl p-8 text-center space-y-3">
+              <Building2 className="w-12 h-12 text-[#0E7C5B] mx-auto" />
+              <div className="text-base font-bold text-[#121619]">لا توجد إعلانات عقارية متاحة حالياً</div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {realEstateAds.map((ad) => (
+                <article key={ad.id} className="bg-white border-2 border-[#D1CEC5] rounded-3xl p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-[#ECFDF5] text-[#0E7C5B]">
+                        {ad.listingType.includes('rent') ? 'للإيجار' : 'للبيع'} · {ad.category}
+                      </span>
+                      <h3 className="text-lg font-extrabold text-[#121619] mt-2">{ad.title}</h3>
+                      <p className="text-xs text-[#4B5563] mt-1">{ad.governorate} / {ad.district} · {ad.address}</p>
+                    </div>
+                    <div className="text-left shrink-0">
+                      <div className="text-base font-extrabold text-[#0E7C5B] font-mono-num tabular-nums">
+                        {formatYER(ad.price)}
+                      </div>
+                      {ad.periodLabel && <div className="text-[11px] text-[#6B7280]">{ad.periodLabel}</div>}
+                    </div>
+                  </div>
+                  <p className="text-xs text-[#374151] line-clamp-2 bg-[#F7F6F2] p-2.5 rounded-xl">{ad.description}</p>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => readAloud(`${ad.title}. السعر ${formatYER(ad.price)} في ${ad.governorate}. ${ad.description}`)}
+                      className="flex-1 py-2.5 px-3 bg-[#ECFDF5] border border-[#0E7C5B] text-[#065F46] text-xs font-extrabold rounded-xl flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                      <span>اسمع تفاصيل العقار</span>
+                    </button>
+                    {ad.publisherPhone && (
+                      <a
+                        href={`tel:${ad.publisherPhone}`}
+                        className="py-2.5 px-4 bg-[#121619] text-white text-xs font-extrabold rounded-xl flex items-center justify-center gap-1.5"
+                      >
+                        <Phone className="w-4 h-4 text-[#D4A459]" />
+                        <span>اتصل بالمعلن</span>
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* WALLET VIEW */}
+      {activeTab === 'wallet' && (
+        <div className="space-y-4 max-w-xl mx-auto">
+          <div className="bg-[#121619] text-white rounded-3xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="text-xs text-gray-300 font-bold">رصيد محفظتك المتاح في المنصة</div>
+                <div className="text-3xl font-extrabold text-[#D4A459] font-mono-num tabular-nums mt-1">
+                  {formatYER(currentUser.walletBalance)}
+                </div>
+              </div>
+              <Wallet className="w-10 h-10 text-[#0E7C5B]" />
+            </div>
+            <button
+              type="button"
+              onClick={() => readAloud(`رصيدك الحالي في المحفظة هو ${formatYER(currentUser.walletBalance)}.`)}
+              className="w-full py-3 bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4 text-[#D4A459]" />
+              <span>اسمع رصيدك بصوت واضح</span>
+            </button>
+          </div>
+
+          <div className="bg-white border-2 border-[#D1CEC5] rounded-3xl p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#121619]">سجل معاملات المحفظة والتحويلات</h3>
+            {(!transactions || transactions.length === 0) ? (
+              <p className="text-xs text-[#4B5563]">لا توجد معاملات مسجلة في المحفظة حتى الآن.</p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {transactions.filter(t => t.actorUserId === currentUser.id || t.targetUserId === currentUser.id).slice(0, 15).map(tx => (
+                  <div key={tx.id} className="p-3 bg-[#F7F6F2] rounded-xl flex items-center justify-between text-xs font-mono-num">
+                    <div>
+                      <span className="font-bold text-[#121619]">{tx.txType}</span>
+                      <div className="text-[11px] text-[#6B7280]">{tx.createdAt}</div>
+                    </div>
+                    <span className="font-bold text-[#0E7C5B]">
+                      {formatYER(tx.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2205,7 +2442,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
                           (() => {
                             const liveCheck =
                               validateRealTransferReference(paymentRef);
-                            return !liveCheck.ok ? (
+                            return liveCheck.ok === false ? (
                               <p className="text-[11px] font-bold text-red-700">
                                 {liveCheck.error}
                               </p>

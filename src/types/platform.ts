@@ -40,6 +40,77 @@ export type WalletProvider =
   | 'cod'
   | (string & {});
 
+export type SupportedCurrencyCode = 'YER' | 'SAR' | 'USD' | 'AED';
+
+export interface CurrencyConfig {
+  baseCurrency: 'YER';
+  defaultDisplayCurrency: SupportedCurrencyCode;
+  enabledCurrencies: SupportedCurrencyCode[];
+  ratesToBaseYer: Record<SupportedCurrencyCode, number>;
+  updatedAt?: string;
+}
+
+export type ReviewTargetType = 'store' | 'product';
+
+export interface QuickReview {
+  id: string;
+  targetType: ReviewTargetType;
+  targetId: string;
+  storeId: string;
+  authorId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  verifiedPurchase: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export type StorageRequestType =
+  | 'restock'
+  | 'warehouse_allocation'
+  | 'transfer'
+  | 'warehouse_transfer'
+  | 'shelf_allocation';
+
+export type StorageRequestStatus =
+  | 'pending'
+  | 'assigned'
+  | 'approved'
+  | 'fulfilled'
+  | 'rejected';
+
+export type StorageRequestPriority = 'normal' | 'urgent';
+
+export interface StorageRequest {
+  id: string;
+  requestNumber?: string;
+  storeId: string;
+  storeName: string;
+  productId: string;
+  productTitle: string;
+  requestedQty: number;
+  approvedQty?: number;
+  currentStockAtRequest?: number;
+  requestType: StorageRequestType;
+  priority: StorageRequestPriority;
+  warehouseZone?: string;
+  assignedToUserId?: string;
+  assignedToName?: string;
+  status: StorageRequestStatus;
+  notes?: string;
+  note?: string;
+  requestedByUserId?: string;
+  requestedByName?: string;
+  createdByUserId?: string;
+  createdByName?: string;
+  approvedByUserId?: string;
+  approvedByName?: string;
+  fulfilledAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DriverTier = 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND';
 export type DriverWalletStatus = 'ACTIVE' | 'BLOCKED_CREDIT_EXCEEDED' | 'SETTLEMENT_REQUIRED';
 
@@ -260,6 +331,7 @@ export interface PlatformUser {
   phone: string;
   email?: string;
   role: UserRole;
+  isPlatformOwner?: boolean;
   staffTitle?: string;
   permissions?: PermissionKey[];
   governorate: string;
@@ -364,7 +436,7 @@ export interface StoreBusinessSettings {
   allowNegativeStock: boolean;
   taxRateBps: number;
   defaultInvoiceFee: number;
-  currencyCode: 'YER';
+  currencyCode: SupportedCurrencyCode;
   invoicePrefix: string;
   lowStockThresholdDefault: number;
   receiptFooterNote?: string;
@@ -513,6 +585,9 @@ export interface PlatformOrder {
   doorstepPaymentMethod?: string;
   doorstepPaymentRef?: string;
   openBoxDisputeAllowedUntil?: string;
+  currencyCode?: SupportedCurrencyCode;
+  exchangeRateAtOrder?: number;
+  displayTotal?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -545,6 +620,8 @@ export interface CraftQuote {
   preferredSlot?: string;
   urgency: 'normal' | 'urgent' | 'emergency';
   quotedAmount?: number;
+  currencyCode?: SupportedCurrencyCode;
+  originalAmount?: number;
   estimatedDurationMinutes?: number;
   warrantyDays?: number;
   craftsmanNotes?: string;
@@ -570,6 +647,9 @@ export interface WalletTransaction {
   walletProvider: WalletProvider;
   referenceCode: string;
   amount: number;
+  currencyCode?: SupportedCurrencyCode;
+  originalAmount?: number;
+  exchangeRateToYer?: number;
   txType:
     | 'customer_payment'
     | 'order_commission'
@@ -799,8 +879,7 @@ export type YemeniDialectRegion =
 
 export type VoiceGender = 'male' | 'female';
 export type VoiceSpeechEngine =
-  | 'lahgtna_omnivoice'
-  | 'auto_hybrid'
+  | 'kanz_resonance'
   | 'native_neural'
   | 'dsp_acoustic';
 
@@ -834,6 +913,23 @@ export interface AiAssistantSettings {
   defaultRate?: number;
 }
 
+export interface VsCodroidSyncConfig {
+  repoUrl: string;
+  branch: string;
+  lastPulledSha?: string;
+  lastPulledAt?: string;
+  lastPullSummary?: string;
+  lastPullBy?: string;
+  lastPushedSha?: string;
+  lastPushedAt?: string;
+  lastPushSummary?: string;
+  lastPushBy?: string;
+  lastWebhookAt?: string;
+  lastWebhookSha?: string;
+  lastWebhookMessage?: string;
+  updatedAt?: string;
+}
+
 export interface CommissionConfig {
   merchantCommissionPercent: number;
   craftsmanCommissionPercent: number;
@@ -853,6 +949,7 @@ export interface CommissionConfig {
   roleEntryPermissions?: Partial<Record<UserRole, PermissionKey[]>>;
   merchantCategoriesPermissionSeeded?: boolean;
   transportHarajPermissionSeeded?: boolean;
+  harajInitialSeeded?: boolean;
   realEstateListingFee?: number;
   realEstateAdDurationDays?: number;
   realEstatePermissionSeeded?: boolean;
@@ -861,6 +958,8 @@ export interface CommissionConfig {
   siteContent?: SiteContentConfig;
   aiAssistantSettings?: AiAssistantSettings;
   privateAiConfig?: import('../lib/ai/privateModelCore').PrivateAiPublicConfig;
+  vscodroidSync?: VsCodroidSyncConfig;
+  currencyConfig?: CurrencyConfig;
 }
 
 export type OtpDeliveryMode =
@@ -1380,6 +1479,8 @@ export interface DirectTransportRequest {
   estimatedTariff: number;
   customerBudget: number;
   agreedPrice?: number;
+  currencyCode?: SupportedCurrencyCode;
+  originalAmount?: number;
   paymentMethod: WalletProvider;
   paymentReference?: string;
   paidFromWallet?: boolean;
@@ -1440,6 +1541,8 @@ export interface HarajListing {
   category: HarajCategory;
   condition: HarajCondition;
   price: number;
+  currencyCode?: SupportedCurrencyCode;
+  originalAmount?: number;
   negotiable: boolean;
   governorate: string;
   district: string;
@@ -1523,7 +1626,8 @@ export interface RealEstateAd {
   category: RealEstateCategory;
   listingType: RealEstateListingType;
   price: number;
-  currency: 'YER';
+  currency: SupportedCurrencyCode;
+  originalAmount?: number;
   periodLabel?: string;
   areaSquareMeters?: number;
   areaLocalMeasure?: string;

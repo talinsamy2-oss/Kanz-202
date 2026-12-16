@@ -10,10 +10,6 @@
     "build:apk": "bash scripts/build-apk.sh",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "sync:pull": "git pull --ff-only origin main",
-    "sync:push": "git push origin main",
-    "sync:pack": "node scripts/pack-sync.mjs",
-    "sync:check": "npm run lint && npm test && npm run build && npm run check:bundle",
     "lint": "tsc --noEmit",
     "test": "tsx --test src/utils/*.test.ts src/lib/ai/*.test.ts",
     "sync:status": "node scripts/vscode-sync.mjs status",
@@ -21,8 +17,9 @@
     "sync:push": "node scripts/vscode-sync.mjs push",
     "sync:diff": "node scripts/vscode-sync.mjs diff",
     "sync:pack": "node scripts/vscode-sync.mjs pack",
+    "sync:vscodroid": "bash scripts/vscodroid-push.sh",
     "vscode:verify": "npm run lint && npm test && npm run build && npm run check:bundle",
-    "check:bundle": "node -e \"const fs=require('fs'),path=require('path');const bad=['abraheemz245222','abraheemz2007@gmail.com','INITIAL_USERS','scrypt$','x-actor-id','googleVerified'];const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(/\\.(js|html|css|json)$/.test(e.name)){const c=fs.readFileSync(p,'utf8');for(const b of bad)if(c.includes(b)){console.error('LEAK:',b,'in',p);process.exit(1);}}}};walk('dist');console.log('Bundle clean');\""
+    "check:bundle": "node -e \"const fs=require('fs'),path=require('path');const bad=['INITIAL_USERS','github_pat_','AIzaSy','scrypt$','x-actor-id','googleVerified','PRIVATE KEY'];const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(/\\.(js|html|css|json)$/.test(e.name)){const c=fs.readFileSync(p,'utf8');for(const b of bad)if(c.includes(b)){console.error('LEAK:',b,'in',p);process.exit(1);}}}};walk('dist');console.log('Bundle clean');\""
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -60,7 +57,10 @@
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
+    "typescript": "^5.9.3",
     "vite-plugin-pwa": "^2.0.0"
+  },
+  "optionalDependencies": {
+    "@rolldown/binding-android-arm64": "^1.5.1"
   }
 }

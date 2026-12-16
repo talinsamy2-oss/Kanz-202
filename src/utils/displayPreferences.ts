@@ -265,31 +265,3 @@ export function resolveBottomNavVisibility<T extends { id: BottomNavItemId; allo
   const enabledSet = new Set(prefs.enabledBottomNavIds);
   return candidates.filter((item) => item.allowed && enabledSet.has(item.id));
 }
-
-const CUSTOMER_BOTTOM_NAV_PRIORITY: readonly BottomNavItemId[] = [
-  'storefront',
-  'haraj',
-  'tracking',
-  'real_estate',
-  'transport',
-  'portal',
-];
-
-export function splitCustomerBottomNavItems<T extends { id: BottomNavItemId }>(
-  items: readonly T[],
-  primaryLimit = 3
-): { primaryItems: T[]; moreItems: T[] } {
-  const priorityById = new Map(
-    CUSTOMER_BOTTOM_NAV_PRIORITY.map((id, index) => [id, index])
-  );
-  const prioritized = [...items].sort(
-    (left, right) =>
-      (priorityById.get(left.id) ?? CUSTOMER_BOTTOM_NAV_PRIORITY.length) -
-      (priorityById.get(right.id) ?? CUSTOMER_BOTTOM_NAV_PRIORITY.length)
-  );
-  const limit = Math.max(0, Math.floor(primaryLimit));
-  return {
-    primaryItems: prioritized.slice(0, limit),
-    moreItems: prioritized.slice(limit),
-  };
-}

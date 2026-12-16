@@ -679,7 +679,7 @@ export function findDuplicateTransferReference(params: {
   if (
     params.transactions?.some(
       (t) =>
-        t.orderId !== params.excludeOrderId &&
+        (!params.excludeOrderId || t.orderId !== params.excludeOrderId) &&
         t.status !== 'rejected' &&
         t.txType !== 'order_refund' &&
         t.txType !== 'order_commission' &&

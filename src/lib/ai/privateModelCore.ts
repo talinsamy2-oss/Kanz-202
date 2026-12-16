@@ -376,7 +376,7 @@ export function sanitizePrivateAiConfigUpdate(
   const nextBaseUrlRaw =
     incoming.baseUrl !== undefined ? incoming.baseUrl : current.baseUrl;
   const urlCheck = validatePrivateAiEndpointUrl(nextBaseUrlRaw);
-  if (!urlCheck.valid) {
+  if (urlCheck.valid === false) {
     return { valid: false, error: urlCheck.error };
   }
 
@@ -385,7 +385,7 @@ export function sanitizePrivateAiConfigUpdate(
       ? incoming.imageEndpointPath
       : current.imageEndpointPath;
   const imgCheck = sanitizePrivateAiSubpath(nextImgPathRaw);
-  if (!imgCheck.valid) {
+  if (imgCheck.valid === false) {
     return { valid: false, error: imgCheck.error };
   }
 
@@ -394,7 +394,7 @@ export function sanitizePrivateAiConfigUpdate(
       ? incoming.videoEndpointPath
       : current.videoEndpointPath;
   const vidCheck = sanitizePrivateAiSubpath(nextVidPathRaw);
-  if (!vidCheck.valid) {
+  if (vidCheck.valid === false) {
     return { valid: false, error: vidCheck.error };
   }
 
@@ -532,6 +532,7 @@ export interface DomainAssistantResponse {
   engineUsed?: AiEngineSource;
   interfaceDomain?: AiInterfaceDomain;
   reply: string;
+  spokenReply?: string;
   matches: AiMatchedItem[];
   suggestedActions?: AiActionSuggestion[];
   followUpChips?: string[];
@@ -596,7 +597,7 @@ export async function invokeInterfaceAiAssistant(params: {
   const data = (await res.json().catch(() => ({}))) as Partial<DomainAssistantResponse> & {
     error?: string;
   };
-  if (!res.ok) {
+  if (res.ok === false) {
     throw new Error(data.error || 'تعذر الاتصال بمحرك الذكاء الاصطناعي حالياً.');
   }
 
@@ -606,6 +607,7 @@ export async function invokeInterfaceAiAssistant(params: {
     engineUsed: data.engineUsed,
     interfaceDomain: data.interfaceDomain || params.interfaceDomain,
     reply: String(data.reply || 'تم تحليل طلبك بنجاح.'),
+    spokenReply: typeof data.spokenReply === 'string' ? data.spokenReply : undefined,
     matches: Array.isArray(data.matches) ? data.matches : [],
     suggestedActions: Array.isArray(data.suggestedActions)
       ? data.suggestedActions

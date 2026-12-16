@@ -66,6 +66,26 @@ const QUICK_TEST_PROMPTS: Array<{
     domain: 'all',
   },
   {
+    label: 'تعدد العملات وأسعار الصرف',
+    prompt: 'ما هي العملات المدعومة في كنز اليمن وكيف أغير العملة بين الريال اليمني والسعودي والدولار؟',
+    domain: 'all',
+  },
+  {
+    label: 'المساعد لايف بالصوت المباشر',
+    prompt: 'كيف يعمل وضع المساعد الصوتي المباشر (لايف) لإتمام الشراء والحجز والدفع بالصوت؟',
+    domain: 'all',
+  },
+  {
+    label: 'الوضع الميسّر الصوتي الشامل',
+    prompt: 'ما هو الوضع الميسّر لمن لا يستطيعون القراءة وكيف يقودهم المساعد الصوتي في جميع الأقسام؟',
+    domain: 'all',
+  },
+  {
+    label: 'المراجعات وطلبات التخزين',
+    prompt: 'كيف أرسل طلب تخزين بضائع في مستودعات كنز وأتابع حالة الأسهم والمخزون؟',
+    domain: 'merchant_catalog',
+  },
+  {
     label: 'توليد بوستر وفيديو محلي',
     prompt: 'كيف أولد بوستر PNG أو فيديو إعلاني MP4 مجاناً في الاستوديو؟',
     domain: 'media_studio',
@@ -309,6 +329,11 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
               </div>
               <div className="w-px h-8 bg-white/20" />
               <div className="text-center px-3">
+                <div className="text-lg font-black text-emerald-200">5 لهجات</div>
+                <div className="text-emerald-100 text-[11px]">مكتبات الصوت مدمجة</div>
+              </div>
+              <div className="w-px h-8 bg-white/20" />
+              <div className="text-center px-3">
                 <div className="text-lg font-black text-emerald-200">100%</div>
                 <div className="text-emerald-100 text-[11px]">مجاني ومحلي</div>
               </div>
@@ -398,7 +423,7 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
               </div>
               <h3 className="text-sm font-bold text-[#121619]">مولد الإعلانات والفيديوهات المحلي</h3>
               <p className="text-xs text-[#6B7280] leading-relaxed">
-                يولد بوسترات إعلانية احترافية بصيغة PNG ومقاطع فيديو قصيرة بصيغة MP4 محلياً مع دعم تشكيل الحروف العربية والربط الصوتي التفاعلي Lahgtna-OmniVoice.
+                يولد بوسترات إعلانية احترافية بصيغة PNG ومقاطع فيديو قصيرة بصيغة MP4 محلياً مع هوية Kanz Resonance اليمنية الأصلية.
               </p>
             </div>
 

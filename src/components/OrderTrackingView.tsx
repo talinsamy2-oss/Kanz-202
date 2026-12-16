@@ -9,8 +9,6 @@ import {
   ShieldCheck,
   Star,
   RefreshCw,
-  Store,
-  Tag,
   Phone,
   Share2,
   XCircle,
@@ -30,6 +28,7 @@ import type {
   PlatformOrder,
   PlatformUser,
   StoreVendor,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   ORDER_STATUS_LABELS,
@@ -69,9 +68,9 @@ interface OrderTrackingViewProps {
   onCancelOrder?: (orderId: string) => Promise<void>;
   onReorder?: (order: PlatformOrder) => void;
   onRefreshNow?: () => Promise<void>;
-  onBrowseStores?: () => void;
-  onBrowseHaraj?: () => void;
   lastSyncedAt?: string;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 const TIMELINE_STEPS: { status: OrderStatus; label: string }[] = [
@@ -100,8 +99,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   onCancelOrder,
   onReorder,
   onRefreshNow,
-  onBrowseStores,
-  onBrowseHaraj,
   lastSyncedAt,
 }) => {
   const shellMode = config
@@ -501,37 +498,10 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
     />
   );
 
-  const customerBrowseActions =
-    currentUser?.role === 'customer' && (onBrowseStores || onBrowseHaraj) ? (
-      <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-3 flex items-center gap-2">
-        {onBrowseStores && (
-          <button
-            type="button"
-            onClick={onBrowseStores}
-            className="h-9 px-3 rounded-lg border border-[#D1CEC5] bg-white text-[#121619] text-xs font-bold hover:bg-[#F7F6F2] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Store className="w-3.5 h-3.5 text-[#0E7C5B]" />
-            المتاجر والمهن
-          </button>
-        )}
-        {onBrowseHaraj && (
-          <button
-            type="button"
-            onClick={onBrowseHaraj}
-            className="h-9 px-3 rounded-lg border border-[#D1CEC5] bg-white text-[#121619] text-xs font-bold hover:bg-[#F7F6F2] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Tag className="w-3.5 h-3.5 text-[#B4741E]" />
-            سوق الحراج
-          </button>
-        )}
-      </div>
-    ) : null;
-
   if (!activeOrder) {
     return (
       <div className="pb-12">
         {trackingUnifiedBar}
-        {customerBrowseActions}
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-10">
           <div className="bg-white border border-[#E2DFD7] rounded-xl p-10 text-center space-y-2">
             <p className="text-base font-semibold text-[#121619]">
@@ -568,7 +538,6 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
   return (
     <div className="pb-10">
       {trackingUnifiedBar}
-      {customerBrowseActions}
       <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 overflow-x-hidden">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#E2DFD7] pb-5 min-w-0">
         <div>

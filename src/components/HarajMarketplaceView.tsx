@@ -33,6 +33,7 @@ import type {
   TransportVehicleType,
   WalletProvider,
   YemenGovernorate,
+  SupportedCurrencyCode,
 } from '../types/platform';
 import {
   HARAJ_CATEGORY_LABELS,
@@ -128,6 +129,8 @@ interface HarajMarketplaceViewProps {
   }) => void;
   onInspectOrder: (orderId: string) => void;
   onNavigateSection?: (section: AppSection) => void;
+  activeCurrency?: SupportedCurrencyCode;
+  onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
 
 const HARAJ_CATEGORIES: HarajCategory[] = [
@@ -1718,7 +1721,7 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                     if (needsRef) {
                       const refCheck =
                         validateRealTransferReference(escrowPaymentRef);
-                      if (!refCheck.ok) {
+                      if (refCheck.ok === false) {
                         setErrorMsg(refCheck.error);
                         return;
                       }

@@ -156,7 +156,7 @@ export const DocumentExportModal: React.FC<Props> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر إرسال المستند إلى النظام الأساسي.');
       }
       setDispatchedDone(true);

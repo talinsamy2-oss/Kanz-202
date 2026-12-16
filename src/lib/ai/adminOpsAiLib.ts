@@ -121,7 +121,7 @@ export const adminOpsAiLib = {
       headers: readAiClientAuthHeaders(),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر جلب قواعد التدريب للنموذج السيادي.');
     }
     return extractEntries(data);
@@ -135,7 +135,7 @@ export const adminOpsAiLib = {
       body: JSON.stringify(input),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حفظ قاعدة التدريب السيادية.');
     }
     const entries = extractEntries(data);
@@ -153,7 +153,7 @@ export const adminOpsAiLib = {
       body: JSON.stringify(patch),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر تحديث قاعدة التدريب السيادية.');
     }
     return extractEntries(data);
@@ -166,7 +166,7 @@ export const adminOpsAiLib = {
       headers: readAiClientAuthHeaders(),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حذف قاعدة التدريب السيادية.');
     }
     return extractEntries(data);
@@ -187,7 +187,7 @@ export const adminOpsAiLib = {
       body: JSON.stringify(options || {}),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload;
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error(data.error || 'تعذر تحميل حزمة القواعد التدريبية الشاملة.');
     }
     return {
@@ -209,7 +209,7 @@ export const adminOpsAiLib = {
     const data = (await res.json().catch(() => ({}))) as Partial<PrivateAiProbeResponse> & {
       error?: string;
     };
-    if (!res.ok) {
+    if (res.ok === false) {
       throw new Error(
         data.error || 'تعذر اختبار استجابة النموذج السيادي.'
       );

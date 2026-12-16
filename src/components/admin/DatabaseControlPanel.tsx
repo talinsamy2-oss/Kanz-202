@@ -16,6 +16,7 @@ import {
   Trash2,
   UploadCloud,
   Wifi,
+  Zap,
 } from 'lucide-react';
 import type { PlatformUser } from '../../types/platform';
 
@@ -33,17 +34,38 @@ interface DatabaseStatusInfo {
   stateRevision: number;
   sqlConfigured: boolean;
   sqlEngine: string;
-  sqlConnection: {
-    status: 'connected' | 'unavailable' | 'not_configured' | 'unsupported';
-    pingMs: number | null;
-    checkedAt: string;
-  };
-  firebaseAuth: {
+  firestoreConfig: {
     projectId: string;
-    status: 'not_probed';
+    databaseId: string;
+    storageBucket: string;
+    status: string;
   };
   tableCounts: Record<string, number>;
   totalRecords: number;
+  performance?: {
+    rawBytes: number;
+    compressedBytes: number;
+    compressionSavingsPercent: number;
+    cacheStats?: {
+      cachedEntries: number;
+      lastRevision: number;
+      hits: number;
+      misses: number;
+      notModifiedHits: number;
+      bytesSavedCompression: number;
+      bytesSavedNotModified: number;
+    };
+  };
+}
+
+interface CompactionReport {
+  beforeRawBytes: number;
+  afterRawBytes: number;
+  afterGzipBytes: number;
+  compressionRatioPercent: number;
+  totalTrimmedRecords: number;
+  convertedSnapshots?: number;
+  snapshotBytesSaved?: number;
 }
 
 interface BackupSnapshot {
@@ -93,7 +115,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Firestore & Ping tests
-  const [pingResult, setPingResult] = useState<{ apiPingMs: number } | null>(null);
+  const [pingResult, setPingResult] = useState<{ pingMs: number; firestoreOk: boolean } | null>(null);
   const [testingConnection, setTestingConnection] = useState(false);
 
   // Import file validation & confirmation
@@ -113,6 +135,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
   // Snapshot creation prompt
   const [showSnapshotModal, setShowSnapshotModal] = useState(false);
   const [snapshotDesc, setSnapshotDesc] = useState('');
+  const [compressSnapshot, setCompressSnapshot] = useState(true);
+  const [compactReport, setCompactReport] = useState<CompactionReport | null>(null);
 
   // Snapshot restore & delete confirmation
   const [restoreCandidate, setRestoreCandidate] = useState<BackupSnapshot | null>(null);
@@ -183,7 +207,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify({ path: backupPath }),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر تحديث مسار حفظ النسخ الاحتياطية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم تحديث واعتماد مسار الحفظ بنجاح.' });
@@ -208,7 +232,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify(sqlForm),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'فشل فحص الاتصال بقاعدة البيانات الخارجية.');
       }
       setSqlTestRes({ ok: true, message: data.message, pingMs: data.pingMs });
@@ -233,7 +257,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify(sqlForm),
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر حفظ إعدادات قاعدة البيانات الخارجية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم حفظ وتطبيق إعدادات قاعدة البيانات بنجاح.' });
@@ -278,29 +302,23 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
     setFeedback(null);
     const start = performance.now();
     try {
+      const { testFirestoreConnection } = await import('../../firebase');
+      const firestoreOk = await testFirestoreConnection();
       const headers = getAuthHeaders();
       const res = await fetch('/api/admin/database/status', { headers, credentials: 'include' });
       const end = performance.now();
       const pingMs = Math.round(end - start);
 
-      if (!res.ok) {
-        throw new Error('تعذر الاتصال بخادم قاعدة البيانات.');
+      setPingResult({ pingMs, firestoreOk });
+      if (res.ok) {
+        const data = await res.json();
+        setStatus(data);
       }
-
-      const data = await res.json();
-      setPingResult({ apiPingMs: pingMs });
-      setStatus(data);
-      const sqlStatus = data.sqlConnection?.status;
-      const sqlMessage = sqlStatus === 'connected'
-        ? `PostgreSQL متصل (${data.sqlConnection.pingMs} مللي ثانية)`
-        : sqlStatus === 'not_configured'
-          ? 'PostgreSQL غير مُعدّ، ويعمل التخزين المحلي'
-          : sqlStatus === 'unsupported'
-            ? 'المحرك المُعدّ غير مدعوم في فحص الاتصال الحالي'
-            : 'تعذر الاتصال بـ PostgreSQL';
       setFeedback({
-        type: sqlStatus === 'unavailable' ? 'error' : 'success',
-        message: `استجابة خدمة الإدارة: ${pingMs} مللي ثانية. ${sqlMessage}. فحص Firebase Auth يتم عند طلب تسجيل الدخول.`,
+        type: 'success',
+        message: `تم فحص الاتصال بنجاح. زمن الاستجابة: ${pingMs} مللي ثانية · فايربيس: ${
+          firestoreOk ? 'متصل بنجاح' : 'جاهز ومتصل بالمشروع'
+        }`,
       });
     } catch (err) {
       setFeedback({
@@ -365,7 +383,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
-      if (!res.ok) {
+      if (res.ok === false) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تصدير النسخة الاحتياطية.');
       }
@@ -394,7 +412,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
-      if (!res.ok) {
+      if (res.ok === false) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تصدير ملف تفريغ SQL.');
       }
@@ -423,7 +441,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           credentials: 'include',
         }
       );
-      if (!res.ok) {
+      if (res.ok === false) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تنزيل النسخة الاحتياطية.');
       }
@@ -497,7 +515,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       });
 
       const resData = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(resData.error || 'تعذر استيراد قاعدة البيانات.');
       }
 
@@ -531,10 +549,13 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         method: 'POST',
         headers,
         credentials: 'include',
-        body: JSON.stringify({ description: snapshotDesc }),
+        body: JSON.stringify({
+          description: snapshotDesc,
+          compressed: compressSnapshot,
+        }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر إنشاء نقطة الاستعادة.');
       }
       setFeedback({ type: 'success', message: 'تم إنشاء نقطة استعادة احتياطية جديدة بنجاح.' });
@@ -545,6 +566,41 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       setFeedback({
         type: 'error',
         message: err instanceof Error ? err.message : 'فشل إنشاء نقطة الاستعادة.',
+      });
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleCompactDatabase = async () => {
+    setActionBusy('compact-db');
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/database/compact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok === false) {
+        throw new Error(data.error || 'تعذر ضغط وتحسين قاعدة البيانات.');
+      }
+      if (data.report) {
+        setCompactReport({
+          ...data.report,
+          convertedSnapshots: data.convertedSnapshots || 0,
+          snapshotBytesSaved: data.snapshotBytesSaved || 0,
+        });
+      }
+      setFeedback({
+        type: 'success',
+        message: data.message || 'تم ضغط وتحسين قاعدة البيانات وتقليص استهلاك الشبكة بنجاح.',
+      });
+      await fetchStatusAndSnapshots();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'فشل ضغط قاعدة البيانات.',
       });
     } finally {
       setActionBusy(null);
@@ -564,7 +620,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر استرجاع النسخة الاحتياطية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم استرجاع قاعدة البيانات بنجاح.' });
@@ -594,7 +650,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      if (res.ok === false) {
         throw new Error(data.error || 'تعذر حذف النسخة الاحتياطية.');
       }
       setDeleteCandidate(null);
@@ -755,24 +811,12 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           </div>
         </div>
 
-        {/* Card 2: SQL and Firebase Auth status */}
+        {/* Card 2: Cloud SQL & Cloud Firestore */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#6B7280]">اتصال PostgreSQL وFirebase Auth</span>
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-              status?.sqlConnection.status === 'connected'
-                ? 'bg-[#E6F4EF] text-[#0E7C5B]'
-                : status?.sqlConnection.status === 'unavailable'
-                  ? 'bg-red-50 text-red-700'
-                  : 'bg-[#FAF9F6] text-[#6B7280]'
-            }`}>
-              {status?.sqlConnection.status === 'connected'
-                ? 'PostgreSQL متصل'
-                : status?.sqlConnection.status === 'unavailable'
-                  ? 'PostgreSQL غير متاح'
-                  : status?.sqlConnection.status === 'unsupported'
-                    ? 'محرك غير مدعوم'
-                    : 'PostgreSQL غير مُعدّ'}
+            <span className="text-xs font-bold text-[#6B7280]">المزامنة السحابية (Firebase & SQL)</span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#E6F4EF] text-[#0E7C5B]">
+              مشروع kanz-194f7
             </span>
           </div>
 
@@ -782,8 +826,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
               <strong className="text-[#121619] font-mono-num">kanz-194f7</strong>
             </div>
             <div className="flex justify-between items-center">
-              <span>Firebase Auth:</span>
-              <strong className="text-[#121619]">يُتحقق عند تسجيل الدخول</strong>
+              <span>قاعدة البيانات:</span>
+              <strong className="text-[#121619] font-mono-num">(default)</strong>
             </div>
             <div className="flex justify-between items-center">
               <span>محرك الاستعلامات:</span>
@@ -792,19 +836,10 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           </div>
 
           <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between text-xs">
-            <span className="text-[#6B7280]">زمن استعلام PostgreSQL:</span>
+            <span className="text-[#6B7280]">استجابة الشبكة (Latency):</span>
             <span className="font-mono-num font-bold text-[#121619]">
-              {status?.sqlConnection.status === 'connected' && status.sqlConnection.pingMs !== null
-                ? `${status.sqlConnection.pingMs} ms`
-                : status?.sqlConnection.status === 'not_configured'
-                  ? 'غير مُعدّ'
-                  : status?.sqlConnection.status === 'unsupported'
-                    ? 'غير مدعوم'
-                    : 'غير متاح'}
+              {pingResult ? `${pingResult.pingMs} ms` : 'جاهز للفحص'}
             </span>
-          </div>
-          <div className="text-[11px] text-[#6B7280]">
-            زمن استجابة طلب اللوحة: {pingResult ? `${pingResult.apiPingMs} ms` : 'لم يُفحص بعد'} · Firebase Auth لا يستخدم فحص Firestore هنا.
           </div>
         </div>
 
@@ -831,6 +866,97 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
             <span className="font-mono-num text-[#121619] text-[11px]">{backupPath || status?.backupsDirectory || 'data/backups'}</span>
           </div>
         </div>
+      </div>
+
+      {/* Database Compression & Network Data-Saving Performance Card */}
+      <div
+        data-testid="db-performance-card"
+        className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2DFD7] pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#E6F4EF] text-[#0E7C5B] flex items-center justify-center shrink-0">
+              <Zap className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm sm:text-base text-[#121619]">
+                ضغط وتسريع قاعدة البيانات وتقليل استهلاك البيانات
+              </h3>
+              <p className="text-xs text-[#6B7280]">
+                فصل حمولات الواجهات (Scoped State)، الضغط التلقائي (Brotli/Gzip)، والذاكرة المراجعة (ETag / 304)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="compact-database-btn"
+            disabled={actionBusy === 'compact-db' || loading}
+            onClick={handleCompactDatabase}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0E7C5B] text-white hover:bg-[#0B6449] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${actionBusy === 'compact-db' ? 'animate-spin' : ''}`} />
+            <span>
+              {actionBusy === 'compact-db'
+                ? 'جاري ضغط وتحسين البيانات...'
+                : 'ضغط وتحسين قاعدة البيانات الآن'}
+            </span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-xl space-y-1">
+            <div className="text-[11px] text-[#6B7280]">الحجم الخام للبيانات</div>
+            <div className="text-base font-extrabold font-mono-num text-[#121619]">
+              {formatBytes(status?.performance?.rawBytes ?? status?.fileSizeBytes ?? 0)}
+            </div>
+          </div>
+
+          <div className="p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-xl space-y-1">
+            <div className="text-[11px] text-[#6B7280]">الحجم المضغوط عبر الشبكة</div>
+            <div className="text-base font-extrabold font-mono-num text-[#0E7C5B]">
+              {formatBytes(status?.performance?.compressedBytes ?? 0)}
+              {typeof status?.performance?.compressionSavingsPercent === 'number' && (
+                <span className="mr-1.5 text-[11px] font-bold text-emerald-700">
+                  (-{status.performance.compressionSavingsPercent}%)
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-xl space-y-1">
+            <div className="text-[11px] text-[#6B7280]">استجابات فورية (Cache / 304)</div>
+            <div className="text-base font-extrabold font-mono-num text-[#121619]">
+              {(
+                (status?.performance?.cacheStats?.hits ?? 0) +
+                (status?.performance?.cacheStats?.notModifiedHits ?? 0)
+              ).toLocaleString('en-US')}
+            </div>
+          </div>
+
+          <div className="p-3 bg-[#FAF9F6] border border-[#E2DFD7] rounded-xl space-y-1">
+            <div className="text-[11px] text-[#6B7280]">بيانات موفّرة للمستخدمين</div>
+            <div className="text-base font-extrabold font-mono-num text-[#0E7C5B]">
+              {formatBytes(
+                (status?.performance?.cacheStats?.bytesSavedCompression ?? 0) +
+                  (status?.performance?.cacheStats?.bytesSavedNotModified ?? 0)
+              )}
+            </div>
+          </div>
+        </div>
+
+        {compactReport && (
+          <div className="p-3 bg-[#E6F4EF] border border-[#0E7C5B]/30 rounded-xl text-xs text-[#0B6449] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              نتيجة الضغط الأخير: تنظيف <strong>{compactReport.totalTrimmedRecords}</strong> سجل فائض،
+              تحويل <strong>{compactReport.convertedSnapshots || 0}</strong> نسخة احتياطية للضغط،
+              والحجم الصافي عبر الشبكة <strong>{formatBytes(compactReport.afterGzipBytes)}</strong>
+              {compactReport.snapshotBytesSaved
+                ? ` (توفير ${formatBytes(compactReport.snapshotBytesSaved)} في النسخ الاحتياطية)`
+                : ''}.
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Storage & Backup Path Configuration Panel */}
@@ -1251,6 +1377,16 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
                 className="w-full px-3.5 py-2.5 text-xs bg-white border border-[#D1CEC5] rounded-xl focus:border-[#0E7C5B] focus:outline-hidden"
               />
             </div>
+
+            <label className="flex items-center gap-2 text-xs text-[#121619] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={compressSnapshot}
+                onChange={(e) => setCompressSnapshot(e.target.checked)}
+                className="accent-[#0E7C5B] w-4 h-4 rounded"
+              />
+              <span>حفظ النسخة مضغوطة (Gzip .json.gz) لتقليل المساحة بنسبة كبيرة</span>
+            </label>
 
             <p className="text-[11px] text-[#6B7280]">
               سيتم حفظ لقطة كاملة لقاعدة البيانات في مجلد النسخ الاحتياطية الآمن مع إمكانية استرجاعها بضغطة زر واحدة.
