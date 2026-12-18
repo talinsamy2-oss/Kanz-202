@@ -5,11 +5,12 @@ import type {
   YemeniDialectRegion,
 } from '../types/platform';
 import {
-  auditKanzResonance,
-  formatKanzSpeech,
-  resolveKanzResonance,
-  type KanzVoiceAudit,
-} from '../lib/ai/kanzResonanceCore';
+  formatReplyForVoiceSpeech,
+  runLahgtnaVoiceCalibrationAudit,
+  resolveLahgtnaTimbre,
+  type VoiceCalibrationAuditResult,
+} from '../lib/ai/lahgtnaOmniVoiceCore';
+import { getLocalCachedAudioEntry, setLocalCachedAudio } from './localAudioCache';
 
 export interface AiTtsCapabilities {
   aiConfigured: boolean;
@@ -29,12 +30,12 @@ export interface ArabicSpeechRequest {
   speechRate?: number;
   pitch?: number; // 0.60 (deep male) to 1.35 (bright female)
   gender?: VoiceGender; // 'male' | 'female'
-  speechEngine?: VoiceSpeechEngine;
+  speechEngine?: VoiceSpeechEngine; // 'lahgtna_omnivoice' | 'auto_hybrid' | 'native_neural' | 'dsp_acoustic'
   preferGeminiNeural?: boolean;
   signal?: AbortSignal;
   onStart?: (
     engine:
-      | 'kanz_resonance'
+      | 'lahgtna_omnivoice'
       | 'gemini_neural'
       | 'arabic_cloud_tts'
       | 'browser_speech'
@@ -46,7 +47,7 @@ export interface ArabicSpeechRequest {
 
 export interface ArabicSpeechResult {
   engine:
-    | 'kanz_resonance'
+    | 'lahgtna_omnivoice'
     | 'gemini_neural'
     | 'arabic_cloud_tts'
     | 'browser_speech'
@@ -65,7 +66,7 @@ export interface VoiceBrowserCapabilities {
 
 export interface VoiceLibraryDiagnosticReport {
   overallOk: boolean;
-  calibration: KanzVoiceAudit;
+  calibration: VoiceCalibrationAuditResult;
   browser: VoiceBrowserCapabilities;
   server: AiTtsCapabilities & { checkedViaServer: boolean };
   checkedAt: string;
@@ -124,7 +125,7 @@ export function resetAiCapabilitiesCache(): void {
 export function planVoicePlaybackPipeline(req: ArabicSpeechRequest): {
   cleanedText: string;
   resolvedGender: VoiceGender;
-  timbre: ReturnType<typeof resolveKanzResonance>;
+  timbre: ReturnType<typeof resolveLahgtnaTimbre>;
   resolvedEndpoint: '/api/ai/tts' | '/api/ai/tts/arabic';
   useBrowserFirst: boolean;
   forceDspAcoustic: boolean;
@@ -133,26 +134,22 @@ export function planVoicePlaybackPipeline(req: ArabicSpeechRequest): {
     req.gender ||
     (req.voiceName === 'Kore' || req.voiceName === 'Zephyr' ? 'female' : 'male');
 
-  const profileId = req.personaId === 'kanz-masar'
-    ? 'kanz-masar'
-    : req.personaId === 'kanz-saja'
-      ? 'kanz-saja'
-      : 'kanz-athar';
-  const timbre = resolveKanzResonance(
-    profileId,
+  const timbre = resolveLahgtnaTimbre(
+    resolvedGender,
     req.pitch,
     typeof req.speechRate === 'number' && Number.isFinite(req.speechRate)
       ? req.speechRate
-      : getStoredVoiceSpeed()
+      : getStoredVoiceSpeed(),
+    req.dialect
   );
 
-  const cleanedText = formatKanzSpeech(
+  const cleanedText = formatReplyForVoiceSpeech(
     req.text,
     req.dialect || 'yemeni_balanced',
     620
   );
 
-  const engine = req.speechEngine || 'kanz_resonance';
+  const engine = req.speechEngine || 'lahgtna_omnivoice';
   const useBrowserFirst = engine === 'native_neural';
   const forceDspAcoustic = engine === 'dsp_acoustic';
   const useUnifiedGeminiOrFallback =
@@ -196,7 +193,7 @@ export async function checkAiTtsCapabilities(
         credentials: 'include',
         headers,
       });
-      if (res.ok === false) {
+      if (!res.ok) {
         return {
           aiConfigured: false,
           ttsModel: 'gemini-3.8-flash-tts',
@@ -287,7 +284,7 @@ export function detectVoiceBrowserCapabilities(): VoiceBrowserCapabilities {
 }
 
 export async function runVoiceLibraryDiagnostics(): Promise<VoiceLibraryDiagnosticReport> {
-  const calibration = auditKanzResonance();
+  const calibration = runLahgtnaVoiceCalibrationAudit();
   const browser = detectVoiceBrowserCapabilities();
   const serverCaps = await checkAiTtsCapabilities(true);
   const overallOk =
@@ -306,7 +303,7 @@ export async function runVoiceLibraryDiagnostics(): Promise<VoiceLibraryDiagnost
     },
     checkedAt: new Date().toISOString(),
     summaryAr: overallOk
-      ? `Kanz Resonance مضبوط ومتكامل: ${calibration.presetCount} شخصيات أصلية، مع استمرارية محلية واضحة${serverCaps.geminiTtsAvailable ? ' ونقل سحابي متاح عند الحاجة' : ' مع نطق المتصفح البديل'}.`
+      ? `المكتبات الصوتية مضبوطة ومتكاملة: ${calibration.presetCount} قوالب لهجة، معالج DSP جاهز${serverCaps.geminiTtsAvailable ? '، ونطق Gemini Neural مفعّل' : ' مع التبديل المحلي التلقائي'}.`
       : 'يرجى مراجعة إعدادات الصوت في المتصفح أو الخادم.',
   };
 }
@@ -629,6 +626,9 @@ async function tryBrowserArabicSpeech(params: {
     return false;
   }
   const arVoices = await resolveBrowserArabicVoices();
+  if (arVoices.length === 0) {
+    return false;
+  }
 
   const isMale = params.gender === 'male';
   const maleKeywords = ['naayf', 'shakir', 'maged', 'tarik', 'hamed', 'male', 'ar-ye', 'ar-sa'];
@@ -642,14 +642,16 @@ async function tryBrowserArabicSpeech(params: {
     return femaleKeywords.some((kw) => nameLower.includes(kw));
   });
 
-  if (!matchedVoice) matchedVoice = arVoices[0];
+  if (!matchedVoice) {
+    matchedVoice = arVoices[0];
+  }
 
   try {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(params.text.slice(0, 480));
     activeBrowserUtterance = utterance;
-    utterance.lang = matchedVoice?.lang || 'ar-YE';
-    if (matchedVoice) utterance.voice = matchedVoice;
+    utterance.lang = matchedVoice.lang || 'ar-SA';
+    utterance.voice = matchedVoice;
     utterance.pitch = Math.min(1.4, Math.max(0.55, params.pitch));
     utterance.rate = Math.min(1.3, Math.max(0.7, params.rate || 1.0));
 
@@ -708,6 +710,46 @@ export async function playArabicSpeech(
     }
   }
 
+  const engineMode = req.speechEngine || 'lahgtna_omnivoice';
+  const cacheKey = `tts_v2_${cleanedText}_${req.voiceName || 'Charon'}_${req.dialect || 'yemeni_balanced'}_${resolvedGender}_${engineMode}_${req.ttsModel || 'gemini-3.8-flash-tts'}`;
+  const cachedEntry = getLocalCachedAudioEntry(cacheKey);
+  const localClips = cachedEntry?.base64 ? [cachedEntry.base64] : [];
+
+  if (localClips.length > 0 && cachedEntry) {
+    const cachedIsGemini =
+      cachedEntry.engine === 'gemini_neural' ||
+      cachedEntry.mimeType === 'audio/wav';
+    const startedEngine: ArabicSpeechResult['engine'] = cachedIsGemini
+      ? 'gemini_neural'
+      : plan.forceDspAcoustic
+        ? 'dsp_acoustic'
+        : 'lahgtna_omnivoice';
+    try {
+      const durationSeconds = await playAudioClipsWithDsp({
+        clips: localClips,
+        playbackRate: timbre.speechRate,
+        pitch: timbre.pitch,
+        gender: resolvedGender,
+        detuneCents: timbre.detuneCents,
+        bassWarmthGainDb: timbre.bassWarmthGainDb,
+        lowShelfFreqHz: timbre.lowShelfFreqHz,
+        highDampingGainDb: timbre.highDampingGainDb,
+        presenceGainDb: timbre.presenceGainDb,
+        skipPitchDetune: cachedIsGemini,
+        signal: req.signal,
+        onStart: () => req.onStart?.(startedEngine),
+        onEnded: req.onEnded,
+      });
+      return {
+        engine: startedEngine,
+        clipsCount: 1,
+        durationSeconds,
+      };
+    } catch {
+      // Fall through to network fetch if local decode fails
+    }
+  }
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -749,12 +791,18 @@ export async function playArabicSpeech(
 
       if (clips.length > 0) {
         const isGeminiNeuralAudio = data.engine === 'gemini_neural';
+        if (clips.length === 1) {
+          setLocalCachedAudio(cacheKey, clips[0], {
+            engine: data.engine || 'sovereign_yemeni_tts',
+            mimeType: data.mimeType || (isGeminiNeuralAudio ? 'audio/wav' : 'audio/mpeg'),
+          });
+        }
         try {
           const startedEngine: ArabicSpeechResult['engine'] = isGeminiNeuralAudio
             ? 'gemini_neural'
             : plan.forceDspAcoustic
               ? 'dsp_acoustic'
-              : 'kanz_resonance';
+              : 'lahgtna_omnivoice';
 
           const durationSeconds = await playAudioClipsWithDsp({
             clips,

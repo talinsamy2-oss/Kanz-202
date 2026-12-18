@@ -29,9 +29,10 @@ import type {
 } from '../../types/platform';
 import {
   DEFAULT_AI_ASSISTANT_SETTINGS,
-  KANZ_RESONANCE_VOICES,
+  GEMINI_VOICE_OPTIONS,
   YEMENI_DIALECT_LABELS,
   mergeAiAssistantSettings,
+  repairAndUpgradeAiAssistantSettings,
 } from '../../utils/kanzAiHelpers';
 import {
   checkAiTtsCapabilities,
@@ -40,7 +41,7 @@ import {
   setStoredVoiceSpeed,
   type VoiceLibraryDiagnosticReport,
 } from '../../utils/arabicSpeechPlayer';
-import { KANZ_RESONANCE_PROFILES } from '../../lib/ai/kanzResonanceCore';
+import { LAHGTNA_OMNIVOICE_PRESETS } from '../../lib/ai/lahgtnaOmniVoiceCore';
 
 interface AiVoiceControlPanelProps {
   settings?: AiAssistantSettings;
@@ -69,6 +70,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
   const [playingAudio, setPlayingAudio] = useState(false);
   const [runningDiagnostics, setRunningDiagnostics] = useState(false);
   const [diagnostics, setDiagnostics] = useState<VoiceLibraryDiagnosticReport | null>(null);
+  const [presetGenderFilter, setPresetGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -120,12 +122,17 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
     setStatusMsg('');
     setEditingPersonaId(persona.id);
     setSamplePhrase(persona.greetingText);
+    const nextRate = persona.speechRate ?? 1.0;
+    const nextPitch = persona.pitch ?? (persona.gender === 'female' ? 1.14 : 0.78);
+    setStoredVoiceSpeed(nextRate);
     setDraft((prev) => ({
       ...prev,
       activePersonaId: persona.id,
       voiceName: persona.voiceName,
       dialect: persona.dialect,
       customGreeting: persona.greetingText,
+      defaultPitch: nextPitch,
+      defaultRate: nextRate,
     }));
   };
 
@@ -141,6 +148,10 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
         personas: nextPersonas,
         ...(isEditingActive && patch.voiceName ? { voiceName: patch.voiceName } : {}),
         ...(isEditingActive && patch.dialect ? { dialect: patch.dialect } : {}),
+        ...(isEditingActive && patch.pitch !== undefined ? { defaultPitch: patch.pitch } : {}),
+        ...(isEditingActive && patch.speechRate !== undefined
+          ? { defaultRate: patch.speechRate }
+          : {}),
         ...(isEditingActive && patch.greetingText !== undefined
           ? { customGreeting: patch.greetingText }
           : {}),
@@ -208,8 +219,36 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
     setDraft(defaults);
     setEditingPersonaId(defaults.activePersonaId);
     setSamplePhrase(defaults.customGreeting);
-    setStatusMsg('تمت استعادة الشخصيات اليمنية الافتراضية مع ضبط النغمات الطبيعية.');
+    setStatusMsg('تمت استعادة الشخصيات اليمنية الافتراضية (8 شخصيات) مع ضبط النغمات الطبيعية.');
     setErrorMsg('');
+  };
+
+  const handleRepairAndSyncPersonas = async () => {
+    stopPreviewAudio();
+    setErrorMsg('');
+    setStatusMsg('');
+    const { settings: repaired, repairedCount, addedBuiltInsCount } =
+      repairAndUpgradeAiAssistantSettings(draft);
+    setDraft(repaired);
+    const activeP =
+      repaired.personas.find((p) => p.id === repaired.activePersonaId) ||
+      repaired.personas[0];
+    setEditingPersonaId(activeP.id);
+    setSamplePhrase(activeP.greetingText);
+    setStoredVoiceSpeed(repaired.defaultRate ?? 1.0);
+    setSaving(true);
+    try {
+      await onSaveSettings(repaired);
+      setStatusMsg(
+        `تم التصحيح الشامل والمزامنة بنجاح: شخصيات مصححة (${repairedCount}) · شخصيات مضافة (${addedBuiltInsCount}) · الإجمالي (${repaired.personas.length} شخصيات).`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'تعذر حفظ الشخصيات الصوتية المصححة.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handlePreviewVoice = async (target?: {
@@ -374,6 +413,16 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             </button>
             <button
               type="button"
+              disabled={saving}
+              onClick={() => void handleRepairAndSyncPersonas()}
+              data-testid="repair-personas-btn"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[42px] bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-xl border border-amber-300 cursor-pointer disabled:opacity-60"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>تصحيح ومزامنة الشخصيات</span>
+            </button>
+            <button
+              type="button"
               onClick={handleResetDefaults}
               className="inline-flex items-center gap-1.5 px-3 min-h-[42px] bg-[#F7F6F2] hover:bg-[#ECE9E1] text-[#121619] text-xs font-bold rounded-xl border border-[#D1CEC5] cursor-pointer"
             >
@@ -399,7 +448,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
           >
             <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
               <div className="font-extrabold text-[#121619] flex items-center justify-between">
-                <span>Kanz Resonance</span>
+                <span>Lahgtna-OmniVoice</span>
                 <span className={diagnostics.calibration.ok ? 'text-[#0E7C5B]' : 'text-red-600'}>
                   {diagnostics.calibration.ok ? 'مضبوط 100%' : 'يحتاج مراجعة'}
                 </span>
@@ -549,7 +598,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               محرك النطق الصوتي المفضل
             </div>
             <select
-              value={draft.speechEngine || 'kanz_resonance'}
+              value={draft.speechEngine || 'lahgtna_omnivoice'}
               onChange={(e) =>
                 setDraft((prev) => ({
                   ...prev,
@@ -558,8 +607,11 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               }
               className="w-full mt-1 px-2.5 min-h-[36px] bg-white border border-[#D1CEC5] rounded-lg text-xs font-bold text-[#121619]"
             >
-              <option value="kanz_resonance">
-                Kanz Resonance — الهوية الأصلية
+              <option value="lahgtna_omnivoice">
+                لهجتنا أومني فويس (Lahgtna-OmniVoice)
+              </option>
+              <option value="auto_hybrid">
+                المحرك الهجين الذكي
               </option>
               <option value="dsp_acoustic">
                 معالج النبرات الصوتية DSP
@@ -571,24 +623,45 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
           </div>
         </div>
 
-        {/* Kanz Resonance profiles */}
+        {/* Lahgtna-OmniVoice Dialect Integration Banner */}
         <div className="pt-4 border-t border-[#ECE9E1] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black border border-emerald-300">
-                Kanz Resonance أصوات أصلية
+                Lahgtna-OmniVoice ({LAHGTNA_OMNIVOICE_PRESETS.length} قوالب معايرة)
               </span>
               <span className="text-xs font-bold text-[#121619]">
-                شخصيات صُممت خصيصًا للهجة اليمنية والسياق التجاري
+                نماذج النبرات الصوتية لجميع اللهجات اليمنية (رجل وفتاة لكل لهجة)
               </span>
             </div>
-            <span className="text-[11px] text-[#6B7280]">
-              اضغط على شخصية لتطبيق نبرتها وإيقاعها فورًا
-            </span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'الكل (10)' },
+                  { id: 'male', label: 'أصوات رجال (5)' },
+                  { id: 'female', label: 'أصوات فتيات (5)' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPresetGenderFilter(tab.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                    presetGenderFilter === tab.id
+                      ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
+                      : 'bg-white text-[#121619] border-[#D1CEC5] hover:border-[#0E7C5B]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {KANZ_RESONANCE_PROFILES.map((preset) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            {LAHGTNA_OMNIVOICE_PRESETS.filter(
+              (p) => presetGenderFilter === 'all' || p.gender === presetGenderFilter
+            ).map((preset) => {
               const isMale = preset.gender === 'male';
               return (
                 <button
@@ -600,8 +673,19 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                       pitch: preset.pitch,
                       speechRate: preset.speechRate,
                       dialect: preset.dialect,
+                      voiceName: isMale
+                        ? preset.dialect === 'yemeni_balanced' || preset.dialect === 'adeni'
+                          ? 'Puck'
+                          : preset.dialect === 'hadhrami'
+                            ? 'Fenrir'
+                            : 'Charon'
+                        : preset.dialect === 'taizi' || preset.dialect === 'hadhrami'
+                          ? 'Zephyr'
+                          : 'Kore',
+                      ttsStylePrompt: YEMENI_DIALECT_LABELS[preset.dialect].speechStyleHint,
+                      systemPromptAddon: YEMENI_DIALECT_LABELS[preset.dialect].promptRule,
                     });
-                    setStatusMsg(`تم تطبيق شخصية Kanz Resonance «${preset.nameAr}».`);
+                    setStatusMsg(`تم تطبيق قالب "${preset.nameAr}" ومواءمة الصوت واللهجة تلقائياً.`);
                   }}
                   className="p-3 rounded-xl border border-[#D1CEC5] bg-[#FAF9F6] hover:bg-emerald-50 hover:border-[#0E7C5B] transition-all text-right space-y-1 cursor-pointer group"
                 >
@@ -803,8 +887,8 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             )}
           </div>
 
-          {/* Section: Voice Gender & Identity */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Section: Voice Gender, Gemini Prebuilt Voice & Identity */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-bold text-[#121619] mb-1">
                 نوع الصوت الأساسي (رجل / فتاة)
@@ -815,7 +899,14 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                   onClick={() =>
                     updateEditingPersona({
                       gender: 'male',
-                      pitch: editingPersona.pitch && editingPersona.pitch < 0.95 ? editingPersona.pitch : 0.76,
+                      voiceName:
+                        editingPersona.voiceName === 'Kore' || editingPersona.voiceName === 'Zephyr'
+                          ? 'Charon'
+                          : editingPersona.voiceName,
+                      pitch:
+                        editingPersona.pitch && editingPersona.pitch < 0.95
+                          ? editingPersona.pitch
+                          : 0.76,
                     })
                   }
                   className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -832,7 +923,14 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                   onClick={() =>
                     updateEditingPersona({
                       gender: 'female',
-                      pitch: editingPersona.pitch && editingPersona.pitch > 1.0 ? editingPersona.pitch : 1.14,
+                      voiceName:
+                        editingPersona.voiceName !== 'Kore' && editingPersona.voiceName !== 'Zephyr'
+                          ? 'Kore'
+                          : editingPersona.voiceName,
+                      pitch:
+                        editingPersona.pitch && editingPersona.pitch > 1.0
+                          ? editingPersona.pitch
+                          : 1.14,
                     })
                   }
                   className={`min-h-[44px] px-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
@@ -845,6 +943,46 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                   <span>صوت فتاة (مشرق)</span>
                 </button>
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="persona-voice-name"
+                className="block text-xs font-bold text-[#121619] mb-1"
+              >
+                بصمة الصوت العصبي (Gemini / Live)
+              </label>
+              <select
+                id="persona-voice-name"
+                value={editingPersona.voiceName}
+                onChange={(e) => {
+                  const chosenVoice = e.target.value as GeminiPrebuiltVoiceName;
+                  const opt = GEMINI_VOICE_OPTIONS.find((v) => v.voiceName === chosenVoice);
+                  updateEditingPersona({
+                    voiceName: chosenVoice,
+                    ...(opt
+                      ? {
+                          gender: opt.genderHint,
+                          pitch:
+                            opt.genderHint === 'female'
+                              ? editingPersona.pitch && editingPersona.pitch > 1.0
+                                ? editingPersona.pitch
+                                : 1.14
+                              : editingPersona.pitch && editingPersona.pitch < 0.96
+                                ? editingPersona.pitch
+                                : 0.82,
+                        }
+                      : {}),
+                  });
+                }}
+                className="w-full px-3.5 min-h-[44px] text-xs bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl font-semibold"
+              >
+                {GEMINI_VOICE_OPTIONS.map((v) => (
+                  <option key={v.voiceName} value={v.voiceName}>
+                    {v.labelAr} ({v.genderHint === 'female' ? 'فتاة' : 'رجل'})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

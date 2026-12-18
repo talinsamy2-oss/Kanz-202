@@ -39,15 +39,6 @@ import {
 import { compressImageToDataUrl } from '../utils/imageHelpers';
 import { formatYER } from '../utils/commissionEngine';
 import { DEFAULT_CURRENCY_CONFIG } from '../utils/currencyEngine';
-import { LocalAiEngine } from '../utils/localAiEngine';
-import { VoiceManager } from '../utils/voiceManager';
-import {
-  DEFAULT_KANZ_VOICE_PROFILE,
-  getKanzVoiceProfile,
-  KANZ_VOICE_PROFILES,
-  type KanzVoiceProfileId,
-} from '../config/voiceConfig';
-import { converseWithKanzVoice, saveKanzVoiceSession } from '../services/kanzAiService';
 import {
   getStoredVoiceSpeed,
   playArabicSpeech,
@@ -317,14 +308,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
   const [isListening, setIsListening] = useState(false);
   const [ttsMuted, setTtsMuted] = useState(false);
   const [selectedPersonaId, setSelectedPersonaId] = useState<string>('');
-  const [voiceProfileId, setVoiceProfileId] = useState<KanzVoiceProfileId>(() => {
-    try {
-      const saved = window.localStorage.getItem('kanz_voice_profile_v1') as KanzVoiceProfileId | null;
-      return saved && saved in KANZ_VOICE_PROFILES ? saved : DEFAULT_KANZ_VOICE_PROFILE;
-    } catch {
-      return DEFAULT_KANZ_VOICE_PROFILE;
-    }
-  });
   const [voiceSpeed, setVoiceSpeed] = useState<number>(() => getStoredVoiceSpeed());
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -340,13 +323,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
-  const localAiRef = useRef(new LocalAiEngine());
-  const voiceManagerRef = useRef(new VoiceManager());
-  const voiceSessionIdRef = useRef(
-    typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `kanz-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  );
 
   const {
     settings: activeSettings,
@@ -361,10 +337,22 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
     selectedPersonaId && selectedPersonaId !== activeSettings.activePersonaId
       ? activePersona.greetingText
       : activeSettings.customGreeting || activePersona.greetingText;
-  const assistantDisabledForUser =
-    !activeSettings.enabled &&
-    currentUser?.role !== 'admin' &&
-    currentUser?.role !== 'staff';
+  const effectiveUser: PlatformUser = currentUser || {
+    id: 'guest-visitor',
+    name: 'زائر منصة كنز اليمن',
+    phone: '',
+    role: 'customer',
+    governorate: 'صنعاء',
+    district: '',
+    whatsappVerified: false,
+    accountStatus: 'active',
+    walletBalance: 0,
+    preferredWallet: 'jaib',
+    walletNumber: '',
+    rating: 5,
+    createdAt: new Date().toISOString(),
+  };
+  const assistantDisabledForUser = false;
 
   const storageKey = currentUser
     ? `kanz_ai_companion_history_${currentUser.id}`
@@ -410,13 +398,8 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
 
   useEffect(() => {
     if (externalOpenRequest && externalOpenRequest.token > 0) {
-      if (externalOpenRequest.mode === 'live') {
-        setExpanded(false);
-        setLiveOpen(true);
-      } else {
-        setLiveOpen(false);
-        setExpanded(true);
-      }
+      setExpanded(false);
+      setLiveOpen(true);
     }
   }, [externalOpenRequest]);
 
@@ -543,7 +526,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
     }
 
     stopSpeaking();
-    const voiceProfile = getKanzVoiceProfile(voiceProfileId);
 
     const controller = new AbortController();
     ttsAbortRef.current = controller;
@@ -555,13 +537,13 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
         personaId: activePersona.id,
         voiceName: activePersona.voiceName,
         dialect: activeDialect,
-        stylePrompt: `${voiceProfile.stylePrompt} ${activePersona.ttsStylePrompt}`,
+        stylePrompt: activePersona.ttsStylePrompt,
         ttsModel: activeSettings.ttsModel,
-        speechRate: voiceProfile.speechRate * voiceSpeed,
-        pitch: voiceProfile.pitch,
+        speechRate: voiceSpeed,
+        pitch: activePersona.pitch ?? (activePersona.gender === 'female' ? 1.14 : 0.76),
         gender: activePersona.gender,
-        speechEngine: 'native_neural',
-        preferGeminiNeural: false,
+        speechEngine: activeSettings.speechEngine,
+        preferGeminiNeural: activeSettings.useServerGeminiTts,
         signal: controller.signal,
         onAudioElement: (el) => {
           audioRef.current = el;
@@ -653,25 +635,8 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
 
     try {
       const interfaceDomain = mapScreenToAiInterfaceDomain(activeScreen);
-      const localResult = pendingImg
-        ? null
-        : localAiRef.current.processUserMessage(displayPrompt);
       let data;
-      if (localResult && localResult.intent !== 'UNKNOWN') {
-        data = {
-          reply: localResult.text,
-          spokenReply: localResult.text.slice(0, 480),
-          matches: [],
-          suggestedActions: [],
-          followUpChips: localResult.suggestions,
-        };
-      } else if (effectiveMode === 'voice_chat' && interfaceDomain === 'storefront' && !pendingImg) {
-        data = await converseWithKanzVoice(displayPrompt, {
-          personaId: activePersona.id,
-          profileId: voiceProfileId,
-          history: historyPayload,
-        });
-      } else if (interfaceDomain === 'business_erp') {
+      if (interfaceDomain === 'business_erp') {
         data = await businessErpAiLib.askErpAdvisor({
           prompt: displayPrompt,
           personaId: activePersona.id,
@@ -729,9 +694,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
           : undefined,
         followUpChips: Array.isArray(data.followUpChips)
           ? data.followUpChips
-          : Array.isArray(data.suggestions)
-            ? data.suggestions
-            : undefined,
+          : undefined,
         generatedTitle: data.generatedTitle,
         generatedDescription: data.generatedDescription,
         promoOfferText: data.promoOfferText,
@@ -745,11 +708,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
           text: payload.reply,
           payload,
         },
-      ]);
-      void saveKanzVoiceSession(voiceSessionIdRef.current, [
-        ...historyPayload,
-        { role: 'user', text: displayPrompt },
-        { role: 'model', text: payload.reply },
       ]);
       void speakArabic(payload.spokenReply || payload.reply);
     } catch (err) {
@@ -778,7 +736,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
     setErrorMsg('');
     if (isListening && recognitionRef.current) {
       recognitionRef.current.stop();
-      voiceManagerRef.current.playChime('listen_end');
       setIsListening(false);
       setMood('IDLE');
       return;
@@ -819,7 +776,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
       recognitionRef.current = rec;
       setIsListening(true);
       setMood('LISTENING');
-      voiceManagerRef.current.playChime('listen_start');
       rec.start();
     } catch {
       setIsListening(false);
@@ -881,16 +837,17 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
     currencyConfig: DEFAULT_CURRENCY_CONFIG,
   };
 
-  if (liveOpen && currentUser && !assistantDisabledForUser) {
+  if (liveOpen) {
     return (
       <LiveAssistantPanel
-        currentUser={currentUser}
+        currentUser={effectiveUser}
         governorates={governorates}
         config={effectiveLiveConfig}
         activeCurrency={activeCurrency}
         aiSettings={aiSettings}
         onStateMutated={onStateMutated}
         onInspectOrder={onInspectOrder}
+        onSelectMatch={onSelectMatch}
         onNavigateSection={(sec) => {
           onNavigateSection?.(sec);
         }}
@@ -909,38 +866,21 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
       >
         <button
           type="button"
+          data-testid="kanz-live-launcher-btn"
           onClick={() => {
-            setLiveOpen(false);
-            setExpanded(true);
+            stopSpeaking();
+            setExpanded(false);
+            setLiveOpen(true);
           }}
-          aria-label="فتح رفيق كنز اليمن الذكي"
-          className="group flex items-center justify-center sm:justify-start gap-2 w-11 h-11 sm:w-auto sm:h-auto sm:pl-3 sm:pr-1.5 sm:py-1 bg-[#121619]/92 hover:bg-[#1E252A] text-white border border-[#D4A459]/45 rounded-full sm:rounded-2xl shadow-lg backdrop-blur-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+          aria-label="فتح المساعد لايف والرفيق الذكي"
+          className="group flex items-center gap-2 px-3.5 h-11 bg-gradient-to-l from-[#0E7C5B] to-[#044732] hover:from-[#0B6449] hover:to-[#033726] text-white border border-emerald-300/40 rounded-full sm:rounded-2xl shadow-2xl text-xs font-bold cursor-pointer transition-all hover:scale-105 backdrop-blur-md"
         >
-          <CompanionMascotSvg mood={mood} size={30} />
-          <div className="hidden sm:block text-right leading-tight">
-            <div className="text-[11px] font-bold flex items-center gap-1 whitespace-nowrap">
-              <span>{activePersona.name}</span>
-              <Sparkles className="w-3 h-3 text-[#D4A459]" />
-            </div>
-          </div>
+          <Radio className="w-4 h-4 animate-pulse text-amber-300 shrink-0" />
+          <span className="font-black whitespace-nowrap">كنز لايف</span>
+          <span className="hidden sm:inline text-[11px] text-emerald-100 font-medium whitespace-nowrap">
+            · {activePersona.name}
+          </span>
         </button>
-
-        {currentUser && !assistantDisabledForUser && (
-          <button
-            type="button"
-            data-testid="kanz-live-launcher-btn"
-            onClick={() => {
-              stopSpeaking();
-              setExpanded(false);
-              setLiveOpen(true);
-            }}
-            aria-label="فتح وضع المساعد لايف لإتمام المهام"
-            className="flex items-center gap-1.5 px-2.5 h-10 sm:h-auto sm:py-1.5 bg-[#0E7C5B] hover:bg-[#0B6449] text-white border border-white/25 rounded-full sm:rounded-2xl shadow-lg text-[11px] font-extrabold cursor-pointer transition-colors"
-          >
-            <Radio className="w-3.5 h-3.5 animate-pulse shrink-0" />
-            <span className="hidden sm:inline whitespace-nowrap">لايف</span>
-          </button>
-        )}
       </div>
     );
   }
@@ -976,7 +916,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
               type="button"
               onClick={() => {
                 stopSpeaking();
-                localAiRef.current.resetContext();
                 setHistory([]);
                 setErrorMsg('');
               }}
@@ -1090,26 +1029,6 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
               </select>
             </div>
           )}
-
-          <div className="px-3 py-1.5 bg-[#F7F6F2] border-t border-[#ECE9E1] flex items-center justify-between gap-2 text-[11px]">
-            <label htmlFor="companion-voice-profile" className="font-bold text-[#4B5563] shrink-0">
-              نبرة الرد:
-            </label>
-            <select
-              id="companion-voice-profile"
-              value={voiceProfileId}
-              onChange={(event) => {
-                const nextProfile = event.target.value as KanzVoiceProfileId;
-                setVoiceProfileId(nextProfile);
-                try { window.localStorage.setItem('kanz_voice_profile_v1', nextProfile); } catch {}
-              }}
-              className="flex-1 min-w-0 px-2 py-1 bg-white border border-[#D1CEC5] rounded-lg text-[11px] font-semibold text-[#121619]"
-            >
-              {Object.values(KANZ_VOICE_PROFILES).map((profile) => (
-                <option key={profile.id} value={profile.id}>{profile.label}</option>
-              ))}
-            </select>
-          </div>
 
           {/* Voice Speed Selector (محدد سرعة الصوت) */}
           <div className="px-3 py-1.5 bg-[#FAF9F6] border-t border-[#ECE9E1] flex items-center justify-between gap-2 text-[11px]">

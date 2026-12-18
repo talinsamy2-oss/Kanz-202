@@ -18,6 +18,11 @@ export interface SovereignTrainingSummary {
   indexedDocumentsCount: number;
   trainingRulesTotal: number;
   trainingRulesActive: number;
+  geminiTrainedRulesCount?: number;
+  personasCount?: number;
+  activePersonaName?: string;
+  storesCount?: number;
+  productsCount?: number;
   capabilities: string[];
 }
 
@@ -121,7 +126,7 @@ export const adminOpsAiLib = {
       headers: readAiClientAuthHeaders(),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر جلب قواعد التدريب للنموذج السيادي.');
     }
     return extractEntries(data);
@@ -135,7 +140,7 @@ export const adminOpsAiLib = {
       body: JSON.stringify(input),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حفظ قاعدة التدريب السيادية.');
     }
     const entries = extractEntries(data);
@@ -153,7 +158,7 @@ export const adminOpsAiLib = {
       body: JSON.stringify(patch),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر تحديث قاعدة التدريب السيادية.');
     }
     return extractEntries(data);
@@ -166,7 +171,7 @@ export const adminOpsAiLib = {
       headers: readAiClientAuthHeaders(),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حذف قاعدة التدريب السيادية.');
     }
     return extractEntries(data);
@@ -187,13 +192,77 @@ export const adminOpsAiLib = {
       body: JSON.stringify(options || {}),
     });
     const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload;
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error(data.error || 'تعذر تحميل حزمة القواعد التدريبية الشاملة.');
     }
     return {
       entries: extractEntries(data),
       addedCount: Number(data.addedCount || 0),
       updatedCount: Number(data.updatedCount || 0),
+    };
+  },
+
+  async trainSovereignFromGeminiLive(options?: {
+    domainScope?: AiInterfaceDomain | 'all';
+    overwriteExisting?: boolean;
+    customTrainingRequest?: string;
+  }): Promise<{
+    entries: SovereignTrainingEntry[];
+    addedCount: number;
+    updatedCount: number;
+    personasRepaired: number;
+    source: 'gemini_live_distilled' | 'live_catalog_curriculum';
+    modelUsed: string;
+    geminiErrorNote?: string;
+    summary?: SovereignTrainingSummary;
+  }> {
+    const res = await fetch('/api/ai/sovereign-training/train-from-gemini', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(options || {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload & {
+      source?: 'gemini_live_distilled' | 'live_catalog_curriculum';
+      modelUsed?: string;
+      personasRepaired?: number;
+      geminiErrorNote?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تنفيذ التدريب الشامل من قوقل جيمناي لايف.');
+    }
+    return {
+      entries: extractEntries(data),
+      addedCount: Number(data.addedCount || 0),
+      updatedCount: Number(data.updatedCount || 0),
+      personasRepaired: Number(data.personasRepaired || 0),
+      source: data.source || 'live_catalog_curriculum',
+      modelUsed: String(data.modelUsed || 'kanz-sovereign-arabic-v1'),
+      geminiErrorNote: data.geminiErrorNote,
+      summary: data.summary,
+    };
+  },
+
+  async repairVoicePersonas(): Promise<{
+    repairedCount: number;
+    addedBuiltInsCount: number;
+  }> {
+    const res = await fetch('/api/ai/voices/repair', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      repairedCount?: number;
+      addedBuiltInsCount?: number;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تصحيح الشخصيات الصوتية.');
+    }
+    return {
+      repairedCount: Number(data.repairedCount || 0),
+      addedBuiltInsCount: Number(data.addedBuiltInsCount || 0),
     };
   },
 
@@ -209,7 +278,7 @@ export const adminOpsAiLib = {
     const data = (await res.json().catch(() => ({}))) as Partial<PrivateAiProbeResponse> & {
       error?: string;
     };
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error(
         data.error || 'تعذر اختبار استجابة النموذج السيادي.'
       );

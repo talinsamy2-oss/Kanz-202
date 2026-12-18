@@ -218,7 +218,7 @@ export async function invokePrivateAiChat(params: {
     text?: string;
   };
 
-  if (upstream.ok === false) {
+  if (!upstream.ok) {
     const errDetail =
       typeof data.error === 'string'
         ? data.error
@@ -281,7 +281,7 @@ export async function invokePrivateAiMediaImage(params: {
     mimeType?: string;
   };
 
-  if (upstream.ok === false) {
+  if (!upstream.ok) {
     const errDetail =
       typeof data.error === 'string'
         ? data.error

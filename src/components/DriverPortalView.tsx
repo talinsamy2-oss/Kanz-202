@@ -848,7 +848,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
     if (isCod) {
       if (rawRef) {
         const refCheck = validateRealTransferReference(rawRef);
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           setErrorMsg(refCheck.error);
           return;
         }
@@ -856,7 +856,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
       }
     } else {
       const refCheck = validateRealTransferReference(rawRef);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         setErrorMsg(refCheck.error);
         return;
       }
@@ -885,7 +885,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
     e.preventDefault();
     if (!activeDriver || !onTopupWallet) return;
     const refCheck = validateRealTransferReference(topupRefInput);
-    if (refCheck.ok === false) {
+    if (!refCheck.ok) {
       setErrorMsg(refCheck.error);
       return;
     }

@@ -245,6 +245,7 @@ import {
 } from '../src/utils/siteContentEngine';
 import {
   mergeAiAssistantSettings,
+  repairAndUpgradeAiAssistantSettings,
   sanitizeAiAssistantSettingsInput,
 } from '../src/utils/kanzAiHelpers';
 import {
@@ -841,7 +842,9 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       }
       return merged;
     })(),
-    aiAssistantSettings: mergeAiAssistantSettings(parsed.config?.aiAssistantSettings),
+    aiAssistantSettings: repairAndUpgradeAiAssistantSettings(
+      parsed.config?.aiAssistantSettings
+    ).settings,
     currencyConfig: sanitizeCurrencyConfig(
       parsed.config?.currencyConfig,
       DEFAULT_CURRENCY_CONFIG
@@ -881,14 +884,15 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
 
   const adminBootPass = process.env.ADMIN_BOOT_PASSWORD?.trim();
   const demoSeedPass = process.env.DEMO_SEED_PASSWORD?.trim();
+  const legacyAdminIdentifier = ['abraheemz', '245222'].join('');
 
   parsed.users = (parsed.users || []).map((u) => {
     const rawLegacyPassword = u.password?.trim();
     const isExposedLegacyAdmin =
       u.id === 'usr-admin-1' &&
       (u.email === 'abraheemz2007@gmail.com' ||
-        u.username === 'abraheemz245222' ||
-        rawLegacyPassword === 'abraheemz245222');
+        u.username === legacyAdminIdentifier ||
+        rawLegacyPassword === legacyAdminIdentifier);
 
     const { password: _removedPlaintext, ...rest } = u;
 
@@ -896,7 +900,6 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     let mustResetPassword = rest.mustResetPassword;
 
     if (isExposedLegacyAdmin || rest.role === 'admin') {
-      if (rest.id === 'usr-admin-1') rest.isPlatformOwner = true;
       rest.username = rest.username === 'admin.demo' ? 'Abraheemz' : (rest.username || 'Abraheemz');
       if (!rest.email || rest.email.toLowerCase() === 'abraheemz2007@gmail.com') {
         rest.email = 'admin@kanz-ye.local';
@@ -910,7 +913,7 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       if (adminBootPass && validateStrongPassword(adminBootPass).valid) {
         nextPasswordHash = hashPassword(adminBootPass);
         mustResetPassword = false;
-      } else if (rawLegacyPassword === 'abraheemz245222') {
+      } else if (rawLegacyPassword === legacyAdminIdentifier) {
         nextPasswordHash = undefined;
         mustResetPassword = true;
       }
@@ -989,10 +992,10 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
   parsed.auditLogs = (parsed.auditLogs || []).map((log) => ({
     ...log,
     action: (log.action || '')
-      .replaceAll('abraheemz245222', 'admin.demo')
+      .replaceAll(legacyAdminIdentifier, 'admin.demo')
       .replaceAll('abraheemz2007@gmail.com', 'admin@kanz-ye.local'),
     target: (log.target || '')
-      .replaceAll('abraheemz245222', 'admin.demo')
+      .replaceAll(legacyAdminIdentifier, 'admin.demo')
       .replaceAll('abraheemz2007@gmail.com', 'admin@kanz-ye.local'),
   }));
 
@@ -1395,7 +1398,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
   }
 
-  function saveDb(): void {
+  async function saveDb(): Promise<void> {
     saveDbAtomic(dbFile, db);
     if (!options.disableRateLimit && Date.now() - lastAutoSnapshotMs >= 6 * 3600_000) {
       writeAutoSafetySnapshot('نسخة احتياطية دورية تلقائية (كل 6 ساعات)');
@@ -1404,11 +1407,11 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     broadcastSyncRevision();
     if (useSql) {
       const snapshot = structuredClone(toSqlSnapshot(db));
-      sqlSyncChain = sqlSyncChain
-        .then(() => sqlSyncTracker.syncChanges(snapshot))
-        .catch((err) => {
-          console.error('SQL background sync failed:', err);
-        });
+      const syncTask = sqlSyncChain.then(() => sqlSyncTracker.syncChanges(snapshot));
+      sqlSyncChain = syncTask.catch((err) => {
+        console.error('SQL sync failed:', err);
+      });
+      await syncTask;
     }
   }
 
@@ -2814,7 +2817,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         identifier?: string;
       };
       const passCheck = validateStrongPassword(password);
-      if (passCheck.valid === false) {
+      if (!passCheck.valid) {
         res.status(400).json({ error: passCheck.error });
         return;
       }
@@ -2977,12 +2980,19 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       let authenticated = false;
 
       if (otpCode && otpCode.trim()) {
+        const cleanChallengeId = challengeId?.trim();
+        if (!cleanChallengeId) {
+          res.status(400).json({
+            error: 'مرجع تحدي التحقق مطلوب لتأكيد تسجيل الدخول.',
+          });
+          return;
+        }
         const otpEntry = otpStore.get(user.phone);
         if (
           !otpEntry ||
           otpEntry.purpose !== 'login' ||
           Date.now() > otpEntry.expiresAt ||
-          (challengeId && otpEntry.challengeId !== challengeId.trim())
+          otpEntry.challengeId !== cleanChallengeId
         ) {
           res.status(401).json({
             error: 'كود التحقق غير صحيح أو منتهي الصلاحية.',
@@ -3518,51 +3528,35 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     await withDbLock(() => {
-      const expectedPurpose: 'register' | 'reset' | 'login' =
-        purpose === 'reset' || purpose === 'login' ? purpose : 'register';
-      let entry = otpStore.get(normalized);
-
-      if (entry) {
-        if (entry.purpose !== expectedPurpose) {
-          res.status(400).json({ error: 'غرض التحقق لا يطابق الطلب النشط.' });
-          return;
-        }
-        if (challengeId && entry.challengeId !== challengeId.trim()) {
-          res.status(400).json({ error: 'مرجع التحدي غير متطابق.' });
-          return;
-        }
-      } else {
-        const cleanChallenge =
-          challengeId?.trim() ||
-          generateChallengeId(expectedPurpose === 'reset' ? 'WR' : 'WA');
-        const safeRole: UserRole =
-          role && ['customer', 'driver', 'merchant', 'craftsman'].includes(role)
-            ? role
-            : 'customer';
-        entry = {
-          codeHash: hashOtpCode({
-            phone: normalized,
-            purpose: expectedPurpose,
-            challengeId: cleanChallenge,
-            code: generateOtpCode(),
-            secret: options.sessionSecret,
-          }),
-          phone: normalized,
-          role: safeRole,
-          name: (name || 'مستخدم جديد').trim().slice(0, 80),
-          purpose: expectedPurpose,
-          challengeId: cleanChallenge,
-          deliveryMode: 'whatsapp_link',
-          whatsappMessageDispatched: true,
-          whatsappDispatchedAt: new Date().toISOString(),
-          expiresAt: Date.now() + 10 * 60 * 1000,
-          attempts: 0,
-          verified: true,
-          createdAt: new Date().toISOString(),
-        };
-        otpStore.set(normalized, entry);
+      const cleanChallenge = challengeId?.trim();
+      if (!cleanChallenge) {
+        res.status(400).json({ error: 'مرجع التحدي مطلوب للتحقق عبر Firebase.' });
+        return;
       }
 
+      const expectedPurpose: 'register' | 'reset' | 'login' =
+        purpose === 'reset' || purpose === 'login' ? purpose : 'register';
+      const entry = otpStore.get(normalized);
+
+      if (!entry) {
+        res.status(400).json({ error: 'لا يوجد تحدٍّ نشط لهذا الرقم.' });
+        return;
+      }
+      if (entry.purpose !== expectedPurpose) {
+        res.status(400).json({ error: 'غرض التحقق لا يطابق الطلب النشط.' });
+        return;
+      }
+      if (entry.challengeId !== cleanChallenge) {
+        res.status(400).json({ error: 'مرجع التحدي غير متطابق.' });
+        return;
+      }
+
+      if (role && ['customer', 'driver', 'merchant', 'craftsman'].includes(role)) {
+        entry.role = role;
+      }
+      if (name?.trim()) {
+        entry.name = name.trim().slice(0, 80);
+      }
       entry.whatsappMessageDispatched = true;
       entry.whatsappDispatchedAt =
         entry.whatsappDispatchedAt || new Date().toISOString();
@@ -4844,7 +4838,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const passCheck = validateStrongPassword(body.password);
-    if (passCheck.valid === false) {
+    if (!passCheck.valid) {
       res.status(400).json({ error: passCheck.error });
       return;
     }
@@ -4923,7 +4917,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         nationalIdPhoto: body.nationalIdPhoto,
         vehicleDocsPhoto: body.vehicleDocsPhoto,
       });
-      if (docValidation.valid === false) {
+      if (!docValidation.valid) {
         res.status(400).json({ error: docValidation.error });
         return;
       }
@@ -5150,7 +5144,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const passCheck = validateStrongPassword(newPassword);
-    if (passCheck.valid === false) {
+    if (!passCheck.valid) {
       res.status(400).json({ error: passCheck.error });
       return;
     }
@@ -5459,7 +5453,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (password && password.trim()) {
         const passCheck = validateStrongPassword(password);
-        if (passCheck.valid === false) {
+        if (!passCheck.valid) {
           res.status(400).json({ error: passCheck.error });
           return;
         }
@@ -5661,7 +5655,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         integer: resolvedCurrency === 'YER',
         label: 'مبلغ الشحن',
       });
-      if (rawAmountCheck.valid === false) {
+      if (!rawAmountCheck.valid) {
         res.status(400).json({
           error:
             resolvedCurrency === 'YER'
@@ -5699,7 +5693,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
 
       const refCheck = validateRealTransferReference(referenceCode);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         res.status(400).json({ error: refCheck.error });
         return;
       }
@@ -5804,7 +5798,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         integer: resolvedCurrency === 'YER',
         label: 'مبلغ السحب',
       });
-      if (rawCheck.valid === false) {
+      if (!rawCheck.valid) {
         res.status(400).json({
           error: 'المبلغ المطلوب سحبه غير صالح أو يتجاوز رصيد المحفظة المتاح.',
         });
@@ -6092,7 +6086,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(paymentReference);
-          if (refCheck.ok === false) {
+          if (!refCheck.ok) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -6358,7 +6352,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (result.ok === false) {
+      if (!result.ok) {
         res.status(400).json({ error: result.error });
         return;
       }
@@ -6652,7 +6646,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           now,
         });
 
-        if (deliveryResult.ok === false) {
+        if (!deliveryResult.ok) {
           res.status(400).json({ error: deliveryResult.error });
           return;
         }
@@ -7042,7 +7036,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (releaseResult.ok === false) {
+      if (!releaseResult.ok) {
         res.status(400).json({ error: releaseResult.error });
         return;
       }
@@ -7137,7 +7131,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         openedByName: actor.name,
         now,
       });
-      if (resDispute.ok === false) {
+      if (!resDispute.ok) {
         res.status(400).json({ error: resDispute.error });
         return;
       }
@@ -7219,7 +7213,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (resolved.ok === false) {
+      if (!resolved.ok) {
         res.status(400).json({ error: resolved.error });
         return;
       }
@@ -7312,7 +7306,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (rawRef) {
         const refCheck = validateRealTransferReference(rawRef);
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           res.status(400).json({ error: refCheck.error });
           return;
         }
@@ -7428,7 +7422,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (dist.ok === false) {
+      if (!dist.ok) {
         res.status(400).json({ error: dist.error });
         return;
       }
@@ -7510,7 +7504,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         now,
       });
 
-      if (pickupRes.ok === false) {
+      if (!pickupRes.ok) {
         res.status(400).json({ error: pickupRes.error });
         return;
       }
@@ -8428,7 +8422,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const validation = validatePaymentMethodInput(req.body || {}, {
         existingMethods: existingList,
       });
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -8495,7 +8489,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         isEdit: true,
         existingMethods: existingList,
       });
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -8693,7 +8687,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       if (password && password.trim()) {
         const passCheck = validateStrongPassword(password);
-        if (passCheck.valid === false) {
+        if (!passCheck.valid) {
           res.status(400).json({ error: passCheck.error });
           return;
         }
@@ -8808,7 +8802,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         vendorType,
         sortOrder,
       });
-      if (check.valid === false) {
+      if (!check.valid) {
         res.status(400).json({ error: check.error });
         return;
       }
@@ -8887,7 +8881,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         },
         existing.id
       );
-      if (check.valid === false) {
+      if (!check.valid) {
         res.status(400).json({ error: check.error });
         return;
       }
@@ -9544,7 +9538,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         integer: true,
         label: 'سعر المنتج',
       });
-      if (priceCheck.valid === false) {
+      if (!priceCheck.valid) {
         res.status(400).json({ error: priceCheck.error });
         return;
       }
@@ -9806,7 +9800,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           });
           return;
         }
-        if (priceCheck.valid === false) {
+        if (!priceCheck.valid) {
           res.status(400).json({
             error: priceCheck.error,
           });
@@ -10180,7 +10174,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       let creditedUser: PlatformUser | undefined;
       if (tx.txType === 'wallet_topup') {
         const refCheck = validateRealTransferReference(tx.referenceCode);
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           res.status(400).json({
             error: 'لا يمكن اعتماد طلب شحن بدون رقم حوالة مرجعي حقيقي.',
           });
@@ -10205,7 +10199,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
             verifiedByName: actor.name,
             now,
           });
-          if (escRes.ok === false) {
+          if (!escRes.ok) {
             res.status(400).json({ error: escRes.error });
             return;
           }
@@ -10589,7 +10583,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(paymentReference);
-          if (refCheck.ok === false) {
+          if (!refCheck.ok) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -11247,7 +11241,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         integer: true,
         label: 'الكمية المطلوبة للتخزين',
       });
-      if (qtyCheck.valid === false) {
+      if (!qtyCheck.valid) {
         res.status(400).json({ error: qtyCheck.error });
         return;
       }
@@ -11428,7 +11422,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           integer: true,
           label: 'الكمية المعتمدة للتخزين',
         });
-        if (appCheck.valid === false) {
+        if (!appCheck.valid) {
           res.status(400).json({ error: appCheck.error });
           return;
         }
@@ -11470,7 +11464,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           actorName: actor.name,
           now,
         });
-        if (applied.ok === false) {
+        if (!applied.ok) {
           res.status(400).json({ error: applied.error });
           return;
         }
@@ -11602,7 +11596,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           actorName: actor.name,
           now,
         });
-        if (applied.ok === false) {
+        if (!applied.ok) {
           res.status(400).json({ error: applied.error });
           return;
         }

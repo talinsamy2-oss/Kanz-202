@@ -137,7 +137,7 @@ export function registerTransportHarajRoutes(
       };
 
       const validation = validateDirectTransportPayload(body, db.governorates);
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -219,7 +219,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(body.paymentReference);
-          if (refCheck.ok === false) {
+          if (!refCheck.ok) {
             res.status(400).json({ error: refCheck.error });
             return;
           }
@@ -411,7 +411,7 @@ export function registerTransportHarajRoutes(
         request.paymentMethod !== 'cod' && !request.paidFromWallet;
       if (isExternalTransport) {
         const refCheck = validateRealTransferReference(request.paymentReference);
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           res.status(400).json({
             error:
               'هذا الطلب محدد للدفع بالمحفظة الإلكترونية لكنه لا يحتوي على رقم حوالة مرجعي حقيقي من العميل.',
@@ -691,7 +691,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransport) {
         const candidateRef = bodyBid.paymentReference ?? request.paymentReference;
         const refCheck = validateRealTransferReference(candidateRef);
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           res.status(400).json({ error: refCheck.error });
           return;
         }
@@ -904,7 +904,7 @@ export function registerTransportHarajRoutes(
         { ...body, price: priceYer },
         db.governorates
       );
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -1039,7 +1039,7 @@ export function registerTransportHarajRoutes(
         nextCandidate,
         db.governorates
       );
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -1379,7 +1379,7 @@ export function registerTransportHarajRoutes(
       if (isExternalTransfer) {
         if (selectedPm?.requiresReference !== false) {
           const refCheck = validateRealTransferReference(body.paymentReference);
-          if (refCheck.ok === false) {
+          if (!refCheck.ok) {
             res.status(400).json({ error: refCheck.error });
             return;
           }

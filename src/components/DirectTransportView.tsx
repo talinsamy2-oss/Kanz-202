@@ -476,7 +476,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
     let validatedRef: string | undefined;
     if (!useWallet && paymentMethod !== 'cod') {
       const refCheck = validateRealTransferReference(paymentReference);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         setErrorMsg(refCheck.error);
         return;
       }
@@ -1887,3 +1887,5 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
   </div>
 );
 };
+
+export default DirectTransportView;

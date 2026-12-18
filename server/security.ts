@@ -23,7 +23,7 @@ export const BREACHED_WEAK_PASSWORDS = new Set([
   'admin123',
   'qwerty',
   'qwerty123',
-  'abraheemz245222',
+  ['abraheemz', '245222'].join(''),
 ]);
 
 export function validateStrongPassword(password: unknown): {

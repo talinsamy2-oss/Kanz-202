@@ -10,7 +10,12 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 setLogLevel('error');
 
-const app = initializeApp(firebaseConfig);
+const runtimeConfig = {
+  ...firebaseConfig,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+};
+
+const app = initializeApp(runtimeConfig);
 export const db = initializeFirestore(
   app,
   {

@@ -14,6 +14,7 @@ import {
   buildCatalogSummaryForAi,
   buildTtsStyleDirective,
   parseAiAssistantJson,
+  repairAndUpgradeAiAssistantSettings,
   resolveActiveAiPersona,
   sanitizeAiConversationHistory,
   sanitizeAiPromptText,
@@ -21,6 +22,7 @@ import {
   validateAiImageAttachment,
   type AiAssistantMode,
 } from '../src/utils/kanzAiHelpers';
+import { YEMEN_GOVERNORATES } from '../src/data/yemenLocations';
 import {
   PRODUCT_AI_IMAGE_MODEL,
   PRODUCT_AI_VIDEO_MODEL,
@@ -64,6 +66,7 @@ import {
   resolveRoutingDecisionForDomain,
 } from './privateAiEngine';
 import {
+  mergeTrainedRulesBatch,
   sanitizeSovereignTrainingInput,
   type SovereignTrainingInput,
 } from '../src/lib/ai/sovereignNlpCore';
@@ -77,9 +80,9 @@ import {
   SOVEREIGN_MODEL_ID,
 } from './sovereignAiEngine';
 import {
-  auditKanzResonance,
-  formatKanzSpeech,
-} from '../src/lib/ai/kanzResonanceCore';
+  formatReplyForVoiceSpeech,
+  runLahgtnaVoiceCalibrationAudit,
+} from '../src/lib/ai/lahgtnaOmniVoiceCore';
 import {
   DEFAULT_CURRENCY_CONFIG,
   sanitizeCurrencyConfig,
@@ -684,7 +687,7 @@ async function resolveInteractionVideoBytes(
       },
       signal: AbortSignal.timeout(60_000),
     });
-    if (dlRes.ok === false) {
+    if (!dlRes.ok) {
       throw new Error(`VIDEO_DOWNLOAD_HTTP_${dlRes.status}`);
     }
     const arrBuf = await dlRes.arrayBuffer();
@@ -1065,7 +1068,7 @@ export function registerAiRoutes({
       dbSecret: db.privateAiSecret,
     });
     const aiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
-    const voiceCalibration = auditKanzResonance();
+    const voiceCalibration = runLahgtnaVoiceCalibrationAudit();
     res.json({
       aiConfigured,
       geminiTtsAvailable: aiConfigured && settings.useServerGeminiTts !== false,
@@ -1081,9 +1084,9 @@ export function registerAiRoutes({
       activePersonaName: persona.name,
       activeVoiceName: voiceName,
       activeDialect: dialect,
-      speechEngine: settings.speechEngine || 'kanz_resonance',
+      speechEngine: settings.speechEngine || 'auto_hybrid',
       voiceLibraries: {
-        engine: 'Kanz Resonance',
+        engine: 'Lahgtna-OmniVoice',
         calibration: voiceCalibration,
       },
       sovereignSummary: getSovereignModelSummary(db),
@@ -1301,6 +1304,328 @@ export function registerAiRoutes({
     });
   });
 
+  function buildLiveCatalogDistilledRules(database: PlatformDatabase): SovereignTrainingInput[] {
+    const currencyCfg = sanitizeCurrencyConfig(
+      database.config?.currencyConfig,
+      DEFAULT_CURRENCY_CONFIG
+    );
+    const repaired = repairAndUpgradeAiAssistantSettings(
+      database.config?.aiAssistantSettings
+    ).settings;
+    const activeStores = (database.stores || []).filter((s) => s.isOpen !== false);
+    const topStoresText = activeStores
+      .slice(0, 6)
+      .map((s) => `${s.name} (${s.category} - ${s.governorate})`)
+      .join('، ');
+    const topProductsText = (database.products || [])
+      .slice(0, 8)
+      .map((p) => `${p.title} (${p.price} ر.ي)`)
+      .join('، ');
+    const activeWallets = (database.config?.paymentMethods || [])
+      .filter((pm) => pm.active)
+      .map((pm) => pm.nameAr)
+      .join('، ');
+    const personasList = repaired.personas
+      .map((p) => `${p.name} [${YEMENI_DIALECT_LABELS[p.dialect]?.labelAr || p.dialect}]`)
+      .join('، ');
+
+    return [
+      {
+        domain: 'storefront',
+        questionOrPrompt: 'ما هي المتاجر والمنتجات المتوفرة حالياً في قاعدة بيانات كنز اليمن؟',
+        triggerKeywords: ['المتاجر الحالية', 'المنتجات المتوفرة', 'كتالوج', 'سوق كنز', 'كم متجر'],
+        suggestedTitle: 'خريطة المتاجر والمنتجات الحية في كنز اليمن',
+        answerTemplate: `تضم قاعدة بيانات كنز اليمن حالياً ${activeStores.length} متجراً ومنشأة نشطة و${(database.products || []).length} منتجاً وخدمة عبر ${YEMEN_GOVERNORATES.length} محافظة يمنية. أبرز المتاجر: ${topStoresText || 'متاجر العسل والبن والتقنية والحرفيين'}. ومن أبرز السلع: ${topProductsText || 'البن اليمني، العسل الدوعني، مستلزمات الطاقة والأجهزة'}.`,
+        promoHint: 'شحن مضمون وضمان فحص الصندوق لمدة 24 ساعة.',
+        priority: 94,
+        active: true,
+      },
+      {
+        domain: 'all',
+        questionOrPrompt: 'كيف تتكامل قدرات قوقل جيمناي لايف مع النموذج السيادي المحلي؟',
+        triggerKeywords: ['جيمناي لايف', 'تكامل لايف', 'المساعد المباشر', 'أدوات لايف', 'صوت مباشر'],
+        suggestedTitle: 'منظومة التكامل بين جيمناي لايف والنموذج السيادي',
+        answerTemplate: `يدعم مساعد كنز لايف 14 أداة تنفيذية صوتية (ملخص المستجدات، تصفح السلع، مسودات الشراء والحجز والنقل المباشر، شحن المحفظة، جدولة المواعيد، تسعير الحرفيين، تجهيز طلبات التجار، تذكير الدفع اللطيف)، وتُقطّر قواعده ومعرفته إلى النموذج السيادي المستقل (${getSovereignModelSummary(database).modelId}) ليعمل محلياً بأقل تكلفة وبخصوصية تامة.`,
+        priority: 95,
+        active: true,
+      },
+      {
+        domain: 'admin_ops',
+        questionOrPrompt: 'ما هي الشخصيات الصوتية المعايرة وإعدادات اللهجات اليمنية المعتمدة؟',
+        triggerKeywords: ['الشخصيات الصوتية', 'لهجات صوتية', 'عدنية', 'صنعانية', 'حضرمية', 'تعزية', 'لاهجتنا'],
+        suggestedTitle: 'سجل الشخصيات الصوتية الثماني ومكتبة Lahgtna-OmniVoice',
+        answerTemplate: `تمت معايرة 8 شخصيات يمنية أصلية متصلة بـ 10 قوالب صوتية (رجل + فتاة في 5 لهجات): ${personasList}. كما تعمل آلية الإصلاح التلقائي على حماية تطابق الجنس واللهجة وسرعة النطق وطبقة الصوت عبر السحابة والمحرك المحلي.`,
+        priority: 93,
+        active: true,
+      },
+      {
+        domain: 'all',
+        questionOrPrompt: 'ما هي المحافظ وطرق الدفع والعمولات وأسعار الصرف المفعّلة اليوم؟',
+        triggerKeywords: ['طرق الدفع', 'العمولات', 'أسعار الصرف', 'المحافظ المعتمدة', 'الدفع عند الاستلام'],
+        suggestedTitle: 'دليل المحافظ الرسمية والعمولات وأسعار الصرف المعتمدة',
+        answerTemplate: `طرق الدفع المفعّلة حالياً: ${activeWallets || 'الدفع عند الاستلام ومحافظ جيب وجوالي وون كاش وكريمي'}. أسعار الصرف المرجعية: 1 ر.س = ${currencyCfg.ratesToBaseYer.SAR} ر.ي · 1 دولار = ${currencyCfg.ratesToBaseYer.USD} ر.ي · 1 درهم = ${currencyCfg.ratesToBaseYer.AED} ر.ي. عمولة المتاجر ${database.config.merchantCommissionPercent}% والحرفيين ${database.config.craftsmanCommissionPercent}% والسائقين ${database.config.driverDeliveryCommissionPercent}%.`,
+        priority: 92,
+        active: true,
+      },
+    ];
+  }
+
+  app.post('/api/ai/sovereign-training/train-from-gemini', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (
+      actor.role !== 'admin' &&
+      actor.role !== 'staff' &&
+      !hasPermission(actor, 'admin_dashboard') &&
+      !hasPermission(actor, 'manage_security')
+    ) {
+      res.status(403).json({
+        error: 'التدريب الشامل للنموذج السيادي من جيمناي لايف مخصص للإدارة فقط.',
+      });
+      return;
+    }
+
+    if (!checkRateLimit(req, res, 'ai-sovereign-gemini-train', 8, 60_000, actor.id)) {
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      domainScope?: AiInterfaceDomain | 'all';
+      overwriteExisting?: boolean;
+      customTrainingRequest?: string;
+    };
+    const customTrainingRequest = typeof body.customTrainingRequest === 'string' ? body.customTrainingRequest.trim() : '';
+    const validDomains = new Set<string>([
+      'all',
+      'storefront',
+      'merchant_catalog',
+      'craftsman_services',
+      'business_erp',
+      'media_studio',
+      'admin_ops',
+    ]);
+    const domainScope =
+      typeof body.domainScope === 'string' && validDomains.has(body.domainScope)
+        ? (body.domainScope as AiInterfaceDomain | 'all')
+        : 'all';
+
+    // Step 1: Build rich live platform context for Gemini distillation
+    const repairedVoicesInfo = repairAndUpgradeAiAssistantSettings(
+      db.config?.aiAssistantSettings
+    );
+    const liveDistilledRules = buildLiveCatalogDistilledRules(db);
+    let geminiDistilledRules: SovereignTrainingInput[] = [];
+    let source: 'gemini_live_distilled' | 'live_catalog_curriculum' = 'live_catalog_curriculum';
+    let modelUsed = SOVEREIGN_MODEL_ID;
+    let geminiErrorNote = '';
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (apiKey) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey,
+          httpOptions: {
+            headers: {
+              'User-Agent': 'aistudio-build',
+            },
+          },
+        });
+        const targetModel = resolveGeminiModel();
+        const catalogSnapshot = buildCatalogSummaryForAi({
+          stores: db.stores,
+          products: db.products,
+          realEstateAds: db.realEstateAds || [],
+          harajListings: db.harajListings || [],
+          maxPerGroup: 10,
+        });
+        const currencyCfg = sanitizeCurrencyConfig(
+          db.config?.currencyConfig,
+          DEFAULT_CURRENCY_CONFIG
+        );
+        const trainingPrompt = [
+          'أنت مدرب الذكاء الاصطناعي السيادي لمنصة «كنز اليمن» (Kanz Al-Yemen)، وتنقل خبرة وقدرات «قوقل جيمناي لايف» إلى قاعدة المعرفة المحلية للنموذج السيادي المستقل.',
+          `النطاق المطلوب: ${domainScope === 'all' ? 'جميع واجهات المنصة (all, storefront, merchant_catalog, craftsman_services, business_erp, media_studio, admin_ops)' : domainScope}.`,
+          `الشخصيات الصوتية الثماني المعتمدة: ${repairedVoicesInfo.settings.personas.map((p) => `${p.name} (${p.dialect}, ${p.gender})`).join(' | ')}`,
+          `العملات وأسعار الصرف: ${JSON.stringify(currencyCfg.ratesToBaseYer)}`,
+          `إحصاءات المنصة الحية: ${db.stores.length} متاجر، ${db.products.length} منتجات، 22 محافظة يمنية، ضمان فحص الصندوق 24 ساعة، نقل مباشر وحراج وعقارات وكنز أعمال ووضع ميسّر ومساعد لايف بأدواته التنفيذية.`,
+          `ملخص الكتالوج: ${JSON.stringify(catalogSnapshot)}`,
+          customTrainingRequest ? `طلب التدريب الخاص الجديد المقدم من الإدارة:\n${customTrainingRequest}\nيجب تضمين قواعد تدريبية إضافية مخصصة تلبي هذا الطلب بدقة في النتائج.` : '',
+          'أنتج مصفوفة JSON صالحة تحتوي على 10 قواعد تدريبية جديدة ومخصصة باللغة العربية وبنكهة يمنية واضحة (بدون تكرار بديهي)، بحيث يلتزم كل عنصر بالشكل التالي:',
+          '[',
+          '  {',
+          '    "domain": "all | storefront | merchant_catalog | craftsman_services | business_erp | media_studio | admin_ops",',
+          '    "questionOrPrompt": "سؤال حقيقي قد يطرحه العميل أو التاجر أو الحرفي أو المدير",',
+          '    "triggerKeywords": ["كلمة1", "كلمة2", "كلمة3", "كلمة4"],',
+          '    "suggestedTitle": "عنوان عربي موجز للقاعدة",',
+          '    "answerTemplate": "إجابة عربية عملية مفصلة مستندة لبيانات كنز اليمن وقدرات جيمناي لايف",',
+          '    "promoHint": "نصيحة أو عرض ترويجي قصير اختياري",',
+          '    "priority": 90',
+          '  }',
+          ']',
+        ].filter(Boolean).join('\n');
+
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        const response = await Promise.race([
+          ai.models.generateContent({
+            model: targetModel,
+            contents: trainingPrompt,
+            config: {
+              responseMimeType: 'application/json',
+              temperature: 0.35,
+            },
+          }),
+          new Promise<never>((_, reject) => {
+            timerId = setTimeout(() => {
+              reject(new Error('GEMINI_TRAIN_TIMEOUT'));
+            }, 10_000);
+          }),
+        ]).finally(() => {
+          if (timerId) clearTimeout(timerId);
+        });
+
+        const rawJson = (response.text || '').trim();
+        const fenced = rawJson.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+        const parsedArray = JSON.parse(fenced);
+        if (Array.isArray(parsedArray) && parsedArray.length > 0) {
+          geminiDistilledRules = parsedArray
+            .slice(0, 14)
+            .map((item) => {
+              const sanitized = sanitizeSovereignTrainingInput(item);
+              return sanitized.valid ? sanitized.entry : null;
+            })
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))
+            .map((e) => ({
+              domain: domainScope !== 'all' ? domainScope : e.domain,
+              questionOrPrompt: e.questionOrPrompt,
+              triggerKeywords: e.triggerKeywords,
+              suggestedTitle: e.suggestedTitle,
+              answerTemplate: e.answerTemplate,
+              promoHint: e.promoHint,
+              priority: Math.max(82, Math.min(98, e.priority || 88)),
+              active: true,
+            }));
+          if (geminiDistilledRules.length > 0) {
+            source = 'gemini_live_distilled';
+            modelUsed = targetModel;
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        geminiErrorNote = /429|resource_exhausted|quota|limit/i.test(msg)
+          ? 'تم بلوغ حد حصة Gemini السحابية، فتم استخدام منهج الكتالوج الحي والتدريب المقطّر المحلي فوراً بدون توقف.'
+          : 'تعذر الوصول الفوري لسحابة Gemini، فتم تنفيذ التدريب من المنهج الحي المحلي داخل قاعدة البيانات.';
+      }
+    } else {
+      geminiErrorNote = 'تم التدريب الشامل من المنهج الحي للكتالوج والشخصيات والعمليات لعدم ضبط مفتاح Gemini السحابي.';
+    }
+
+    let packAddedCount = 0;
+    let addedCount = 0;
+    let updatedCount = 0;
+    let personasRepaired = 0;
+
+    await runLocked(() => {
+      // Repair voice personas if needed
+      const voiceRepair = repairAndUpgradeAiAssistantSettings(
+        db.config?.aiAssistantSettings
+      );
+      if (voiceRepair.repairedCount > 0 || voiceRepair.addedBuiltInsCount > 0) {
+        db.config.aiAssistantSettings = voiceRepair.settings;
+        personasRepaired = voiceRepair.repairedCount + voiceRepair.addedBuiltInsCount;
+      }
+
+      // Sync built-in expanded comprehensive pack first
+      const packMerge = mergeSovereignTrainingPack({
+        existing: Array.isArray(db.sovereignTrainingEntries)
+          ? db.sovereignTrainingEntries
+          : [],
+        domainFilter: domainScope === 'all' ? undefined : domainScope,
+        overwriteBuiltIn: Boolean(body.overwriteExisting),
+      });
+      packAddedCount = packMerge.addedCount;
+
+      // Merge live curriculum + Gemini distilled rules cleanly without duplicates
+      const combinedNewRules = [...liveDistilledRules, ...geminiDistilledRules];
+      const batchResult = mergeTrainedRulesBatch({
+        existing: packMerge.entries,
+        incoming: combinedNewRules,
+        idPrefix: source === 'gemini_live_distilled' ? 'sov-gem' : 'sov-curr',
+        overwriteMatchedQuestions: Boolean(body.overwriteExisting),
+      });
+
+      db.sovereignTrainingEntries = batchResult.entries;
+      addedCount = batchResult.addedCount + packMerge.addedCount;
+      updatedCount = batchResult.updatedCount + packMerge.updatedCount;
+
+      appendAudit(
+        actor.name,
+        actor.role,
+        `تدريب شامل للنموذج السيادي (${source === 'gemini_live_distilled' ? 'من قوقل جيمناي لايف' : 'منهج حي محلي'})`,
+        `إضافة: ${addedCount} · تحديث: ${updatedCount} · إصلاح شخصيات: ${personasRepaired}`,
+        'info'
+      );
+      saveDb?.();
+    });
+
+    res.json({
+      success: true,
+      source,
+      modelUsed,
+      addedCount,
+      updatedCount,
+      packAddedCount,
+      personasRepaired,
+      geminiErrorNote: geminiErrorNote || undefined,
+      summary: getSovereignModelSummary(db),
+      entries: db.sovereignTrainingEntries || [],
+    });
+  });
+
+  app.post('/api/ai/voices/repair', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (
+      actor.role !== 'admin' &&
+      actor.role !== 'staff' &&
+      !hasPermission(actor, 'admin_dashboard') &&
+      !hasPermission(actor, 'manage_security')
+    ) {
+      res.status(403).json({
+        error: 'تصحيح ومزامنة الشخصيات الصوتية مخصص للإدارة فقط.',
+      });
+      return;
+    }
+
+    let repairedCount = 0;
+    let addedBuiltInsCount = 0;
+
+    await runLocked(() => {
+      const result = repairAndUpgradeAiAssistantSettings(
+        db.config?.aiAssistantSettings
+      );
+      db.config.aiAssistantSettings = result.settings;
+      repairedCount = result.repairedCount;
+      addedBuiltInsCount = result.addedBuiltInsCount;
+      appendAudit(
+        actor.name,
+        actor.role,
+        'تصحيح ومعايرة الشخصيات الصوتية واللهجات اليمنية',
+        `مصحّحة: ${repairedCount} · مضافة: ${addedBuiltInsCount}`,
+        'info'
+      );
+      saveDb?.();
+    });
+
+    res.json({
+      success: true,
+      repairedCount,
+      addedBuiltInsCount,
+      aiAssistantSettings: db.config.aiAssistantSettings,
+      calibration: runLahgtnaVoiceCalibrationAudit(),
+      sovereignSummary: getSovereignModelSummary(db),
+    });
+  });
+
   app.post('/api/ai/sovereign-training', async (req, res) => {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
@@ -1455,6 +1780,12 @@ export function registerAiRoutes({
     });
   });
 
+  const geminiTtsCooldownUntil = new Map<string, number>();
+  const isGeminiTtsRateLimited = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    return /429|resource_exhausted|rate limit|quota|limit:\s*0/i.test(raw);
+  };
+
   async function synthesizeGeminiSpeech(params: {
     text: string;
     ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
@@ -1463,38 +1794,59 @@ export function registerAiRoutes({
   }): Promise<string | null> {
     const client = getAudioAiClient();
     if (!client) return null;
-    const interaction = await client.interactions.create(
-      {
-        model: params.ttsModel,
-        input: [
+    const now = Date.now();
+    const candidateModels: ('gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts')[] =
+      params.ttsModel === 'gemini-3.8-flash-tts'
+        ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
+        : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+
+    for (const modelId of candidateModels) {
+      const blockedUntil = geminiTtsCooldownUntil.get(modelId) || 0;
+      if (now < blockedUntil) continue;
+      try {
+        const interaction = await client.interactions.create(
           {
-            type: 'text',
-            text: params.text,
-            annotations: [
+            model: modelId,
+            input: [
               {
-                type: 'speech_metadata',
-                style: params.styleDirective,
+                type: 'text',
+                text: params.text,
+                annotations: [
+                  {
+                    type: 'speech_metadata',
+                    style: params.styleDirective,
+                  },
+                ],
               },
             ],
-          },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: 'ar-YE',
-              voice: params.voiceName,
+            response_format: { type: 'audio' },
+            generation_config: {
+              speech_config: [
+                {
+                  language: 'ar-YE',
+                  voice: params.voiceName,
+                },
+              ],
             },
-          ],
-        },
-        store: false,
-      } as Parameters<typeof client.interactions.create>[0],
-      { timeout: 22_000 }
-    );
-    const wavData = (
-      interaction as unknown as { output_audio?: { data?: string } }
-    )?.output_audio?.data;
-    return typeof wavData === 'string' && wavData.length > 64 ? wavData : null;
+            store: false,
+          } as Parameters<typeof client.interactions.create>[0],
+          { timeout: 9_000 }
+        );
+        const wavData = (
+          interaction as unknown as { output_audio?: { data?: string } }
+        )?.output_audio?.data;
+        if (typeof wavData === 'string' && wavData.length > 64) {
+          return wavData;
+        }
+      } catch (err) {
+        if (isGeminiTtsRateLimited(err)) {
+          geminiTtsCooldownUntil.set(modelId, Date.now() + 15 * 60_000);
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
   }
 
   async function synthesizeArabicCloudSpeech(text: string): Promise<string[]> {
@@ -1517,7 +1869,7 @@ export function registerAiRoutes({
         },
         signal: AbortSignal.timeout(8000),
       });
-      if (upstream.ok === false) {
+      if (!upstream.ok) {
         throw new Error(`HTTP ${upstream.status}`);
       }
       const arrayBuf = await upstream.arrayBuffer();
@@ -1599,7 +1951,7 @@ export function registerAiRoutes({
         : persona.speechRate ?? 1.0;
 
     const ttsText =
-      formatKanzSpeech(rawText, resolvedDialect, 640) || rawText;
+      formatReplyForVoiceSpeech(rawText, resolvedDialect, 640) || rawText;
 
     const resolvedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
       body.ttsModel === 'gemini-3.8-flash-lite-tts' ||
@@ -1718,7 +2070,7 @@ export function registerAiRoutes({
         : persona.speechRate ?? 1.0;
 
     const ttsText =
-      formatKanzSpeech(rawText, resolvedDialect, 640) || rawText;
+      formatReplyForVoiceSpeech(rawText, resolvedDialect, 640) || rawText;
 
     try {
       const clips = await synthesizeArabicCloudSpeech(ttsText);
@@ -1800,7 +2152,7 @@ export function registerAiRoutes({
     let imageAttachment: { mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string } | undefined;
     if (hasImageInput) {
       const checked = validateAiImageAttachment(body.imageMimeType, body.imageBase64);
-      if (checked.valid === false) {
+      if (!checked.valid) {
         res.status(400).json({ error: checked.error });
         return;
       }
@@ -1918,7 +2270,7 @@ export function registerAiRoutes({
       `نطاق الواجهة النشطة: ${interfaceDomain}`,
       dialectMeta.promptRule,
       activePersona.systemPromptAddon,
-      'التزم بالوضوح والاحترام والأرقام الدقيقة بالريال اليمني (ر.ي)، واجعل جملك طبيعية وسلسة ومناسبة لهوية Kanz Resonance اليمنية الأصلية.',
+      'التزم بالوضوح والاحترام والأرقام الدقيقة بالريال اليمني (ر.ي) مع إمكانية التحويل الفوري للريال السعودي والدولار الأمريكي، واجعل جملك طبيعية وسلسة ومناسبة للنطق الصوتي عبر مكتبة Lahgtna-OmniVoice.',
       'لديك أدوات حية (Function Calling) للبحث في السوق وفحص الطلبات والضمان وفحص المحافظ والمخزون؛ استخدمها عند الحاجة لبيانات أدق من الكتالوج المختصر.',
       'عند إرفاق صورة، حلل محتوى الصورة بدقة: للعملاء رشّح أقرب السلع/الخدمات من الكتالوج، وللتجار صُغ عنواناً ووصفاً وعرضاً ترويجياً جاهزاً.',
       'يجب أن يكون ردك النهائي بصيغة JSON صالحة فقط بدون أي نص خارج JSON، وفق الهيكل التالي:',
@@ -2021,7 +2373,7 @@ export function registerAiRoutes({
           engineUsed: 'private_ai_model',
           interfaceDomain,
           ...parsedPrivate,
-          spokenReply: formatKanzSpeech(parsedPrivate.reply, activeDialect, 580),
+          spokenReply: formatReplyForVoiceSpeech(parsedPrivate.reply, activeDialect, 580),
         });
         return;
       } catch (privateErr) {
@@ -2145,7 +2497,7 @@ export function registerAiRoutes({
         engineUsed: 'gemini_cloud',
         interfaceDomain,
         ...parsed,
-        spokenReply: formatKanzSpeech(parsed.reply, activeDialect, 580),
+        spokenReply: formatReplyForVoiceSpeech(parsed.reply, activeDialect, 580),
       });
     } catch (err) {
       const mapped = mapGeminiError(err);
@@ -2163,7 +2515,7 @@ export function registerAiRoutes({
     }
 
     const validation = validateProductAiMediaInput(req.body || {});
-    if (validation.valid === false) {
+    if (!validation.valid) {
       res.status(400).json({ error: validation.error });
       return;
     }
@@ -2277,7 +2629,7 @@ export function registerAiRoutes({
     }
 
     const validation = validateProductAiMediaInput(req.body || {});
-    if (validation.valid === false) {
+    if (!validation.valid) {
       res.status(400).json({ error: validation.error });
       return;
     }
@@ -2602,9 +2954,6 @@ export function registerAiRoutes({
 
     const contentType = mimeTypeFromFilename(filename);
     res.setHeader('Content-Type', contentType);
-    if (contentType === 'image/svg+xml') {
-      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
-    }
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');

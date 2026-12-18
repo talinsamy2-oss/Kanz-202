@@ -470,7 +470,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
       return;
     }
     const feeRefCheck = validateRealTransferReference(feePaymentReference);
-    if (feeRefCheck.ok === false) {
+    if (!feeRefCheck.ok) {
       setFormError(feeRefCheck.error);
       return;
     }
@@ -531,7 +531,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
     setRenewError(null);
 
     const renewRefCheck = validateRealTransferReference(renewRef);
-    if (renewRefCheck.ok === false) {
+    if (!renewRefCheck.ok) {
       setRenewError(renewRefCheck.error);
       return;
     }

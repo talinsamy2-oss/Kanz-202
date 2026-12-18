@@ -240,7 +240,7 @@ export const AuthOtpModal: React.FC<AuthOtpModalProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
     const refCheck = validateRealTransferReference(topupRef);
-    if (refCheck.ok === false) {
+    if (!refCheck.ok) {
       setErrorMsg(refCheck.error);
       return;
     }

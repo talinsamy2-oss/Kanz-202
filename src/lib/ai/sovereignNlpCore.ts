@@ -132,13 +132,21 @@ function lightStemArabicToken(token: string): string {
 
 const ARABIC_SYNONYM_GROUPS: string[][] = [
   ['عمله', 'عملات', 'صرف', 'مصارفه', 'تصريف', 'تحويل', 'سعودي', 'سعوديه', 'دولار', 'درهم', 'يمني', 'sar', 'usd', 'aed', 'yer'],
-  ['لايف', 'مباشر', 'live', 'تفاعلي', 'حوار', 'صوت'],
+  ['لايف', 'مباشر', 'live', 'تفاعلي', 'حوار', 'جيمناي', 'جمني', 'جيمني', 'gemini'],
   ['ميسر', 'سهل', 'بسيط', 'قراءه', 'اميه', 'كبار'],
   ['تخزين', 'مخزون', 'مستودع', 'رفوف', 'جرد'],
   ['مراجعه', 'مراجعات', 'تقييم', 'تقييمات', 'نجوم', 'اراء'],
   ['تقرير', 'تقارير', 'احصائيات', 'ارباح', 'مبيعات'],
   ['جيتهب', 'github', 'vscodroid', 'مستودع', 'تحديثات', 'مزامنه', 'رفع'],
-  ['صوت', 'نطق', 'لهجه', 'لهجات', 'نبره', 'kanz resonance', 'أثر', 'مسار', 'سجى', 'معايره'],
+  ['صوت', 'نطق', 'لهجه', 'لهجات', 'نبره', 'lahgtna', 'omnivoice', 'معايره', 'شخصيه', 'شخصيات', 'رجل', 'فتاه', 'نسائي', 'رجالي'],
+  ['سيادي', 'تدريب', 'قاعده', 'قواعد', 'معلومات', 'بيانات', 'تعليم', 'مختبر', 'تطوير'],
+  ['محافظات', 'محافظه', 'صنعاء', 'عدن', 'تعز', 'حضرموت', 'المكلا', 'اب', 'الحديده', 'ذمار', 'مارب', 'شحن', 'توصيل', 'نقل'],
+  ['ضمان', 'وسيط', 'اسكرو', 'escrow', 'فحص', 'صندوق', 'استرجاع', 'نزاع', 'حمايه'],
+  ['محفظه', 'جيب', 'جوالي', 'فلوسك', 'ون كاش', 'كريمي', 'دفع', 'سداد', 'شحن رصيد'],
+  ['فاتوره', 'فواتير', 'باركود', 'كاشير', 'pos', 'ذمم', 'اجل', 'مصروفات', 'مشتريات'],
+  ['عموله', 'عمولات', 'ضريبه', 'رسوم', 'اعدادات'],
+  ['حرفي', 'مهني', 'فني', 'صيانه', 'طاقه', 'شمسيه', 'كهرباء', 'سباكه', 'تكييف', 'عرض سعر', 'معاينه'],
+  ['حراج', 'مستعمل', 'عقار', 'عقارات', 'شقه', 'ارض', 'فيلا', 'جمله', 'b2b'],
 ];
 
 const TOKEN_SYNONYM_INDEX = new Map<string, string[]>();
@@ -410,6 +418,101 @@ export function sanitizeSovereignTrainingInput(
       active: typeof raw.active === 'boolean' ? raw.active : true,
       priority,
     },
+  };
+}
+
+export function mergeTrainedRulesBatch(params: {
+  existing: SovereignTrainingEntry[];
+  incoming: Array<SovereignTrainingInput & { id?: string }>;
+  idPrefix?: string;
+  overwriteMatchedQuestions?: boolean;
+  now?: string;
+}): {
+  entries: SovereignTrainingEntry[];
+  addedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+} {
+  const timestamp = params.now || new Date().toISOString();
+  const prefix = params.idPrefix || 'sov-gem';
+  const result = [...(Array.isArray(params.existing) ? params.existing : [])];
+  const byId = new Map<string, number>();
+  const byQuestionNorm = new Map<string, number>();
+
+  result.forEach((entry, idx) => {
+    byId.set(entry.id, idx);
+    byQuestionNorm.set(normalizeArabicText(entry.questionOrPrompt), idx);
+  });
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  let skippedCount = 0;
+
+  for (let i = 0; i < (params.incoming || []).length; i += 1) {
+    const raw = params.incoming[i];
+    const checked = sanitizeSovereignTrainingInput(raw);
+    if (!checked.valid || !checked.entry) {
+      skippedCount += 1;
+      continue;
+    }
+
+    const qNorm = normalizeArabicText(checked.entry.questionOrPrompt);
+    const cleanId =
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64)
+        : `${prefix}-${Date.now().toString(36)}-${i + 1}`;
+
+    const existingIdIdx = byId.get(cleanId);
+    if (existingIdIdx !== undefined) {
+      if (params.overwriteMatchedQuestions) {
+        result[existingIdIdx] = {
+          ...result[existingIdIdx],
+          ...checked.entry,
+          updatedAt: timestamp,
+        };
+        updatedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+      continue;
+    }
+
+    const existingQIdx = byQuestionNorm.get(qNorm);
+    if (existingQIdx !== undefined) {
+      if (params.overwriteMatchedQuestions && !result[existingQIdx].id.startsWith('sov-pack-')) {
+        result[existingQIdx] = {
+          ...result[existingQIdx],
+          ...checked.entry,
+          updatedAt: timestamp,
+        };
+        updatedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+      continue;
+    }
+
+    const created: SovereignTrainingEntry = {
+      id: cleanId,
+      ...checked.entry,
+      createdAt: timestamp,
+    };
+    result.unshift(created);
+    // Rebuild map indices because unshift shifted indices
+    byId.clear();
+    byQuestionNorm.clear();
+    result.forEach((entry, idx) => {
+      byId.set(entry.id, idx);
+      byQuestionNorm.set(normalizeArabicText(entry.questionOrPrompt), idx);
+    });
+    addedCount += 1;
+  }
+
+  return {
+    entries: result,
+    addedCount,
+    updatedCount,
+    skippedCount,
   };
 }
 

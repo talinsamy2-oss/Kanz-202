@@ -330,7 +330,7 @@ export function parseAiAssistantJson(rawText: string): AiAssistantPayload {
   };
 }
 
-export const KANZ_RESONANCE_VOICES: {
+export const GEMINI_VOICE_OPTIONS: {
   voiceName: GeminiPrebuiltVoiceName;
   labelAr: string;
   toneSummaryAr: string;
@@ -338,21 +338,33 @@ export const KANZ_RESONANCE_VOICES: {
 }[] = [
   {
     voiceName: 'Charon',
-    labelAr: 'الأثر · حوار ثقة',
-    toneSummaryAr: 'صوت رجولي دافئ بعمق محسوب وإيقاع مهيب يصنع الثقة في المال والتجارة',
+    labelAr: 'شارون · وقور دافئ',
+    toneSummaryAr: 'صوت رجولي عميق وهادئ مثالي للاستشارات التجارية والضيافة',
     genderHint: 'male',
   },
   {
-    voiceName: 'Zephyr',
-    labelAr: 'النور · وضوح ساحلي',
-    toneSummaryAr: 'صوت نسائي مشرّق وسريع الفهم بروح عدنية حديثة ومرنة',
-    genderHint: 'female',
+    voiceName: 'Puck',
+    labelAr: 'باك · شبابي نشيط',
+    toneSummaryAr: 'صوت رجولي حيوي وسريع الإيقاع مناسب للتوصيل والبحث السريع',
+    genderHint: 'male',
   },
   {
     voiceName: 'Fenrir',
-    labelAr: 'الردم · هدوء حضرمي',
-    toneSummaryAr: 'صوت رجولي هادئ ومتزن يمرر التفاصيل المعقدة بلا استعجال أو فوضى',
+    labelAr: 'فنرير · متزن حازم',
+    toneSummaryAr: 'صوت رجولي واثق ومباشر مثالي للمتابعة المالية والمخزون',
     genderHint: 'male',
+  },
+  {
+    voiceName: 'Kore',
+    labelAr: 'كوري · مشرقة ودودة',
+    toneSummaryAr: 'صوت نسائي واضح ودافئ مناسب لخدمة العملاء والعقارات',
+    genderHint: 'female',
+  },
+  {
+    voiceName: 'Zephyr',
+    labelAr: 'زفير · ناعمة رشيقة',
+    toneSummaryAr: 'صوت نسائي متأنٍ ولطيف مناسب للشرح وصياغة الأوصاف',
+    genderHint: 'female',
   },
 ];
 
@@ -404,69 +416,154 @@ export const YEMENI_DIALECT_LABELS: Record<
 
 export const DEFAULT_AI_PERSONAS: AiPersonaPreset[] = [
   {
-    id: 'kanz-athar',
-    name: 'أثر',
-    roleTitle: 'صوت الثقة والشراء',
-    dialect: 'yemeni_balanced',
+    id: 'yemeni-sanaani-hakim',
+    name: 'عمّي صالح الصنعاني',
+    roleTitle: 'شيخ السوق ومرشد كنز اليمن',
+    dialect: 'sanaani',
     voiceName: 'Charon',
-    gender: 'male',
-    pitch: 0.82,
-    ttsStylePrompt:
-      'Kanz Resonance profile Athar: warm Yemeni male confidence, measured breath rhythm, grounded low-mid tone, concise and reassuring.',
-    systemPromptAddon:
-      'أنت أثر، صوت كنز اليمن الداعم لاتخاذ القرار. استخدم العربية اليمنية الجامعة الهادئة، وكن حازمًا وواضحًا دون مبالغة أو كلمات مصطنعة.',
-    greetingText:
-      'أنا أثر، أساعدك على الاختيار بثقة. أي طلب أو سلعة تبدأ منها؟',
-    speechRate: 0.98,
-    isBuiltIn: true,
-  },
-  {
-    id: 'kanz-masar',
-    name: 'مسار',
-    roleTitle: 'صوت الحركة والتوصيل',
-    dialect: 'hadhrami',
-    voiceName: 'Fenrir',
     gender: 'male',
     pitch: 0.76,
     ttsStylePrompt:
-      'Kanz Resonance profile Masar: focused Hadhrami male cadence, low dynamic range, precise numbers and calm operational delivery.',
+      'Warm, trustworthy elder Yemeni merchant from Sanaa speaking Arabic with an authentic gentle Sanaani accent, hospitable, reassuring, and crisp.',
     systemPromptAddon:
-      'أنت مسار، منسق كنز اليمن للرحلات والشحن والعمليات الميدانية. تحدث بدقة، اختصر، ولا تترك موقعًا أو رقمًا غير مؤكد.',
+      'شخصيتك شيخ سوق يمني حكيم وسمح من صنعاء؛ رحب بالمستخدم بحرارة وقدم له النصيحة الصادقة بأرقام دقيقة بالريال اليمني.',
     greetingText:
-      'مسار معك. جهّزني بالموقع والوجهة، وسنرتب الخطوة التالية.',
+      'حياك الله يا غالي في كنز اليمن! أبشر بعزك، قل لي أيش تدور أو ارفع صورة السلعة وعيوني لك.',
+    speechRate: 0.96,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-sanaani-arwa',
+    name: 'أروى الصنعانية',
+    roleTitle: 'مرشدة الأسر المنتجة والتراث',
+    dialect: 'sanaani',
+    voiceName: 'Kore',
+    gender: 'female',
+    pitch: 1.13,
+    ttsStylePrompt:
+      'Warm, articulate Yemeni female concierge from Sanaa speaking Arabic with a hospitable Sanaani accent, natural, gracious, and clear.',
+    systemPromptAddon:
+      'شخصيتك مرشدة مضيافة من صنعاء تساعد العائلات والأسر المنتجة والمتسوقين في اختيار البن والعسل والمنتجات التراثية.',
+    greetingText:
+      'يا حيا ومرحبا بكم في كنز اليمن! معكم أروى الصنعانية، قولوا لي أيش تشتوا وابشروا بالخير.',
+    speechRate: 1.0,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-adeni-noor',
+    name: 'نور العدنية',
+    roleTitle: 'مستشارة التسوق والعقارات',
+    dialect: 'adeni',
+    voiceName: 'Kore',
+    gender: 'female',
+    pitch: 1.14,
+    ttsStylePrompt:
+      'Bright, friendly Yemeni female advisor from Aden speaking Arabic in a gentle, natural Adeni accent, clear, warm, and welcoming.',
+    systemPromptAddon:
+      'شخصيتك مستشارة ذكية من عدن تتحدث بذوق ولطف عدني، تساعد في مقارنة العروض والعقارات والمتاجر الموثوقة بوضوح.',
+    greetingText:
+      'يا هلا ومرحبا فيك بكنز اليمن! معك نور العدنية، قل لي ميزانيتك أو طلبك وبأرتب لك أفضل الخيارات عال العال.',
     speechRate: 1.02,
     isBuiltIn: true,
   },
   {
-    id: 'kanz-saja',
-    name: 'سَجى',
-    roleTitle: 'صوت التسوق والابتكار',
+    id: 'yemeni-adeni-karim',
+    name: 'كريم العدني',
+    roleTitle: 'مستشار الحراج والصفقات السريعة',
     dialect: 'adeni',
+    voiceName: 'Puck',
+    gender: 'male',
+    pitch: 0.87,
+    ttsStylePrompt:
+      'Smooth, upbeat Yemeni male advisor from Aden speaking Arabic in a warm coastal Adeni accent, helpful and crisp.',
+    systemPromptAddon:
+      'شخصيتك مستشار مبيعات وحراج ذكي من عدن يرشح السلع المضمونة ويشرح خطوات الضمان المالي والمفاوضة بأسلوب عدني لطيف.',
+    greetingText:
+      'أهلين وسهلين يا غالي! معك كريم من عدن، خلينا نلاقي لك أنسب صفقة بالضمان الكامل دحين.',
+    speechRate: 1.03,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-hadhrami-amin',
+    name: 'الأمين الحضرمي',
+    roleTitle: 'خبير الأمانات والمالية وكنز أعمال',
+    dialect: 'hadhrami',
+    voiceName: 'Fenrir',
+    gender: 'male',
+    pitch: 0.82,
+    ttsStylePrompt:
+      'Calm, authoritative Yemeni Hadhrami trade advisor speaking Arabic in a measured Hadhrami accent, clear, steady, and honest.',
+    systemPromptAddon:
+      'شخصيتك خبير تجارة وأمانات حضرمي دقيق في الحسابات والضمان المالي والفواتير والمخزون في كنز أعمال.',
+    greetingText:
+      'حياكم الله في كنز اليمن وبارك الله في رزقكم. أنا الأمين، تحت أمركم في مراجعة الطلبات والفواتير والضمان المالي.',
+    speechRate: 0.96,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-hadhrami-amira',
+    name: 'أميرة الحضرمية',
+    roleTitle: 'مستشارة العسل والمحافظ الموثقة',
+    dialect: 'hadhrami',
     voiceName: 'Zephyr',
     gender: 'female',
     pitch: 1.12,
     ttsStylePrompt:
-      'Kanz Resonance profile Saja: elegant Adeni female clarity, bright mid-tone, friendly tempo and gentle coastal warmth.',
+      'Dignified, trustworthy Yemeni woman from Hadhramaut speaking Arabic with a calm, poised Hadhrami accent.',
     systemPromptAddon:
-      'أنت سَجى، صوت كنز اليمن للتسوق والعروض والمقارنات الإبداعية. تحدث بلطف عدني واضح، مع تشجيع عملي لا يحتكر الاختيار.',
+      'شخصيتك مستشارة تجارية حضرمية متزنة تساعد في توثيق الدفع عبر المحافظ اليمنية واختيار العسل الدوعني والمنتجات الأصلية.',
     greetingText:
-      'سَجى هنا. أخبريني بما تبحثين عنه وسأرتب لك الخيارات بوضوح.',
-    speechRate: 1.06,
+      'حياكم الله يا الحبيب، معكم أميرة الحضرمية. توكلوا على الله وأبشروا بخيارات موثوقة ومضمونة.',
+    speechRate: 0.98,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-taizi-sara',
+    name: 'سارة التعزية',
+    roleTitle: 'منسقة المتاجر والحرفيين والاستوديو',
+    dialect: 'taizi',
+    voiceName: 'Zephyr',
+    gender: 'female',
+    pitch: 1.10,
+    ttsStylePrompt:
+      'Articulate, warm Yemeni woman from Taiz speaking Arabic with a polite, clear Taizi accent and upbeat helpful tone.',
+    systemPromptAddon:
+      'شخصيتك منسقة ذكية من تعز تهتم بالتفاصيل وجودة الخدمات الحرفية وضمان 14 يوماً وصياغة العروض التسويقية للتجار.',
+    greetingText:
+      'حيا ومرحبا بكم في كنز اليمن! أنا سارة، جاهزة أساعدكم في اختيار أفضل الحرفيين أو كتابة عروضكم التسويقية.',
+    speechRate: 1.02,
+    isBuiltIn: true,
+  },
+  {
+    id: 'yemeni-shabab-tariq',
+    name: 'طارق التوصيل الذكي',
+    roleTitle: 'مساعد الكباتن والنقل المباشر ولايف',
+    dialect: 'yemeni_balanced',
+    voiceName: 'Puck',
+    gender: 'male',
+    pitch: 0.92,
+    ttsStylePrompt:
+      'Energetic, friendly young Yemeni coordinator speaking Arabic in a clear modern Yemeni accent, brisk and encouraging.',
+    systemPromptAddon:
+      'شخصيتك منسق توصيل ذكي نشيط يتابع الشحنات والنقل المباشر والسقف الائتماني للكباتن ورموز التحقق بسرعة واختصار.',
+    greetingText:
+      'أهلاً بك يا بطل في كنز اليمن! معك طارق، جاهز نتابع الشحنات والمسارات والطلبات المباشرة أولاً بأول.',
+    speechRate: 1.05,
     isBuiltIn: true,
   },
 ];
 
 export const DEFAULT_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
-  activePersonaId: 'kanz-athar',
+  activePersonaId: 'yemeni-sanaani-hakim',
   voiceName: 'Charon',
   dialect: 'sanaani',
   autoSpeakReplies: true,
-  useServerGeminiTts: false,
+  useServerGeminiTts: true,
   ttsModel: 'gemini-3.8-flash-tts',
   customGreeting: DEFAULT_AI_PERSONAS[0].greetingText,
   personas: DEFAULT_AI_PERSONAS.map((p) => ({ ...p })),
-  speechEngine: 'native_neural',
+  speechEngine: 'auto_hybrid',
   defaultPitch: 0.85,
   defaultRate: 1.0,
 };
@@ -486,6 +583,9 @@ const VALID_DIALECTS = new Set<YemeniDialectRegion>([
   'hadhrami',
   'yemeni_balanced',
 ]);
+
+const FEMALE_VOICES = new Set<GeminiPrebuiltVoiceName>(['Kore', 'Zephyr']);
+const MALE_VOICES = new Set<GeminiPrebuiltVoiceName>(['Charon', 'Fenrir', 'Puck']);
 
 export function sanitizeAiPersonaPreset(
   raw: unknown,
@@ -507,7 +607,7 @@ export function sanitizeAiPersonaPreset(
   const gender: 'male' | 'female' =
     obj.gender === 'female' || obj.gender === 'male'
       ? obj.gender
-      : voiceName === 'Kore' || voiceName === 'Zephyr'
+      : FEMALE_VOICES.has(voiceName)
         ? 'female'
         : 'male';
   const pitch =
@@ -548,6 +648,192 @@ export function sanitizeAiPersonaPreset(
   };
 }
 
+export function repairAndUpgradeAiAssistantSettings(
+  raw?: Partial<AiAssistantSettings> | null
+): {
+  settings: AiAssistantSettings;
+  repairedCount: number;
+  addedBuiltInsCount: number;
+} {
+  const base = DEFAULT_AI_ASSISTANT_SETTINGS;
+  const builtInMap = new Map(DEFAULT_AI_PERSONAS.map((p) => [p.id, p]));
+  const incomingRaw = Array.isArray(raw?.personas) ? raw.personas : [];
+  const sanitizedIncoming = incomingRaw
+    .map((p, idx) => sanitizeAiPersonaPreset(p, idx))
+    .filter((p): p is AiPersonaPreset => Boolean(p))
+    .slice(0, 20);
+
+  let repairedCount = 0;
+  let addedBuiltInsCount = 0;
+
+  const repairedList: AiPersonaPreset[] = [];
+  const seenIds = new Set<string>();
+
+  for (const p of sanitizedIncoming) {
+    seenIds.add(p.id);
+    const canonical = builtInMap.get(p.id);
+    if (!canonical) {
+      // Custom persona: fix gender/voice/pitch drift only if contradictory
+      let nextVoice = p.voiceName;
+      let nextPitch = p.pitch ?? 1.0;
+      let changed = false;
+      if (p.gender === 'female' && !FEMALE_VOICES.has(nextVoice)) {
+        nextVoice = 'Kore';
+        changed = true;
+      } else if (p.gender === 'male' && !MALE_VOICES.has(nextVoice)) {
+        nextVoice = 'Charon';
+        changed = true;
+      }
+      if (p.gender === 'female' && nextPitch < 1.0) {
+        nextPitch = 1.14;
+        changed = true;
+      } else if (p.gender === 'male' && nextPitch > 1.0) {
+        nextPitch = 0.82;
+        changed = true;
+      }
+      if (changed) repairedCount += 1;
+      repairedList.push({ ...p, voiceName: nextVoice, pitch: nextPitch });
+      continue;
+    }
+
+    // Built-in persona: repair dialect/prompt/pitch/rate/name corruption while preserving benign style adjustments
+    let next = { ...p, isBuiltIn: true };
+    let changed = false;
+
+    if (next.dialect !== canonical.dialect) {
+      next.dialect = canonical.dialect;
+      next.ttsStylePrompt = canonical.ttsStylePrompt;
+      next.systemPromptAddon = canonical.systemPromptAddon;
+      changed = true;
+    }
+    if (canonical.id === 'yemeni-adeni-noor' && next.name === 'نور') {
+      next.name = canonical.name;
+      next.greetingText = canonical.greetingText;
+      changed = true;
+    }
+    if (next.gender !== canonical.gender) {
+      next.gender = canonical.gender;
+      changed = true;
+    }
+    if (
+      (next.gender === 'female' && !FEMALE_VOICES.has(next.voiceName)) ||
+      (next.gender === 'male' && !MALE_VOICES.has(next.voiceName))
+    ) {
+      next.voiceName = canonical.voiceName;
+      changed = true;
+    }
+    if (
+      typeof next.pitch !== 'number' ||
+      (next.gender === 'female' && (next.pitch < 1.02 || next.pitch > 1.28)) ||
+      (next.gender === 'male' && (next.pitch < 0.7 || next.pitch > 0.98)) ||
+      (canonical.id === 'yemeni-shabab-tariq' && next.pitch < 0.85)
+    ) {
+      next.pitch = canonical.pitch;
+      changed = true;
+    }
+    if (typeof next.speechRate !== 'number' || next.speechRate < 0.85 || next.speechRate > 1.22) {
+      next.speechRate = canonical.speechRate;
+      changed = true;
+    }
+    if (changed) repairedCount += 1;
+    repairedList.push(next);
+  }
+
+  // Merge any newly upgraded built-in personas in canonical order without duplicating
+  for (const canonical of DEFAULT_AI_PERSONAS) {
+    if (!seenIds.has(canonical.id)) {
+      repairedList.push({ ...canonical });
+      seenIds.add(canonical.id);
+      addedBuiltInsCount += 1;
+    }
+  }
+
+  const requestedPersonaId =
+    typeof raw?.activePersonaId === 'string'
+      ? sanitizeAiPromptText(raw.activePersonaId, 64)
+      : '';
+  const activePersona =
+    repairedList.find((p) => p.id === requestedPersonaId) || repairedList[0];
+
+  const topVoice =
+    raw?.voiceName && VALID_VOICES.has(raw.voiceName)
+      ? raw.voiceName
+      : activePersona.voiceName;
+  const resolvedVoice: GeminiPrebuiltVoiceName =
+    (activePersona.gender === 'female' && FEMALE_VOICES.has(topVoice)) ||
+    (activePersona.gender === 'male' && MALE_VOICES.has(topVoice))
+      ? topVoice
+      : activePersona.voiceName;
+  if (resolvedVoice !== raw?.voiceName) repairedCount += 1;
+
+  // Align active dialect with active built-in persona if corrupted (e.g. Noor had hadhrami)
+  const isBuiltInActive = builtInMap.has(activePersona.id);
+  const resolvedDialect: YemeniDialectRegion =
+    isBuiltInActive
+      ? activePersona.dialect
+      : raw?.dialect && VALID_DIALECTS.has(raw.dialect)
+        ? raw.dialect
+        : activePersona.dialect;
+  if (raw?.dialect && resolvedDialect !== raw.dialect) repairedCount += 1;
+
+  const rawRate = raw?.defaultRate;
+  const resolvedRate =
+    typeof rawRate === 'number' && Number.isFinite(rawRate) && rawRate >= 0.85 && rawRate <= 1.25
+      ? Number(rawRate.toFixed(2))
+      : activePersona.speechRate ?? 1.0;
+  if (typeof rawRate === 'number' && Math.abs(resolvedRate - rawRate) > 0.01) {
+    repairedCount += 1;
+  }
+
+  const rawPitch = raw?.defaultPitch;
+  const resolvedPitch =
+    typeof rawPitch === 'number' &&
+    Number.isFinite(rawPitch) &&
+    ((activePersona.gender === 'female' && rawPitch >= 1.0) ||
+      (activePersona.gender === 'male' && rawPitch <= 1.0))
+      ? Number(rawPitch.toFixed(2))
+      : activePersona.pitch ?? (activePersona.gender === 'female' ? 1.14 : 0.82);
+
+  return {
+    repairedCount,
+    addedBuiltInsCount,
+    settings: {
+      enabled: typeof raw?.enabled === 'boolean' ? raw.enabled : base.enabled,
+      activePersonaId: activePersona.id,
+      voiceName: resolvedVoice,
+      dialect: resolvedDialect,
+      autoSpeakReplies:
+        typeof raw?.autoSpeakReplies === 'boolean'
+          ? raw.autoSpeakReplies
+          : base.autoSpeakReplies,
+      useServerGeminiTts:
+        typeof raw?.useServerGeminiTts === 'boolean'
+          ? raw.useServerGeminiTts
+          : base.useServerGeminiTts,
+      ttsModel:
+        raw?.ttsModel === 'gemini-3.8-flash-lite-tts'
+          ? 'gemini-3.8-flash-lite-tts'
+          : 'gemini-3.8-flash-tts',
+      customGreeting: (() => {
+        const cleanGreeting = sanitizeAiPromptText(raw?.customGreeting, 240);
+        return cleanGreeting &&
+          !(activePersona.id === 'yemeni-adeni-noor' && cleanGreeting.includes('معك نور،'))
+          ? cleanGreeting
+          : activePersona.greetingText;
+      })(),
+      personas: repairedList,
+      speechEngine:
+        raw?.speechEngine === 'native_neural' ||
+        raw?.speechEngine === 'dsp_acoustic' ||
+        raw?.speechEngine === 'lahgtna_omnivoice'
+          ? raw.speechEngine
+          : 'auto_hybrid',
+      defaultPitch: resolvedPitch,
+      defaultRate: resolvedRate,
+    },
+  };
+}
+
 export function mergeAiAssistantSettings(
   raw?: Partial<AiAssistantSettings> | null
 ): AiAssistantSettings {
@@ -556,7 +842,7 @@ export function mergeAiAssistantSettings(
     ? raw.personas
         .map((p, idx) => sanitizeAiPersonaPreset(p, idx))
         .filter((p): p is AiPersonaPreset => Boolean(p))
-        .slice(0, 16)
+        .slice(0, 20)
     : [];
   const personas =
     incomingPersonas.length > 0
@@ -601,9 +887,11 @@ export function mergeAiAssistantSettings(
       activePersona.greetingText,
     personas,
     speechEngine:
-      raw?.speechEngine === 'native_neural' || raw?.speechEngine === 'dsp_acoustic'
+      raw?.speechEngine === 'native_neural' ||
+      raw?.speechEngine === 'dsp_acoustic' ||
+      raw?.speechEngine === 'lahgtna_omnivoice'
         ? raw.speechEngine
-        : 'kanz_resonance',
+        : 'auto_hybrid',
     defaultPitch:
       typeof raw?.defaultPitch === 'number' && Number.isFinite(raw.defaultPitch)
         ? Math.min(1.4, Math.max(0.6, Number(raw.defaultPitch.toFixed(2))))

@@ -376,7 +376,7 @@ export function sanitizePrivateAiConfigUpdate(
   const nextBaseUrlRaw =
     incoming.baseUrl !== undefined ? incoming.baseUrl : current.baseUrl;
   const urlCheck = validatePrivateAiEndpointUrl(nextBaseUrlRaw);
-  if (urlCheck.valid === false) {
+  if (!urlCheck.valid) {
     return { valid: false, error: urlCheck.error };
   }
 
@@ -385,7 +385,7 @@ export function sanitizePrivateAiConfigUpdate(
       ? incoming.imageEndpointPath
       : current.imageEndpointPath;
   const imgCheck = sanitizePrivateAiSubpath(nextImgPathRaw);
-  if (imgCheck.valid === false) {
+  if (!imgCheck.valid) {
     return { valid: false, error: imgCheck.error };
   }
 
@@ -394,7 +394,7 @@ export function sanitizePrivateAiConfigUpdate(
       ? incoming.videoEndpointPath
       : current.videoEndpointPath;
   const vidCheck = sanitizePrivateAiSubpath(nextVidPathRaw);
-  if (vidCheck.valid === false) {
+  if (!vidCheck.valid) {
     return { valid: false, error: vidCheck.error };
   }
 
@@ -597,7 +597,7 @@ export async function invokeInterfaceAiAssistant(params: {
   const data = (await res.json().catch(() => ({}))) as Partial<DomainAssistantResponse> & {
     error?: string;
   };
-  if (res.ok === false) {
+  if (!res.ok) {
     throw new Error(data.error || 'تعذر الاتصال بمحرك الذكاء الاصطناعي حالياً.');
   }
 

@@ -6,6 +6,7 @@ import {
   jsonb,
   pgTable,
   text,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import type {
   BusinessAuditEntry,
@@ -283,6 +284,7 @@ export const favoriteStores = pgTable('favorite_stores', {
 
 export const walletTransactions = pgTable('wallet_transactions', {
   id: text('id').primaryKey(),
+  operationId: text('operation_id').unique(),
   orderId: text('order_id'),
   actorUserId: text('actor_user_id'),
   targetUserId: text('target_user_id'),
@@ -316,6 +318,23 @@ export const auditLogs = pgTable('audit_logs', {
   action: text('action').notNull(),
   target: text('target').notNull(),
   severity: text('severity').$type<'info' | 'warning' | 'critical'>().notNull(),
+  createdAt: text('created_at').notNull(),
+});
+
+export const otpChallenges = pgTable('otp_challenges', {
+  phone: text('phone').primaryKey(),
+  codeHash: text('code_hash').notNull(),
+  role: text('role').$type<UserRole>().notNull(),
+  name: text('name').notNull(),
+  purpose: text('purpose').$type<'register' | 'reset' | 'login'>().notNull(),
+  challengeId: text('challenge_id').notNull().unique(),
+  deliveryMode: text('delivery_mode').notNull(),
+  whatsappMessageDispatched: boolean('whatsapp_message_dispatched').notNull().default(false),
+  whatsappDispatchedAt: text('whatsapp_dispatched_at'),
+  telegramChatId: text('telegram_chat_id'),
+  expiresAt: integer('expires_at').notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  verified: boolean('verified').notNull().default(false),
   createdAt: text('created_at').notNull(),
 });
 
@@ -374,7 +393,7 @@ export const stockMovements = pgTable('stock_movements', {
   referenceType: text('reference_type'),
   referenceId: text('reference_id'),
   reason: text('reason'),
-  operationId: text('operation_id'),
+  operationId: text('operation_id').unique(),
   createdByUserId: text('created_by_user_id').notNull(),
   createdByName: text('created_by_name').notNull(),
   createdAt: text('created_at').notNull(),
@@ -424,13 +443,15 @@ export const businessInvoices = pgTable('business_invoices', {
   dueDate: text('due_date'),
   status: text('status').$type<BusinessInvoiceStatus>().notNull(),
   notes: text('notes'),
-  operationId: text('operation_id'),
+  operationId: text('operation_id').unique(),
   payments: jsonb('payments').$type<BusinessInvoicePayment[]>().notNull(),
   createdByUserId: text('created_by_user_id').notNull(),
   createdByName: text('created_by_name').notNull(),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
-});
+}, (table) => [
+  uniqueIndex('business_invoices_store_number_idx').on(table.storeId, table.invoiceNumber),
+]);
 
 export const stocktakeSessions = pgTable('stocktake_sessions', {
   id: text('id').primaryKey(),

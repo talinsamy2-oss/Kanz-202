@@ -1,106 +1,168 @@
-import { lazy } from "react";
-import type { AppSection } from "../components/TopNavbar";
+import { lazy, type ComponentType } from 'react';
+import type { AppSection } from '../components/TopNavbar';
+
+function retryImport<T>(fn: () => Promise<T>, retries = 3, interval = 600): Promise<T> {
+  return new Promise((resolve, reject) => {
+    fn()
+      .then(resolve)
+      .catch((error) => {
+        const msg = error instanceof Error ? error.message : String(error || '');
+        const isDynamicImportError =
+          /Failed to fetch dynamically imported module/i.test(msg) ||
+          /error loading dynamically imported module/i.test(msg) ||
+          /Importing a module script failed/i.test(msg);
+        if (retries > 0 && isDynamicImportError) {
+          setTimeout(() => {
+            retryImport(fn, retries - 1, Math.round(interval * 1.6)).then(resolve, reject);
+          }, interval);
+        } else {
+          reject(error);
+        }
+      });
+  });
+}
+
+function toDefaultExport<T = ComponentType<any>>(mod: any, namedExportName: string): { default: T } {
+  const component = mod?.[namedExportName] || mod?.default || mod;
+  return { default: component as T };
+}
 
 const importers = {
   easy_mode: () =>
-    import("../components/EasyModeView").then((m) => ({
-      default: m.EasyModeView,
-    })),
+    retryImport(() =>
+      import('../components/EasyModeView').then((m) =>
+        toDefaultExport(m, 'EasyModeView')
+      )
+    ),
   storefront: () =>
-    import("../components/StorefrontView").then((m) => ({
-      default: m.StorefrontView,
-    })),
+    retryImport(() =>
+      import('../components/StorefrontView').then((m) =>
+        toDefaultExport(m, 'StorefrontView')
+      )
+    ),
   transport: () =>
-    import("../components/DirectTransportView").then((m) => ({
-      default: m.DirectTransportView,
-    })),
+    retryImport(() =>
+      import('../components/DirectTransportView').then((m) =>
+        toDefaultExport(m, 'DirectTransportView')
+      )
+    ),
   haraj: () =>
-    import("../components/HarajMarketplaceView").then((m) => ({
-      default: m.HarajMarketplaceView,
-    })),
+    retryImport(() =>
+      import('../components/HarajMarketplaceView').then((m) =>
+        toDefaultExport(m, 'HarajMarketplaceView')
+      )
+    ),
   real_estate: () =>
-    import("../components/RealEstateView").then((m) => ({
-      default: m.RealEstateView,
-    })),
+    retryImport(() =>
+      import('../components/RealEstateView').then((m) =>
+        toDefaultExport(m, 'RealEstateView')
+      )
+    ),
   tracking: () =>
-    import("../components/OrderTrackingView").then((m) => ({
-      default: m.OrderTrackingView,
-    })),
+    retryImport(() =>
+      import('../components/OrderTrackingView').then((m) =>
+        toDefaultExport(m, 'OrderTrackingView')
+      )
+    ),
   driver: () =>
-    import("../components/DriverPortalView").then((m) => ({
-      default: m.DriverPortalView,
-    })),
+    retryImport(() =>
+      import('../components/DriverPortalView').then((m) =>
+        toDefaultExport(m, 'DriverPortalView')
+      )
+    ),
   merchant: () =>
-    import("../components/MerchantPortalView").then((m) => ({
-      default: m.MerchantPortalView,
-    })),
+    retryImport(() =>
+      import('../components/MerchantPortalView').then((m) =>
+        toDefaultExport(m, 'MerchantPortalView')
+      )
+    ),
   craftsman: () =>
-    import("../components/CraftsmanPortalView").then((m) => ({
-      default: m.CraftsmanPortalView,
-    })),
+    retryImport(() =>
+      import('../components/CraftsmanPortalView').then((m) =>
+        toDefaultExport(m, 'CraftsmanPortalView')
+      )
+    ),
   admin: () =>
-    import("../components/AdminDashboardView").then((m) => ({
-      default: m.AdminDashboardView,
-    })),
+    retryImport(() =>
+      import('../components/AdminDashboardView').then((m) =>
+        toDefaultExport(m, 'AdminDashboardView')
+      )
+    ),
   business: () =>
-    import("../components/business/WaslaBusinessView").then((m) => ({
-      default: m.WaslaBusinessView,
-    })),
+    retryImport(() =>
+      import('../components/business/WaslaBusinessView').then((m) =>
+        toDefaultExport(m, 'WaslaBusinessView')
+      )
+    ),
   auth_gateway: () =>
-    import("../components/AuthGatewayView").then((m) => ({
-      default: m.AuthGatewayView,
-    })),
+    retryImport(() =>
+      import('../components/AuthGatewayView').then((m) =>
+        toDefaultExport(m, 'AuthGatewayView')
+      )
+    ),
   pending_approval: () =>
-    import("../components/PendingApprovalView").then((m) => ({
-      default: m.PendingApprovalView,
-    })),
+    retryImport(() =>
+      import('../components/PendingApprovalView').then((m) =>
+        toDefaultExport(m, 'PendingApprovalView')
+      )
+    ),
   auth_modal: () =>
-    import("../components/AuthOtpModal").then((m) => ({
-      default: m.AuthOtpModal,
-    })),
+    retryImport(() =>
+      import('../components/AuthOtpModal').then((m) =>
+        toDefaultExport(m, 'AuthOtpModal')
+      )
+    ),
   ai_widget: () =>
-    import("../components/AiAssistantWidget").then((m) => ({
-      default: m.AiAssistantWidget,
-    })),
+    retryImport(() =>
+      import('../components/AiAssistantWidget').then((m) =>
+        toDefaultExport(m, 'AiAssistantWidget')
+      )
+    ),
   ai_companion: () =>
-    import("../components/KanzAICompanion").then((m) => ({
-      default: m.KanzAICompanion,
-    })),
+    retryImport(() =>
+      import('../components/KanzAICompanion').then((m) =>
+        toDefaultExport(m, 'KanzAICompanion')
+      )
+    ),
   store_notifications_modal: () =>
-    import("../components/StoreNotificationPrefsModal").then((m) => ({
-      default: m.StoreNotificationPrefsModal,
-    })),
+    retryImport(() =>
+      import('../components/StoreNotificationPrefsModal').then((m) =>
+        toDefaultExport(m, 'StoreNotificationPrefsModal')
+      )
+    ),
   enhancements_modal: () =>
-    import("../components/PlatformEnhancementsModal").then((m) => ({
-      default: m.PlatformEnhancementsModal,
-    })),
+    retryImport(() =>
+      import('../components/PlatformEnhancementsModal').then((m) =>
+        toDefaultExport(m, 'PlatformEnhancementsModal')
+      )
+    ),
 };
 
-export const LazyEasyModeView = lazy(importers.easy_mode);
-export const LazyStorefrontView = lazy(importers.storefront);
-export const LazyDirectTransportView = lazy(importers.transport);
-export const LazyHarajMarketplaceView = lazy(importers.haraj);
-export const LazyRealEstateView = lazy(importers.real_estate);
-export const LazyOrderTrackingView = lazy(importers.tracking);
-export const LazyDriverPortalView = lazy(importers.driver);
-export const LazyMerchantPortalView = lazy(importers.merchant);
-export const LazyCraftsmanPortalView = lazy(importers.craftsman);
-export const LazyAdminDashboardView = lazy(importers.admin);
-export const LazyWaslaBusinessView = lazy(importers.business);
-export const LazyAuthGatewayView = lazy(importers.auth_gateway);
-export const LazyPendingApprovalView = lazy(importers.pending_approval);
-export const LazyAuthOtpModal = lazy(importers.auth_modal);
-export const LazyAiAssistantWidget = lazy(importers.ai_widget);
-export const LazyKanzAICompanion = lazy(importers.ai_companion);
-export const LazyStoreNotificationPrefsModal = lazy(
-  importers.store_notifications_modal,
+export const LazyEasyModeView = lazy<ComponentType<any>>(importers.easy_mode);
+export const LazyStorefrontView = lazy<ComponentType<any>>(importers.storefront);
+export const LazyDirectTransportView = lazy<ComponentType<any>>(importers.transport);
+export const LazyHarajMarketplaceView = lazy<ComponentType<any>>(importers.haraj);
+export const LazyRealEstateView = lazy<ComponentType<any>>(importers.real_estate);
+export const LazyOrderTrackingView = lazy<ComponentType<any>>(importers.tracking);
+export const LazyDriverPortalView = lazy<ComponentType<any>>(importers.driver);
+export const LazyMerchantPortalView = lazy<ComponentType<any>>(importers.merchant);
+export const LazyCraftsmanPortalView = lazy<ComponentType<any>>(importers.craftsman);
+export const LazyAdminDashboardView = lazy<ComponentType<any>>(importers.admin);
+export const LazyWaslaBusinessView = lazy<ComponentType<any>>(importers.business);
+export const LazyAuthGatewayView = lazy<ComponentType<any>>(importers.auth_gateway);
+export const LazyPendingApprovalView = lazy<ComponentType<any>>(importers.pending_approval);
+export const LazyAuthOtpModal = lazy<ComponentType<any>>(importers.auth_modal);
+export const LazyAiAssistantWidget = lazy<ComponentType<any>>(importers.ai_widget);
+export const LazyKanzAICompanion = lazy<ComponentType<any>>(importers.ai_companion);
+export const LazyStoreNotificationPrefsModal = lazy<ComponentType<any>>(
+  importers.store_notifications_modal
 );
-export const LazyPlatformEnhancementsModal = lazy(importers.enhancements_modal);
+export const LazyPlatformEnhancementsModal = lazy<ComponentType<any>>(importers.enhancements_modal);
 
 const prefetchedChunks = new Set<string>();
 
 export function preloadSectionBundle(
-  section: AppSection | "easy_mode" | "auth_gateway",
+  section: AppSection | 'easy_mode' | 'auth_gateway'
 ): void {
   if (prefetchedChunks.has(section)) return;
   const loader = importers[section as keyof typeof importers];

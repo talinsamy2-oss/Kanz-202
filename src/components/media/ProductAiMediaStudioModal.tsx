@@ -138,6 +138,12 @@ function readAuthHeaders(): Record<string, string> {
   };
 }
 
+function getDownloadExtension(url: string, fallback: 'png' | 'mp4'): string {
+  const cleanUrl = url.split(/[?#]/)[0];
+  const extension = cleanUrl.split('.').pop()?.toLowerCase();
+  return extension && /^[a-z0-9]{2,5}$/.test(extension) ? extension : fallback;
+}
+
 async function prepareRefImagePayload(rawInput: string): Promise<{
   referenceImageDataUrl?: string;
   referenceImageUrl?: string;
@@ -330,6 +336,17 @@ export const ProductAiMediaStudioModal: React.FC<ProductAiMediaStudioModalProps>
     setDraftCategory(itemCategory);
     setDraftPrice(itemPrice);
     setSelectedImportId('');
+    setGeneratedImage(null);
+    setGeneratedVideo(null);
+    setSessionAssets([]);
+    setImageBusy(false);
+    setVideoBusy(false);
+    setCopyBusy(false);
+    setVideoPlayable(false);
+    setVideoPlayError('');
+    setVideoElapsedSec(0);
+    setFullscreenImg(null);
+    setRefinePrompt('');
     setLocalRefPreview(currentImageUrl.trim());
     setUseReference(Boolean(currentImageUrl.trim()));
     setAdvancedOpen(Boolean(currentImageUrl.trim()));
@@ -484,7 +501,9 @@ export const ProductAiMediaStudioModal: React.FC<ProductAiMediaStudioModalProps>
           : 'تعذر توليد الصورة الإعلانية بالذكاء الاصطناعي.'
       );
     } finally {
-      setImageBusy(false);
+      if (abortRef.current === controller) {
+        setImageBusy(false);
+      }
     }
   };
 
@@ -1299,7 +1318,7 @@ export const ProductAiMediaStudioModal: React.FC<ProductAiMediaStudioModalProps>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <a
                       href={generatedImage.url}
-                      download={`${effectiveTitle || 'kanz-ad-image'}.png`}
+                      download={`${effectiveTitle || 'kanz-ad-image'}.${getDownloadExtension(generatedImage.url, 'png')}`}
                       className="inline-flex items-center gap-1 min-h-[40px] px-3 py-2 bg-[#F7F6F2] border border-[#D1CEC5] text-[#121619] text-xs font-bold rounded-xl hover:border-[#0E7C5B]"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -1459,7 +1478,9 @@ export const ProductAiMediaStudioModal: React.FC<ProductAiMediaStudioModalProps>
                       <a
                         href={item.url}
                         download={`${item.title || 'kanz-creative'}.${
-                          item.kind === 'video' ? 'mp4' : 'png'
+                          item.kind === 'video'
+                            ? 'mp4'
+                            : getDownloadExtension(item.url, 'png')
                         }`}
                         className="p-1.5 bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B]"
                         aria-label="تنزيل الملف"

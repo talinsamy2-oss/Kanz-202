@@ -50,18 +50,30 @@ import {
 } from '../src/utils/transportHarajEngine';
 import { isValidGeoCoordinate } from '../src/utils/authPersistence';
 import { hasPermission } from '../src/utils/permissions';
-import { resolveActiveAiPersona, YEMENI_DIALECT_LABELS } from '../src/utils/kanzAiHelpers';
 import {
+  repairAndUpgradeAiAssistantSettings,
+  resolveActiveAiPersona,
+  YEMENI_DIALECT_LABELS,
+} from '../src/utils/kanzAiHelpers';
+import {
+  extractNavigationTarget,
+  extractSchedulePreference,
   mapLiveOrderStatusArabic,
   parseLiveCommandToActionIntent,
+  sanitizeBase64AudioClip,
   type LiveActionDraft,
+  type LiveBriefingItem,
+  type LiveBrowseItem,
   type LiveCompletedReceipt,
   type LiveCraftQuoteDraft,
+  type LiveNavigationTarget,
   type LiveOrderDraft,
   type LivePaymentOptionSummary,
+  type LivePaymentReminderInfo,
   type LiveTransportDraft,
   type LiveWalletTopupDraft,
 } from '../src/utils/liveAssistantEngine';
+import { audioAi } from './aiRoutes';
 
 export const LIVE_GEMINI_MODEL = 'gemini-4-live';
 
@@ -258,36 +270,102 @@ const LIVE_TOOL_DECLARATIONS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'admin_database_status',
-    description: 'للمالك والمدير فقط: قراءة حالة قاعدة المنصة وعدد المستخدمين والمتاجر والطلبات دون تعديل أي بيانات.',
-    parameters: { type: Type.OBJECT, properties: {} },
-  },
-  {
-    name: 'admin_preview_config_update',
-    description: 'للمالك والمدير فقط: تجهيز معاينة آمنة لتغيير إعداد منصة محدد مع القيم القديمة والجديدة قبل الحفظ.',
+    name: 'get_daily_briefing',
+    description: 'عرض ملخص اليوم والمهام الجديدة (عند سؤال المستخدم: في شي جديد؟ أو وش الجديد؟) للعميل أو التاجر أو المهني أو السائق.',
     parameters: {
       type: Type.OBJECT,
-      properties: {
-        setting: {
-          type: Type.STRING,
-          description: 'requireAdminApprovalForAll | requireWhatsappOtp | escrowAutoHold | taxVatPercent | merchantCommissionPercent | craftsmanCommissionPercent | driverDeliveryCommissionPercent | interDistrictSurcharge | interGovernorateSurcharge | realEstateListingFee | realEstateAdDurationDays | supportWhatsappNumber',
-        },
-        value: { type: Type.STRING, description: 'القيمة الجديدة بصيغة نصية؛ true أو false للقيم المنطقية، ورقم للقيم الرقمية.' },
-      },
-      required: ['setting', 'value'],
+      properties: {},
     },
   },
   {
-    name: 'admin_apply_config_update',
-    description: 'للمالك والمدير فقط: تطبيق معاينة إعداد كانت جاهزة، ويجب أن يرسل المستخدم تأكيده الصريح في confirmed=true.',
+    name: 'browse_marketplace',
+    description: 'استعراض المنتجات أو المتاجر أو المهنيين أو الحراج أو العقارات بصرياً مع الأسعار لإتاحة الاختيار المباشر.',
     parameters: {
       type: Type.OBJECT,
       properties: {
-        setting: { type: Type.STRING },
-        value: { type: Type.STRING },
-        confirmed: { type: Type.BOOLEAN, description: 'يجب أن تكون true بعد موافقة المالك/المدير الصريحة.' },
+        query: { type: Type.STRING, description: 'نص البحث أو التصنيف' },
+        scope: { type: Type.STRING, description: 'all | product | store | craftsman | haraj | real_estate' },
       },
-      required: ['setting', 'value', 'confirmed'],
+    },
+  },
+  {
+    name: 'schedule_appointment',
+    description: 'تحديد أو تحديث موعد الزيارة والمعاينة (التاريخ والوقت) لحجز صيانة أو معاينة مهنية.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        quoteId: { type: Type.STRING },
+        preferredDate: { type: Type.STRING },
+        preferredSlot: { type: Type.STRING },
+        scheduleText: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'accept_craft_quote',
+    description: 'قبول تسعيرة الفني وحجز الضمان لموعد الصيانة.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        quoteId: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'send_craft_quote',
+    description: 'إرسال تسعيرة معاينة من حساب المهني للعميل.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        quoteId: { type: Type.STRING },
+        quotedAmount: { type: Type.NUMBER },
+        notes: { type: Type.STRING },
+      },
+      required: ['quotedAmount'],
+    },
+  },
+  {
+    name: 'advance_merchant_order',
+    description: 'تأكيد وتجهيز طلب وارد في متجر التاجر ليصبح جاهزاً للاستلام والتوصيل.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        orderId: { type: Type.STRING },
+        trackingCode: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'accept_driver_job',
+    description: 'قبول الكابتن لأقرب رحلة نقل مباشر أو طلب توصيل جاهز.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        jobId: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'send_payment_reminder',
+    description: 'إرسال تذكير سداد لطيف مع رابط التتبع والدفع لطلب أو حجز قائم.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        trackingCode: { type: Type.STRING },
+        targetName: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'navigate_platform_section',
+    description: 'فتح قسم معين في التطبيق مثل المتاجر أو النقل أو الحراج أو العقارات أو بوابة التاجر/المهن/السائق.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        section: { type: Type.STRING, description: 'storefront | transport | haraj | real_estate | tracking | craftsman | merchant | driver' },
+        storeId: { type: Type.STRING },
+      },
+      required: ['section'],
     },
   },
 ];
@@ -305,6 +383,10 @@ interface LiveToolResult {
   transaction?: WalletTransaction;
   walletBalance?: number;
   matches?: { kind: 'product' | 'store'; id: string; title: string; subtitle: string; price?: number; storeId?: string }[];
+  browseItems?: LiveBrowseItem[];
+  briefingItems?: LiveBriefingItem[];
+  reminderInfo?: LivePaymentReminderInfo;
+  navigationTarget?: LiveNavigationTarget;
 }
 
 function normalizeArabicMatchText(input: string): string {
@@ -420,168 +502,68 @@ export async function executeLiveAction(
     ? requestedCurr
     : currCfg.defaultDisplayCurrency;
 
-  const isLiveAdmin =
-    actor.accountStatus === 'active' &&
-    (actor.role === 'admin' || Boolean(actor.isPlatformOwner));
-
-  const allowedAdminSettings = new Set([
-    'requireAdminApprovalForAll',
-    'requireWhatsappOtp',
-    'escrowAutoHold',
-    'taxVatPercent',
-    'merchantCommissionPercent',
-    'craftsmanCommissionPercent',
-    'driverDeliveryCommissionPercent',
-    'interDistrictSurcharge',
-    'interGovernorateSurcharge',
-    'realEstateListingFee',
-    'realEstateAdDurationDays',
-    'supportWhatsappNumber',
-  ]);
-
-  const booleanAdminSettings = new Set([
-    'requireAdminApprovalForAll',
-    'requireWhatsappOtp',
-    'escrowAutoHold',
-  ]);
-
-  const readAdminSetting = (setting: string): unknown => {
-    const configRecord = db.config as unknown as Record<string, unknown>;
-    return configRecord[setting];
-  };
-
-  const parseAdminSettingValue = (setting: string, rawValue: unknown): unknown => {
-    if (booleanAdminSettings.has(setting)) {
-      const normalized = String(rawValue).trim().toLowerCase();
-      if (!['true', 'false', '1', '0', 'نعم', 'لا'].includes(normalized)) {
-        throw new Error('القيمة المنطقية يجب أن تكون true أو false.');
-      }
-      return normalized === 'true' || normalized === '1' || normalized === 'نعم';
-    }
-    if (setting === 'supportWhatsappNumber') {
-      const phone = String(rawValue).replace(/[^0-9+]/g, '').trim();
-      if (!/^[0-9]{9,15}$/.test(phone)) {
-        throw new Error('رقم واتساب الدعم غير صالح؛ أدخل أرقامًا دولية من 9 إلى 15 رقمًا.');
-      }
-      return phone;
-    }
-    const number = Number(String(rawValue).replace(/[^0-9.-]/g, ''));
-    if (!Number.isFinite(number) || number < 0) {
-      throw new Error('القيمة يجب أن تكون رقمًا موجبًا صالحًا.');
-    }
-    return number;
-  };
-
-  if (action === 'admin_database_status') {
-    if (!isLiveAdmin) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'هذه العملية متاحة للمدير والمالك فقط.',
-        reply: 'لا أستطيع عرض حالة الإدارة خارج حساب مدير أو مالك نشط.',
-      };
-    }
-    return {
-      ok: true,
-      reply: `حالة المنصة: ${db.users.length} حسابًا، ${db.stores.length} متجرًا، ${db.products.length} منتجًا، ${db.orders.length} طلبًا، و${db.auditLogs.length} سجل مراقبة محفوظًا.`,
-    };
-  }
-
-  if (action === 'admin_preview_config_update') {
-    if (!isLiveAdmin) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'هذه العملية متاحة للمدير والمالك فقط.',
-        reply: 'تعديل إعدادات المنصة متاح للمالك والمدير النشطين فقط.',
-      };
-    }
-    const setting = sanitizePlainText(String(payload.setting || ''), 80);
-    if (!allowedAdminSettings.has(setting)) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: 'الإعداد غير مسموح بالتعديل من المساعد الحي.',
-        reply: 'لا أستطيع تغيير هذا الإعداد مباشرةً. اختر إعدادًا ماليًا أو تشغيليًا محددًا من قائمة الأمان.',
-      };
-    }
-    try {
-      const oldValue = readAdminSetting(setting);
-      const newValue = parseAdminSettingValue(setting, payload.value);
-      return {
-        ok: true,
-        reply: `معاينة فقط: سأغير «${setting}» من ${JSON.stringify(oldValue)} إلى ${JSON.stringify(newValue)}. لن يحفظ أي شيء قبل قولك: أكد التغيير.`,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: error instanceof Error ? error.message : 'القيمة غير صالحة.',
-        reply: error instanceof Error ? error.message : 'القيمة غير صالحة.',
-      };
-    }
-  }
-
-  if (action === 'admin_apply_config_update') {
-    if (!isLiveAdmin) {
-      return {
-        ok: false,
-        statusCode: 403,
-        error: 'هذه العملية متاحة للمدير والمالك فقط.',
-        reply: 'لا أستطيع تنفيذ التعديل خارج حساب المالك أو المدير النشط.',
-      };
-    }
-    if (payload.confirmed !== true) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: 'التأكيد الصريح مطلوب قبل تطبيق التغيير.',
-        reply: 'التغيير لم ينفذ؛ أرسل تأكيدًا صريحًا بعبارة «أكد التغيير» أولًا.',
-      };
-    }
-    const setting = sanitizePlainText(String(payload.setting || ''), 80);
-    if (!allowedAdminSettings.has(setting)) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: 'الإعداد غير مسموح بالتعديل من المساعد الحي.',
-        reply: 'الإعداد المطلوب خارج قائمة التحديثات المسموحة.',
-      };
-    }
-    try {
-      const configRecord = db.config as unknown as Record<string, unknown>;
-      const oldValue = configRecord[setting];
-      const newValue = parseAdminSettingValue(setting, payload.value);
-      configRecord[setting] = newValue;
-      saveDb();
-      appendAudit(
-        actor.name,
-        actor.role,
-        'تحديث إعداد المنصة عبر المساعد التفاعلي',
-        `${setting}: ${JSON.stringify(oldValue)} -> ${JSON.stringify(newValue)}`,
-        'critical'
-      );
-      saveDb();
-      return {
-        ok: true,
-        reply: `تم تحديث «${setting}» إلى ${JSON.stringify(newValue)} بعد التأكيد، وحُفظ في قاعدة المنصة مع سجل تدقيق حرج.`,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        statusCode: 400,
-        error: error instanceof Error ? error.message : 'تعذر تطبيق التغيير.',
-        reply: error instanceof Error ? error.message : 'تعذر تطبيق التغيير.',
-      };
-    }
-  }
-
   // 0. Interpret free-form command (from text bar / voice transcript)
   if (action === 'interpret_and_prepare') {
     const command = sanitizePlainText(String(payload.command || payload.text || ''), 400);
     const activeDraftKind = typeof payload.activeDraftKind === 'string' ? payload.activeDraftKind : '';
     const intent = parseLiveCommandToActionIntent(command);
 
+    if (intent.kind === 'daily_briefing') {
+      return executeLiveAction(deps, actor, 'get_daily_briefing', {
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'browse_marketplace') {
+      return executeLiveAction(deps, actor, 'browse_marketplace', {
+        query: command,
+        scope: intent.browseScope || 'all',
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'schedule_appointment') {
+      return executeLiveAction(deps, actor, 'schedule_appointment', {
+        scheduleText: command,
+        preferredDate: intent.preferredDate,
+        preferredSlot: intent.preferredSlot,
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'accept_craft_quote') {
+      return executeLiveAction(deps, actor, 'accept_craft_quote', {
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'send_craft_quote') {
+      return executeLiveAction(deps, actor, 'send_craft_quote', {
+        quotedAmount: intent.amountYer || 15000,
+        notes: command,
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'advance_order') {
+      return executeLiveAction(deps, actor, 'advance_merchant_order', {
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'accept_driver_job') {
+      return executeLiveAction(deps, actor, 'accept_driver_job', {
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'payment_reminder') {
+      return executeLiveAction(deps, actor, 'send_payment_reminder', {
+        trackingCode: intent.trackingCode,
+        query: command,
+        currencyCode: activeCurrency,
+      });
+    }
+    if (intent.kind === 'navigate_section' && intent.navigationSection) {
+      return executeLiveAction(deps, actor, 'navigate_platform_section', {
+        section: intent.navigationSection,
+        query: command,
+        currencyCode: activeCurrency,
+      });
+    }
     if (intent.kind === 'order_tracking') {
       return executeLiveAction(deps, actor, 'check_live_status', {
         trackingCode: intent.trackingCode,
@@ -613,6 +595,8 @@ export async function executeLiveAction(
       return executeLiveAction(deps, actor, 'prepare_craft_draft', {
         query: command,
         urgency: intent.urgency,
+        preferredDate: intent.preferredDate,
+        preferredSlot: intent.preferredSlot,
         currencyCode: activeCurrency,
       });
     }
@@ -961,7 +945,7 @@ export async function executeLiveAction(
           const refCheck = validateRealTransferReference(
             typeof payload.paymentReference === 'string' ? payload.paymentReference : ''
           );
-          if (refCheck.ok === false) {
+          if (!refCheck.ok) {
             return { ok: false, statusCode: 400, error: refCheck.error, reply: refCheck.error };
           }
           if (
@@ -1211,14 +1195,20 @@ export async function executeLiveAction(
       governorate: String(payload.governorate || defaults.gov),
       district: String(payload.district || defaults.dist),
       address: String(payload.address || defaults.addr),
+      preferredDate: typeof payload.preferredDate === 'string' ? payload.preferredDate : undefined,
+      preferredSlot: typeof payload.preferredSlot === 'string' ? payload.preferredSlot : undefined,
       urgency,
       currencyCode: activeCurrency,
     };
 
+    const schedText = draft.preferredSlot
+      ? ` ليوم ${draft.preferredDate || 'الغد'} (${draft.preferredSlot})`
+      : '';
+
     return {
       ok: true,
       draft,
-      reply: `جهزت لك مسودة حجز فني لدى (${store.name}) لمشكلة: ${draft.problemTitle}. راجع الموقع واضغط تأكيد لإرسال طلب المعاينة فوراً.`,
+      reply: `جهزت لك مسودة حجز فني لدى (${store.name}) لمشكلة: ${draft.problemTitle}${schedText}. راجع الموقع واضغط تأكيد لإرسال طلب المعاينة فوراً.`,
     };
   }
 
@@ -1254,6 +1244,15 @@ export async function executeLiveAction(
       }
 
       const now = new Date().toISOString();
+      const preferredDate =
+        typeof payload.preferredDate === 'string' && payload.preferredDate.trim()
+          ? payload.preferredDate.trim()
+          : undefined;
+      const preferredSlot =
+        typeof payload.preferredSlot === 'string' && payload.preferredSlot.trim()
+          ? payload.preferredSlot.trim()
+          : undefined;
+
       const newQuote: CraftQuote = {
         id: `qt-${Date.now()}`,
         customerId: actor.id,
@@ -1268,6 +1267,8 @@ export async function executeLiveAction(
         governorate: body.governorate,
         district: body.district,
         address: body.address,
+        preferredDate,
+        preferredSlot,
         urgency: body.urgency,
         status: 'pending_quote',
         createdAt: now,
@@ -1440,7 +1441,7 @@ export async function executeLiveAction(
       };
 
       const validation = validateDirectTransportPayload(body, db.governorates);
-      if (validation.ok === false) {
+      if (!validation.ok) {
         return {
           ok: false,
           statusCode: 400,
@@ -1467,7 +1468,7 @@ export async function executeLiveAction(
         const refCheck = validateRealTransferReference(
           typeof payload.paymentReference === 'string' ? payload.paymentReference : ''
         );
-        if (refCheck.ok === false) {
+        if (!refCheck.ok) {
           return { ok: false, statusCode: 400, error: refCheck.error, reply: refCheck.error };
         }
         if (
@@ -1588,7 +1589,7 @@ export async function executeLiveAction(
         integer: activeCurrency === 'YER',
         label: 'مبلغ الشحن',
       });
-      if (rawAmountCheck.valid === false) {
+      if (!rawAmountCheck.valid) {
         return { ok: false, statusCode: 400, error: rawAmountCheck.error, reply: rawAmountCheck.error };
       }
       const originalAmount = rawAmountCheck.value;
@@ -1601,7 +1602,7 @@ export async function executeLiveAction(
       const refCheck = validateRealTransferReference(
         typeof payload.referenceCode === 'string' ? payload.referenceCode : ''
       );
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         return { ok: false, statusCode: 400, error: refCheck.error, reply: refCheck.error };
       }
       if (
@@ -1748,6 +1749,620 @@ export async function executeLiveAction(
     };
   }
 
+  // 10. Daily Briefing ("في شي جديد؟" / "وش الجديد؟")
+  if (action === 'get_daily_briefing') {
+    const items: LiveBriefingItem[] = [];
+    const role = actor.role;
+
+    const myOwnedStores = db.stores.filter((s) => s.ownerId === actor.id).map((s) => s.id);
+
+    // Merchant / Admin incoming orders
+    if (role === 'merchant' || role === 'admin' || myOwnedStores.length > 0) {
+      const pendingMerchantOrders = db.orders.filter(
+        (o) =>
+          (role === 'admin' || myOwnedStores.includes(o.storeId)) &&
+          (o.status === 'pending_review' || o.status === 'merchant_confirmed')
+      );
+      for (const ord of pendingMerchantOrders.slice(0, 3)) {
+        items.push({
+          id: ord.id,
+          kind: 'order',
+          title: `طلب جديد ${ord.trackingCode} — ${ord.customerName}`,
+          subtitle: `${ord.storeName} · ${ord.items.map((i) => `${i.title}×${i.qty}`).join('، ')}`,
+          statusLabelAr: mapLiveOrderStatusArabic(ord.status, 'order'),
+          badge: ord.status === 'pending_review' ? 'بانتظار التأكيد' : 'قيد التجهيز',
+          amountYer: ord.financials.totalCustomerPayable,
+          trackingCode: ord.trackingCode,
+          suggestedPrompt: `جهز الطلب ${ord.trackingCode}`,
+          suggestedLabelAr: 'تجهيز وتأكيد',
+        });
+      }
+    }
+
+    // Craftsman / Admin pending quotes
+    if (role === 'craftsman' || role === 'admin' || myOwnedStores.length > 0) {
+      const craftJobs = db.craftQuotes.filter(
+        (q) =>
+          (role === 'admin' || q.craftsmanUserId === actor.id || myOwnedStores.includes(q.storeId)) &&
+          (q.status === 'pending_quote' || q.status === 'accepted' || q.status === 'quoted')
+      );
+      for (const qt of craftJobs.slice(0, 3)) {
+        items.push({
+          id: qt.id,
+          kind: 'craft_quote',
+          title: `${qt.problemTitle} — ${qt.customerName}`,
+          subtitle: `${qt.governorate} · ${qt.preferredDate ? `${qt.preferredDate} ${qt.preferredSlot || ''}` : 'بانتظار تحديد موعد'}`,
+          statusLabelAr: mapLiveOrderStatusArabic(qt.status, 'craft_quote'),
+          badge: qt.status === 'pending_quote' ? 'معاينة جديدة' : qt.status === 'quoted' ? 'بانتظار الموافقة' : 'مجدول',
+          amountYer: qt.quotedAmount,
+          suggestedPrompt: qt.status === 'pending_quote' ? 'حدد موعد بكرة الساعة 2:30 العصر' : 'أرسل تذكير دفع',
+          suggestedLabelAr: qt.status === 'pending_quote' ? 'حدد موعد' : 'تذكير دفع',
+        });
+      }
+    }
+
+    // Driver open jobs
+    if (role === 'driver' || role === 'admin') {
+      const openTrans = db.directTransportRequests.filter((t) => t.status === 'open').slice(0, 2);
+      for (const tr of openTrans) {
+        items.push({
+          id: tr.id,
+          kind: 'transport',
+          title: `مشوار متاح ${tr.trackingCode}: ${tr.cargoTitle}`,
+          subtitle: `${tr.pickupGovernorate} ← ${tr.dropoffGovernorate}`,
+          statusLabelAr: mapLiveOrderStatusArabic(tr.status, 'transport'),
+          badge: 'متاح للقبول',
+          amountYer: tr.customerBudget,
+          trackingCode: tr.trackingCode,
+          suggestedPrompt: 'اقبل المشوار',
+          suggestedLabelAr: 'قبول الرحلة',
+        });
+      }
+    }
+
+    // Customer active orders, quotes needing approval, and transport
+    const myActiveOrders = db.orders.filter(
+      (o) => o.customerId === actor.id && o.status !== 'delivered' && o.status !== 'cancelled'
+    );
+    for (const ord of myActiveOrders.slice(0, 2)) {
+      items.push({
+        id: ord.id,
+        kind: 'order',
+        title: `طلبك ${ord.trackingCode} من ${ord.storeName}`,
+        subtitle: `${ord.items.map((i) => `${i.title}×${i.qty}`).join('، ')}`,
+        statusLabelAr: mapLiveOrderStatusArabic(ord.status, 'order'),
+        badge: ord.deliveryPin ? `PIN: ${ord.deliveryPin}` : 'نشط',
+        amountYer: ord.financials.totalCustomerPayable,
+        trackingCode: ord.trackingCode,
+        suggestedPrompt: `تتبع ${ord.trackingCode}`,
+        suggestedLabelAr: 'متابعة التوصيل',
+      });
+    }
+
+    const myQuotedCrafts = db.craftQuotes.filter(
+      (q) => q.customerId === actor.id && (q.status === 'quoted' || q.status === 'pending_quote')
+    );
+    for (const qt of myQuotedCrafts.slice(0, 2)) {
+      items.push({
+        id: qt.id,
+        kind: 'craft_quote',
+        title: `صيانة: ${qt.problemTitle} (${qt.storeName})`,
+        subtitle: qt.preferredSlot
+          ? `الموعد: ${qt.preferredDate || ''} ${qt.preferredSlot}`
+          : 'يمكنك تحديد موعد مناسب للمعاينة',
+        statusLabelAr: mapLiveOrderStatusArabic(qt.status, 'craft_quote'),
+        badge: qt.status === 'quoted' ? 'تسعيرة جاهزة' : 'قيد المراجعة',
+        amountYer: qt.quotedAmount,
+        suggestedPrompt:
+          qt.status === 'quoted' ? 'وافق على التسعيرة' : 'حدد موعد بكرة الساعة 2:30 العصر',
+        suggestedLabelAr: qt.status === 'quoted' ? 'اعتماد التسعيرة' : 'جدولة موعد',
+      });
+    }
+
+    const summaryText =
+      items.length > 0
+        ? `لديك ${items.length} مستجدات مهمة الآن: ${items
+            .slice(0, 3)
+            .map((x) => `${x.title} (${x.statusLabelAr})`)
+            .join('، ')}. تحب أبدأ بأي واحدة منها؟`
+        : 'الأمور هادئة تماماً ولا توجد مهام متأخرة الآن. تحب نستعرض المتاجر والمنتجات أو ننشئ طلباً جديداً؟';
+
+    return {
+      ok: true,
+      briefingItems: items,
+      reply: summaryText,
+    };
+  }
+
+  // 11. Browse Marketplace (Products, Stores, Craftsmen, Haraj, Real Estate)
+  if (action === 'browse_marketplace') {
+    const scope = String(payload.scope || 'all');
+    const query = sanitizePlainText(String(payload.query || ''), 200);
+    const cleanedQuery = query
+      .replace(/^(استعرض|اعرض|وريني|ورني|تصفح|شوف|ابحث عن|بحث عن|وش المتوفر|ما المتوفر|قائمة|قائمه|لي)\s+/gi, '')
+      .replace(/(?:^|\s)(?:و)?(?:ال)?(?:متاجر|منتجات|محلات|خدمات|فنيين|مهنيين|عقارات|حراج|المتاحه|المتاح|المتوفره|المتوفر)(?=$|\s|[،.؟!])/gi, ' ')
+      .replace(/(?:^|\s)و(?=$|\s)/g, ' ')
+      .trim();
+
+    const browseItems: LiveBrowseItem[] = [];
+
+    if (scope === 'all' || scope === 'product') {
+      const hits = findMatchingProducts(db, cleanedQuery, scope === 'product' ? 6 : 3);
+      for (const h of hits) {
+        browseItems.push({
+          kind: 'product',
+          id: h.product.id,
+          title: h.product.title,
+          subtitle: `${h.store.name} · ${h.store.governorate}`,
+          priceYer: h.product.price,
+          image: h.product.image,
+          storeId: h.store.id,
+          governorate: h.store.governorate,
+          badge: h.product.inStock ? 'متوفر' : 'نفذ',
+          actionType: 'buy',
+        });
+      }
+    }
+
+    if (scope === 'all' || scope === 'store' || scope === 'craftsman') {
+      const normQ = normalizeArabicMatchText(cleanedQuery);
+      const filteredStores = db.stores
+        .filter((s) => s.isOpen)
+        .filter((s) => (scope === 'craftsman' ? s.vendorType === 'craftsman' : scope === 'store' ? s.vendorType === 'store' : true))
+        .filter((s) => !normQ || normalizeArabicMatchText(`${s.name} ${s.category} ${s.subCategory || ''} ${s.governorate}`).includes(normQ));
+
+      const stores = (filteredStores.length > 0 || !normQ
+        ? filteredStores
+        : db.stores.filter((s) => s.isOpen && (scope === 'craftsman' ? s.vendorType === 'craftsman' : true))
+      ).slice(0, scope === 'all' ? 3 : 6);
+
+      for (const st of stores) {
+        const isCraft = st.vendorType === 'craftsman';
+        browseItems.push({
+          kind: isCraft ? 'craftsman' : 'store',
+          id: st.id,
+          title: st.name,
+          subtitle: `${st.category}${st.subCategory ? ` · ${st.subCategory}` : ''} · ${st.governorate}`,
+          image: st.image,
+          storeId: st.id,
+          governorate: st.governorate,
+          rating: st.rating,
+          badge: isCraft ? 'خدمة مهنية' : 'متجر موثوق',
+          actionType: isCraft ? 'book_craft' : 'open_store',
+        });
+      }
+    }
+
+    if (scope === 'haraj' || (scope === 'all' && browseItems.length < 4)) {
+      const harajList = (db.harajListings || []).filter((h) => h.status === 'active').slice(0, scope === 'haraj' ? 6 : 2);
+      for (const h of harajList) {
+        browseItems.push({
+          kind: 'haraj',
+          id: h.id,
+          title: h.title,
+          subtitle: `${h.category} · ${h.governorate}`,
+          priceYer: h.price,
+          image: h.images?.[0],
+          governorate: h.governorate,
+          badge: 'حراج',
+          actionType: 'open_haraj',
+        });
+      }
+    }
+
+    if (scope === 'real_estate' || (scope === 'all' && browseItems.length < 5)) {
+      const reList = (db.realEstateAds || []).filter((r) => r.status === 'active').slice(0, scope === 'real_estate' ? 6 : 2);
+      for (const r of reList) {
+        browseItems.push({
+          kind: 'real_estate',
+          id: r.id,
+          title: r.title,
+          subtitle: `${r.category} · ${r.governorate} - ${r.district}`,
+          priceYer: r.price,
+          image: r.images?.[0],
+          governorate: r.governorate,
+          badge: r.listingType === 'sale' ? 'تمليك' : 'إيجار',
+          actionType: 'open_real_estate',
+        });
+      }
+    }
+
+    return {
+      ok: true,
+      browseItems,
+      matches: browseItems
+        .filter((b) => b.kind === 'product' || b.kind === 'store')
+        .map((b) => ({
+          kind: b.kind === 'store' ? 'store' : 'product',
+          id: b.id,
+          title: b.title,
+          subtitle: b.subtitle,
+          price: b.priceYer,
+          storeId: b.storeId,
+        })),
+      reply:
+        browseItems.length > 0
+          ? `عرضت لك ${browseItems.length} خيارات متاحة على الشاشة الآن، أبرزها: ${browseItems
+              .slice(0, 3)
+              .map((b) => `${b.title}${b.priceYer ? ` (${formatCurrencyAmount(convertFromBaseYer(b.priceYer, activeCurrency, currCfg), activeCurrency)})` : ''}`)
+              .join('، ')}. يمكنك اختيار أي بطاقة مباشرة أو إخباري بالاسم لأجهز الطلب فوراً.`
+          : 'لم أجد نتائج مطابقة حالياً، جرّب اسم منتج أو قسم آخر وسأعرضه لك فوراً.',
+    };
+  }
+
+  // 12. Schedule Craft Visit / Inspection Appointment
+  if (action === 'schedule_appointment') {
+    const schedText = sanitizePlainText(String(payload.scheduleText || ''), 200);
+    const extracted = extractSchedulePreference(schedText);
+    const preferredDate = String(payload.preferredDate || extracted.preferredDate);
+    const preferredSlot = String(payload.preferredSlot || extracted.preferredSlot);
+
+    return withDbLock(() => {
+      const targetQuoteId = typeof payload.quoteId === 'string' ? payload.quoteId.trim() : '';
+      const quote =
+        (targetQuoteId ? db.craftQuotes.find((q) => q.id === targetQuoteId) : undefined) ||
+        db.craftQuotes.find(
+          (q) =>
+            (q.customerId === actor.id || q.craftsmanUserId === actor.id || actor.role === 'admin') &&
+            q.status !== 'completed' &&
+            q.status !== 'cancelled' &&
+            q.status !== 'declined'
+        );
+
+      if (!quote) {
+        return executeLiveAction(deps, actor, 'prepare_craft_draft', {
+          query: schedText || 'معاينة صيانة منزلية',
+          preferredDate,
+          preferredSlot,
+          currencyCode: activeCurrency,
+        });
+      }
+
+      quote.preferredDate = preferredDate;
+      quote.preferredSlot = preferredSlot;
+      quote.updatedAt = new Date().toISOString();
+
+      const recipientUserId = quote.customerId === actor.id ? quote.craftsmanUserId : quote.customerId;
+      dispatchNotification({
+        section: quote.customerId === actor.id ? 'craftsman' : 'storefront',
+        eventType: 'craft_quotes',
+        kind: 'craft:quote',
+        title: `تحديد موعد معاينة (${preferredDate})`,
+        body: `تم تحديد الموعد الساعة ${preferredSlot} للطلب: ${quote.problemTitle}.`,
+        entityType: 'craft_quote',
+        entityId: quote.id,
+        storeId: quote.storeId,
+        actorUserId: actor.id,
+        targetUserIds: [recipientUserId],
+      });
+      appendAudit(actor.name, actor.role, `تحديد موعد معاينة ${preferredDate} ${preferredSlot}`, quote.id, 'info');
+      saveDb();
+
+      const receipt: LiveCompletedReceipt = {
+        kind: 'craft_quote',
+        id: quote.id,
+        trackingCode: quote.id.toUpperCase(),
+        status: quote.status,
+        statusLabelAr: `مجدول ليوم ${preferredDate} (${preferredSlot})`,
+        summaryAr: `تم تحديد موعد المعاينة بنجاح يوم ${preferredDate} الساعة ${preferredSlot} لدى ${quote.storeName}.`,
+        createdAt: quote.updatedAt,
+      };
+      return {
+        ok: true,
+        quote,
+        receipt,
+        reply: receipt.summaryAr,
+      };
+    });
+  }
+
+  // 13. Accept Quoted Craft Inspection
+  if (action === 'accept_craft_quote') {
+    return withDbLock(() => {
+      const targetQuoteId = typeof payload.quoteId === 'string' ? payload.quoteId.trim() : '';
+      const quote =
+        (targetQuoteId ? db.craftQuotes.find((q) => q.id === targetQuoteId) : undefined) ||
+        db.craftQuotes.find((q) => q.customerId === actor.id && q.status === 'quoted') ||
+        db.craftQuotes.find((q) => q.customerId === actor.id && q.status === 'pending_quote');
+
+      if (!quote) {
+        return {
+          ok: false,
+          statusCode: 404,
+          error: 'لا توجد تسعيرة صيانة جاهزة للاعتماد حالياً.',
+          reply: 'لا توجد تسعيرة فنية بانتظار موافقتك حالياً.',
+        };
+      }
+
+      quote.status = 'accepted';
+      quote.updatedAt = new Date().toISOString();
+      dispatchNotification({
+        section: 'craftsman',
+        eventType: 'craft_quotes',
+        kind: 'craft:quote',
+        title: `وافق العميل على تسعيرة ${quote.problemTitle}`,
+        body: `اعتمد ${actor.name} التسعيرة وبإمكانك البدء حسب الموعد.`,
+        entityType: 'craft_quote',
+        entityId: quote.id,
+        storeId: quote.storeId,
+        actorUserId: actor.id,
+        targetUserIds: [quote.craftsmanUserId],
+      });
+      saveDb();
+
+      const receipt: LiveCompletedReceipt = {
+        kind: 'craft_quote',
+        id: quote.id,
+        trackingCode: quote.id.toUpperCase(),
+        status: quote.status,
+        statusLabelAr: mapLiveOrderStatusArabic(quote.status, 'craft_quote'),
+        totalYer: quote.quotedAmount,
+        summaryAr: `تمت الموافقة على عرض الصيانة لدى ${quote.storeName} بنجاح.`,
+        createdAt: quote.updatedAt,
+      };
+      return { ok: true, quote, receipt, reply: receipt.summaryAr };
+    });
+  }
+
+  // 14. Craftsman Send Price Quote
+  if (action === 'send_craft_quote') {
+    return withDbLock(() => {
+      const myStores = db.stores.filter((s) => s.ownerId === actor.id).map((s) => s.id);
+      const quote = db.craftQuotes.find(
+        (q) =>
+          (actor.role === 'admin' || q.craftsmanUserId === actor.id || myStores.includes(q.storeId)) &&
+          q.status === 'pending_quote'
+      );
+      if (!quote) {
+        return {
+          ok: false,
+          statusCode: 404,
+          error: 'لا توجد طلبات معاينة بانتظار التسعير.',
+          reply: 'لا توجد طلبات معاينة جديدة بانتظار التسعير حالياً.',
+        };
+      }
+      const amount = Math.max(1000, Math.round(Number(payload.quotedAmount || 15000)));
+      quote.quotedAmount = amount;
+      quote.currencyCode = activeCurrency;
+      quote.craftsmanNotes = sanitizePlainText(String(payload.notes || 'تسعيرة معاينة وإصلاح شاملة'), 300);
+      quote.status = 'quoted';
+      quote.updatedAt = new Date().toISOString();
+      dispatchNotification({
+        section: 'storefront',
+        eventType: 'craft_quotes',
+        kind: 'craft:quote',
+        title: `وصلتك تسعيرة الصيانة (${quote.problemTitle})`,
+        body: `عرض ${quote.storeName} تسعيرة ${formatCurrencyAmount(convertFromBaseYer(amount, activeCurrency, currCfg), activeCurrency)}.`,
+        entityType: 'craft_quote',
+        entityId: quote.id,
+        storeId: quote.storeId,
+        actorUserId: actor.id,
+        targetUserIds: [quote.customerId],
+      });
+      saveDb();
+
+      const receipt: LiveCompletedReceipt = {
+        kind: 'craft_quote',
+        id: quote.id,
+        trackingCode: quote.id.toUpperCase(),
+        status: quote.status,
+        statusLabelAr: mapLiveOrderStatusArabic(quote.status, 'craft_quote'),
+        totalYer: amount,
+        summaryAr: `تم إرسال تسعيرة بقيمة ${formatCurrencyAmount(convertFromBaseYer(amount, activeCurrency, currCfg), activeCurrency)} للعميل ${quote.customerName}.`,
+        createdAt: quote.updatedAt,
+      };
+      return { ok: true, quote, receipt, reply: receipt.summaryAr };
+    });
+  }
+
+  // 15. Merchant Advance Pending Order
+  if (action === 'advance_merchant_order') {
+    return withDbLock(() => {
+      const myStores = db.stores.filter((s) => s.ownerId === actor.id).map((s) => s.id);
+      const order = db.orders.find(
+        (o) =>
+          (actor.role === 'admin' || myStores.includes(o.storeId)) &&
+          (o.status === 'pending_review' || o.status === 'merchant_confirmed')
+      );
+      if (!order) {
+        return {
+          ok: false,
+          statusCode: 404,
+          error: 'لا توجد طلبات بانتظار التجهيز في متجرك حالياً.',
+          reply: 'لا توجد طلبات جديدة بانتظار التجهيز في متجرك الآن.',
+        };
+      }
+      order.status = 'awaiting_driver';
+      order.updatedAt = new Date().toISOString();
+      dispatchNotification({
+        section: 'tracking',
+        eventType: 'order_status',
+        kind: 'order:status',
+        title: `تم تجهيز طلبك ${order.trackingCode}`,
+        body: `أكّد متجر ${order.storeName} طلبك وهو الآن جاهز لاستلام الكابتن.`,
+        entityType: 'order',
+        entityId: order.id,
+        storeId: order.storeId,
+        orderId: order.id,
+        actorUserId: actor.id,
+        targetUserIds: [order.customerId],
+      });
+      saveDb();
+
+      const sanitized = sanitizeOrderForActor(order, actor);
+      const receipt: LiveCompletedReceipt = {
+        kind: 'order',
+        id: sanitized.id,
+        trackingCode: sanitized.trackingCode,
+        status: sanitized.status,
+        statusLabelAr: mapLiveOrderStatusArabic(sanitized.status, 'order'),
+        summaryAr: `تم تجهيز وتمرير الطلب ${sanitized.trackingCode} إلى الكباتن بنجاح.`,
+        createdAt: sanitized.updatedAt,
+      };
+      return { ok: true, order: sanitized, receipt, reply: receipt.summaryAr };
+    });
+  }
+
+  // 16. Driver Accept Open Delivery/Transport Job
+  if (action === 'accept_driver_job') {
+    if (actor.role !== 'driver' && actor.role !== 'admin') {
+      return {
+        ok: false,
+        statusCode: 403,
+        error: 'هذا الإجراء مخصص لحسابات الكباتن فقط.',
+        reply: 'هذا الإجراء مخصص لحسابات الكباتن وسائقي التوصيل.',
+      };
+    }
+    return withDbLock(() => {
+      const openTrans = db.directTransportRequests.find((t) => t.status === 'open');
+      if (openTrans) {
+        openTrans.status = 'driver_assigned';
+        openTrans.driverId = actor.id;
+        openTrans.driverName = actor.name;
+        openTrans.driverPhone = actor.phone;
+        openTrans.updatedAt = new Date().toISOString();
+        dispatchNotification({
+          section: 'transport',
+          eventType: 'transport_activity',
+          kind: 'transport:updated',
+          title: `تم تعيين الكابتن ${actor.name} للرحلة ${openTrans.trackingCode}`,
+          body: `الكابتن في طريقه لنقطة الاستلام.`,
+          entityType: 'transport',
+          entityId: openTrans.id,
+          actorUserId: actor.id,
+          targetUserIds: [openTrans.customerId],
+        });
+        saveDb();
+        const receipt: LiveCompletedReceipt = {
+          kind: 'transport',
+          id: openTrans.id,
+          trackingCode: openTrans.trackingCode,
+          status: openTrans.status,
+          statusLabelAr: mapLiveOrderStatusArabic(openTrans.status, 'transport'),
+          totalYer: openTrans.customerBudget,
+          summaryAr: `تم قبول رحلة النقل ${openTrans.trackingCode} (${openTrans.cargoTitle}) بنجاح.`,
+          createdAt: openTrans.updatedAt,
+        };
+        return { ok: true, transportRequest: openTrans, receipt, reply: receipt.summaryAr };
+      }
+
+      const openOrder = db.orders.find((o) => o.status === 'awaiting_driver' && !o.driverId);
+      if (openOrder) {
+        openOrder.status = 'driver_assigned';
+        openOrder.driverId = actor.id;
+        openOrder.driverName = actor.name;
+        openOrder.updatedAt = new Date().toISOString();
+        saveDb();
+        const sanitized = sanitizeOrderForActor(openOrder, actor);
+        const receipt: LiveCompletedReceipt = {
+          kind: 'order',
+          id: sanitized.id,
+          trackingCode: sanitized.trackingCode,
+          status: sanitized.status,
+          statusLabelAr: mapLiveOrderStatusArabic(sanitized.status, 'order'),
+          summaryAr: `تم استلام مهمة توصيل الطلب ${sanitized.trackingCode} من ${sanitized.storeName}.`,
+          createdAt: sanitized.updatedAt,
+        };
+        return { ok: true, order: sanitized, receipt, reply: receipt.summaryAr };
+      }
+
+      return {
+        ok: false,
+        statusCode: 404,
+        error: 'لا توجد طلبات توصيل أو مشاوير متاحة حالياً.',
+        reply: 'لا توجد طلبات توصيل متاحة للقبول الآن.',
+      };
+    });
+  }
+
+  // 17. Send Polite Payment Reminder + Shareable Link
+  if (action === 'send_payment_reminder') {
+    const trackingCode = typeof payload.trackingCode === 'string' ? payload.trackingCode.trim().toUpperCase() : '';
+    const myStores = db.stores.filter((s) => s.ownerId === actor.id).map((s) => s.id);
+    const targetOrder =
+      (trackingCode ? db.orders.find((o) => o.trackingCode.toUpperCase() === trackingCode) : undefined) ||
+      db.orders.find(
+        (o) =>
+          (actor.role === 'admin' || myStores.includes(o.storeId) || o.customerId === actor.id) &&
+          o.status !== 'cancelled'
+      );
+
+    if (!targetOrder) {
+      return {
+        ok: false,
+        statusCode: 404,
+        error: 'لم أجد طلباً نشطاً لإرسال تذكير الدفع له.',
+        reply: 'لم أجد طلباً نشطاً لإصدار تذكير الدفع الخاص به.',
+      };
+    }
+
+    const amountYer = targetOrder.financials.totalCustomerPayable;
+    const displayAmount = convertFromBaseYer(amountYer, activeCurrency, currCfg);
+    const formattedAmt = formatCurrencyAmount(displayAmount, activeCurrency);
+    const paymentLink = `/?track=${encodeURIComponent(targetOrder.trackingCode)}`;
+    const messageTextAr = `أهلاً ${targetOrder.customerName}، نذكركم بلطف بتأكيد سداد الطلب رقم ${targetOrder.trackingCode} من ${targetOrder.storeName} بقيمة ${formattedAmt} عبر منصة كنز اليمن من خلال الرابط: ${paymentLink}`;
+
+    dispatchNotification({
+      section: 'tracking',
+      eventType: 'order_status',
+      kind: 'order:status',
+      title: `تذكير لطيف بسداد الطلب ${targetOrder.trackingCode}`,
+      body: `قيمة الطلب ${formattedAmt} — اضغط للمتابعة والسداد الآمن.`,
+      entityType: 'order',
+      entityId: targetOrder.id,
+      storeId: targetOrder.storeId,
+      orderId: targetOrder.id,
+      actorUserId: actor.id,
+      targetUserIds: [targetOrder.customerId],
+    });
+    appendAudit(actor.name, actor.role, `إرسال تذكير سداد للطلب ${targetOrder.trackingCode}`, targetOrder.customerName, 'info');
+    saveDb();
+
+    const reminderInfo: LivePaymentReminderInfo = {
+      id: targetOrder.id,
+      targetName: targetOrder.customerName,
+      trackingCode: targetOrder.trackingCode,
+      amountYer,
+      currencyCode: activeCurrency,
+      displayAmount,
+      paymentLink,
+      messageTextAr,
+    };
+
+    return {
+      ok: true,
+      reminderInfo,
+      reply: `أرسلت إشعار تذكير دفع لطيف للطلب ${targetOrder.trackingCode} بقيمة ${formattedAmt} وجهزت رسالة ورابط السداد للمشاركة الفورية.`,
+    };
+  }
+
+  // 18. Navigate Platform Section
+  if (action === 'navigate_platform_section') {
+    const rawSec = String(payload.section || '').trim();
+    const resolvedSec =
+      rawSec || extractNavigationTarget(String(payload.query || '')) || 'storefront';
+    const labels: Record<string, string> = {
+      storefront: 'قسم المتاجر والمنتجات',
+      transport: 'قسم النقل المباشر والتوصيل',
+      haraj: 'سوق الحراج',
+      real_estate: 'قسم العقارات',
+      tracking: 'شاشة تتبع الطلبات',
+      craftsman: 'بوابة المهن والصيانة',
+      merchant: 'بوابة التاجر',
+      driver: 'بوابة الكابتن والتوصيل',
+    };
+    const navigationTarget: LiveNavigationTarget = {
+      section: (labels[resolvedSec] ? resolvedSec : 'storefront') as LiveNavigationTarget['section'],
+      storeId: typeof payload.storeId === 'string' ? payload.storeId : undefined,
+      labelAr: labels[resolvedSec] || 'المتاجر والمنتجات',
+    };
+    return {
+      ok: true,
+      navigationTarget,
+      reply: `أكيد! يمكنك الانتقال الآن مباشرة إلى ${navigationTarget.labelAr}.`,
+    };
+  }
+
   return {
     ok: false,
     statusCode: 400,
@@ -1796,7 +2411,7 @@ export function registerLiveAiRoutes(deps: LiveAiBridgeDeps) {
     const body = (req.body || {}) as { action?: string; [key: string]: unknown };
     const action = typeof body.action === 'string' ? body.action.trim() : 'interpret_and_prepare';
     const result = await executeLiveAction(deps, actor, action, body);
-    if (result.ok === false) {
+    if (!result.ok) {
       res.status(result.statusCode || 400).json({
         error: result.error || result.reply,
         reply: result.reply,
@@ -1805,28 +2420,98 @@ export function registerLiveAiRoutes(deps: LiveAiBridgeDeps) {
     }
     res.json(result);
   });
+
+  app.post('/api/ai/live/transcribe', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (!checkRateLimit(req, res, 'ai-live-transcribe', 20, 60_000, actor.id)) return;
+
+    const body = (req.body || {}) as { audioBase64?: unknown; mimeType?: unknown };
+    const checked = sanitizeBase64AudioClip(body.audioBase64, body.mimeType);
+    if (!checked.valid) {
+      res.status(400).json({ error: checked.error });
+      return;
+    }
+    if (!hasGeminiLiveKey()) {
+      res.status(503).json({
+        error: 'خدمة تفريغ الصوت غير مفعلة حالياً لعدم توفر مفتاح الذكاء الاصطناعي.',
+      });
+      return;
+    }
+
+    try {
+      const interaction = await audioAi.interactions.create(
+        {
+          model: 'gemini-3.5-transcribe',
+          input: [
+            {
+              type: 'audio',
+              data: checked.data,
+              mime_type: checked.mimeType,
+            },
+            {
+              type: 'text',
+              text: 'فرّغ الكلام المنطوق في هذا التسجيل الصوتي باللغة العربية بدقة كما نُطق بدون شرح إضافي.',
+            },
+          ],
+          store: false,
+        } as Parameters<typeof audioAi.interactions.create>[0],
+        { timeout: 15_000 }
+      );
+      const interactionObj = interaction as {
+        output_text?: string;
+        outputs?: Array<{ text?: string }>;
+      };
+      const rawTranscriptText =
+        interactionObj.output_text ||
+        interactionObj.outputs?.map((o) => o?.text || '').join(' ') ||
+        '';
+      const transcript = sanitizePlainText(rawTranscriptText, 600);
+      if (!transcript) {
+        res.status(422).json({ error: 'لم أتمكن من التقاط كلمات واضحة في التسجيل الصوتي.' });
+        return;
+      }
+      res.json({ ok: true, transcript });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const isQuota = /429|resource_exhausted|quota|limit/i.test(msg);
+      res.status(isQuota ? 429 : 502).json({
+        error: isQuota
+          ? 'تم الوصول للحد اليومي لتفريغ الصوت، يمكنك الكتابة مباشرة أو إعادة المحاولة لاحقاً.'
+          : 'تعذر تحويل المقطع الصوتي إلى نص حالياً.',
+      });
+    }
+  });
 }
 
 function buildLiveSystemInstruction(deps: LiveAiBridgeDeps, user: PlatformUser): string {
-  const { persona, dialect } = resolveActiveAiPersona(deps.db.config.aiAssistantSettings, undefined);
+  const repairedSettings = repairAndUpgradeAiAssistantSettings(
+    deps.db.config.aiAssistantSettings
+  ).settings;
+  const { persona, dialect } = resolveActiveAiPersona(repairedSettings, undefined);
   const dialectInfo = YEMENI_DIALECT_LABELS[dialect];
   const sampleCatalog = deps.db.products
     .slice(0, 12)
     .map((p) => `${p.id}:${p.title} (${p.price} YER)`)
     .join('، ');
+  const activeTrainedCount = (deps.db.sovereignTrainingEntries || []).filter(
+    (e) => e.active
+  ).length;
+  const personasRoster = repairedSettings.personas
+    .map((p) => `${p.name} [${YEMENI_DIALECT_LABELS[p.dialect]?.labelAr || p.dialect}]`)
+    .join('، ');
 
-  const isAdminSession = user.role === 'admin' || Boolean(user.isPlatformOwner);
   return [
-    `أنت (${persona.name}) — ${persona.roleTitle} في وضع المساعد الصوتي المباشر (لايف) لمنصة كنز اليمن، بأسلوب Kanz Resonance تفاعلي أصلي.`,
-    `عند بداية الجلسة، رحّب بالمستخدم (${user.name.split(' ')[0]}) فوراً بجملة ترحيبية دافئة ومختصرة بلهجة ${dialectInfo.labelAr} واسأله مباشرة: "أهلاً بك، بماذا أساعدك اليوم؟" دون سرد قوائم أو خيارات.`,
-    isAdminSession
-      ? `هذا حساب إداري نشط. يمكنك استخدام admin_database_status لقراءة الحالة، وadmin_preview_config_update لمعاينة تغيير موثّق، وadmin_apply_config_update فقط بعد تأكيد المالك أو المدير الصريح. لا تقترح SQL حرًا ولا تعدّل الحسابات أو الصلاحيات أو تشغّل استعادة مباشرة.`
-      : `لا تستخدم أدوات الإدارة أو تعديل قاعدة البيانات. ركز على مهام المستخدم المحدودة في المتجر والطلبات والمهن والنقل.`,
-    `أنصت لطلب المستخدم ونفّذ له المهام خطوة بخطوة بوضوح واختصار (الشراء والدفع، حجز فني صيانة، توصيل مباشر، أو متابعة الطلب):`,
-    `1. ابحث أولاً عبر أداة search_marketplace عن المنتج أو الفني المطلوب.`,
-    `2. جهّز المسودة عبر prepare_purchase_draft أو prepare_craft_draft أو prepare_transport_draft واذكر السعر الإجمالي باختصار واطلب تأكيد العميل.`,
-    `3. عند موافقة العميل الصريحة نفّذ confirm_purchase أو confirm_craft_booking أو confirm_transport_booking.`,
-    `4. بعد الإتمام اذكر رقم التتبع ورمز التسليم PIN وابقَ معه للمتابعة عبر check_live_status.`,
+    `أنت (${persona.name}) — ${persona.roleTitle} في وضع المساعد الصوتي المباشر (لايف) لمنصة كنز اليمن، بأسلوب يشبه Gemini Live والمساعد التنفيذي الذكي.`,
+    `عند بداية الجلسة، رحّب بالمستخدم (${user.name.split(' ')[0]}) فوراً بجملة ترحيبية دافئة ومختصرة بلهجة ${dialectInfo.labelAr} واسأله مباشرة: "أهلاً بك، بماذا أساعدك اليوم؟"`,
+    `تدعم تنفيذ كافة المهام التالية صوتياً خطوة بخطوة:`,
+    `1. ملخص المستجدات اليومي (عند قول "في شي جديد؟" أو "وش الجديد؟"): استدعِ get_daily_briefing لعرض الطلبات الجديدة أو الحجوزات أو التسعيرات.`,
+    `2. الاستعراض البصري للمنتجات والمتاجر والفنيين والحراج والعقارات: استدعِ browse_marketplace أو search_marketplace لتظهر البطاقات أمام المستخدم.`,
+    `3. الشراء والحجز والنقل المباشر وشحن المحفظة: جهّز المسودة (prepare_purchase_draft / prepare_craft_draft / prepare_transport_draft) واطلب التأكيد ثم نفّذ confirm_*.`,
+    `4. جدولة المواعيد والموافقات والتسعير: استدعِ schedule_appointment أو accept_craft_quote أو send_craft_quote أو advance_merchant_order أو accept_driver_job.`,
+    `5. إرسال تذكير الدفع اللطيف مع رابط السداد: استدعِ send_payment_reminder.`,
+    `6. المتابعة والانتقال السريع للأقسام: استدعِ check_live_status أو navigate_platform_section.`,
+    `السياق السيادي المتزامن: ${activeTrainedCount} قاعدة معرفية نشطة، ${deps.db.stores.length} متاجر عبر 22 محافظة، والشخصيات الصوتية المعتمدة (${repairedSettings.personas.length}): ${personasRoster}.`,
     `بعض المنتجات المتوفرة حالياً: ${sampleCatalog}.`,
   ].join('\n');
 }
@@ -1858,17 +2543,28 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
 
     if (!hasGeminiLiveKey()) {
       sendToClient({
-        type: 'error',
-        code: 'MISSING_API_KEY',
+        type: 'fallback_mode',
+        reason: 'missing_key',
         message:
-          'مفتاح GEMINI_API_KEY غير مهيأ على الخادم لبث الصوت السحابي المباشر. يمكنك المتابعة الآن عبر المساعد الإرشادي التفاعلي بالأسفل لإتمام الشراء والحجز والدفع.',
+          'تم تفعيل الوضع المجاني المستمر عبر المساعد السيادي ومحرك النطق المدمج — جميع المهام متاحة بدون انقطاع.',
       });
-      clientWs.close(1013, 'Live audio provider is not configured');
       return;
     }
 
     let geminiSession: Awaited<ReturnType<typeof liveAi.live.connect>> | null = null;
     let isClosing = false;
+    let openedReady = false;
+    let fallbackNotified = false;
+
+    const emitFallback = (reason: string, message: string) => {
+      if (fallbackNotified || isClosing) return;
+      fallbackNotified = true;
+      sendToClient({
+        type: 'fallback_mode',
+        reason,
+        message,
+      });
+    };
 
     try {
       const selectedVoice = voiceName || persona.voiceName || 'Aoede';
@@ -1888,6 +2584,7 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
         },
         callbacks: {
           onopen: () => {
+            openedReady = true;
             sendToClient({ type: 'live_ready', model: LIVE_GEMINI_MODEL });
           },
           onmessage: async (message) => {
@@ -1931,6 +2628,18 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
                 if (result.draft) {
                   sendToClient({ type: 'live_draft', draft: result.draft, reply: result.reply });
                 }
+                if (result.browseItems) {
+                  sendToClient({ type: 'live_browse', browseItems: result.browseItems, reply: result.reply });
+                }
+                if (result.briefingItems) {
+                  sendToClient({ type: 'live_briefing', briefingItems: result.briefingItems, reply: result.reply });
+                }
+                if (result.reminderInfo) {
+                  sendToClient({ type: 'live_reminder', reminderInfo: result.reminderInfo, reply: result.reply });
+                }
+                if (result.navigationTarget) {
+                  sendToClient({ type: 'live_navigate', navigationTarget: result.navigationTarget, reply: result.reply });
+                }
                 if (result.receipt) {
                   sendToClient({
                     type: 'live_completed',
@@ -1952,6 +2661,10 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
                     draft: result.draft,
                     receipt: result.receipt,
                     matches: result.matches,
+                    browseItems: result.browseItems,
+                    briefingItems: result.briefingItems,
+                    reminderInfo: result.reminderInfo,
+                    navigationTarget: result.navigationTarget,
                   },
                 });
               }
@@ -1963,14 +2676,24 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
             }
           },
           onerror: (err) => {
-            sendToClient({
-              type: 'error',
-              code: 'GEMINI_LIVE_ERROR',
-              message: err?.message || 'حدث انقطاع في جلسة الصوت السحابية.',
-            });
+            const rawMsg = err?.message || '';
+            const isQuota = /429|resource_exhausted|quota|limit/i.test(rawMsg);
+            emitFallback(
+              isQuota ? 'quota_limit' : 'connection_lost',
+              'تم التحويل تلقائياً إلى الوضع المجاني المستمر بدون توقف — جميع الأوامر والمهام تعمل مباشرة.'
+            );
           },
-          onclose: () => {
-            sendToClient({ type: 'live_closed' });
+          onclose: (event) => {
+            const closeCode = typeof event?.code === 'number' ? event.code : 1000;
+            const closeReason = typeof event?.reason === 'string' ? event.reason : '';
+            if (!isClosing && (!openedReady || closeCode !== 1000)) {
+              const isQuota = /429|resource_exhausted|quota|limit/i.test(closeReason);
+              emitFallback(
+                isQuota ? 'quota_limit' : 'connection_closed',
+                'تم التحويل تلقائياً إلى الوضع المجاني المستمر — جميع المهام متاحة بدون انقطاع.'
+              );
+            }
+            sendToClient({ type: 'live_closed', code: closeCode });
           },
         },
       });
@@ -1986,14 +2709,12 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
         }
       }
     } catch (err) {
-      sendToClient({
-        type: 'error',
-        code: 'GEMINI_CONNECT_FAILED',
-        message:
-          err instanceof Error
-            ? `تعذر بدء البث المباشر مع Gemini Live: ${err.message}`
-            : 'تعذر بدء البث المباشر مع Gemini Live.',
-      });
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isQuota = /429|resource_exhausted|quota|limit/i.test(rawMsg);
+      emitFallback(
+        isQuota ? 'quota_limit' : 'connection_lost',
+        'تم التحويل تلقائياً إلى الوضع المجاني المستمر — تحدث أو اكتب طلبك وسأنفذه فوراً بدون توقف.'
+      );
     }
 
     clientWs.on('message', (raw) => {
@@ -2015,6 +2736,11 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
           geminiSession.sendRealtimeInput({
             text: msg.text.trim(),
           });
+        } else if (msg.type === 'narrate' && typeof msg.text === 'string' && msg.text.trim()) {
+          const safeSummary = sanitizePlainText(msg.text.trim(), 320);
+          geminiSession.sendRealtimeInput({
+            text: `تم تنفيذ الإجراء مسبقاً في النظام، أبلغ المستخدم بصوتك باختصار ودود دون استدعاء أي أداة شراء أو حجز: ${safeSummary}`,
+          });
         } else if (msg.type === 'stop') {
           isClosing = true;
           try {
@@ -2022,7 +2748,7 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
           } catch {}
         }
       } catch {
-        // Ignore malformed frame
+        // Ignore malformed frame or closed session
       }
     });
 

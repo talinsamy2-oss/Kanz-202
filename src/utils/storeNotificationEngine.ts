@@ -199,7 +199,7 @@ export async function subscribeBrowserToWebPush(params: {
       credentials: 'include',
       headers: params.authHeaders(),
     });
-    if (keyRes.ok === false) {
+    if (!keyRes.ok) {
       return { ok: true, subscribed: false };
     }
     const keyData = (await keyRes.json()) as {
@@ -230,7 +230,7 @@ export async function subscribeBrowserToWebPush(params: {
         })(),
         body: JSON.stringify({ subscription: subJson }),
       });
-      if (saveRes.ok === false) {
+      if (!saveRes.ok) {
         return { ok: false, error: 'تعذر تسجيل اشتراك الجهاز على الخادم.' };
       }
       return { ok: true, subscribed: true };

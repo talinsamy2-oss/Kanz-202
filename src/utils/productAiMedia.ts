@@ -408,7 +408,7 @@ export function validateProductAiMediaInput(
     base64: raw.referenceImageBase64,
     mimeType: raw.referenceImageMimeType,
   });
-  if (refCheck.valid === false) {
+  if (!refCheck.valid) {
     return { valid: false, error: refCheck.error };
   }
 

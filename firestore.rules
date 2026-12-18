@@ -259,28 +259,6 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && isAdmin();
-
-      match /voiceSessions/{sessionId} {
-        allow read: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
-        allow create: if isValidId(userId)
-          && isValidId(sessionId)
-          && isOwner(userId)
-          && incoming().keys().hasAll(['turns', 'updatedAt'])
-          && incoming().keys().hasOnly(['turns', 'updatedAt'])
-          && incoming().turns is list
-          && incoming().turns.size() <= 16
-          && incoming().updatedAt == request.time;
-        allow update: if isValidId(userId)
-          && isValidId(sessionId)
-          && isOwner(userId)
-          && incoming().keys().hasAll(['turns', 'updatedAt'])
-          && incoming().keys().hasOnly(['turns', 'updatedAt'])
-          && incoming().turns is list
-          && incoming().turns.size() <= 16
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['turns', 'updatedAt']);
-        allow delete: if false;
-      }
     }
 
     match /stores/{storeId} {

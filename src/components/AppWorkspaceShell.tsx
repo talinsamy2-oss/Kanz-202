@@ -469,16 +469,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
       <button
         type="button"
-        onClick={onOpenAiAssistant}
-        title="المساعد الذكي"
-        aria-label="المساعد الذكي"
-        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] text-xs font-semibold bg-[#121619] text-[#F7F6F2] rounded-xl hover:bg-[#232A2F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-      >
-        <Sparkles className="w-3.5 h-3.5 text-[#D4A459] shrink-0" />
-        <span className="hidden lg:inline">المساعد الذكي</span>
-      </button>
-      <button
-        type="button"
         onClick={onToggleLiteMode}
         aria-pressed={liteMode}
         title="وضع الاستخدام السريع"
@@ -492,23 +482,6 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
         <Zap className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden xl:inline">وضع سريع</span>
       </button>
-      {onChangeCurrency && resolvedCurrencyCfg.enabledCurrencies.length > 1 && (
-        <select
-          data-testid="global-currency-switcher"
-          aria-label="العملة النشطة"
-          value={currentCurrency}
-          onChange={(e) =>
-            onChangeCurrency(e.target.value as SupportedCurrencyCode)
-          }
-          className="px-2 py-2 min-h-[40px] text-xs font-extrabold kanz-theme-surface border rounded-xl cursor-pointer focus:outline-none shrink-0"
-        >
-          {resolvedCurrencyCfg.enabledCurrencies.map((code) => (
-            <option key={code} value={code}>
-              {CURRENCY_META[code]?.shortAr || code} ({code})
-            </option>
-          ))}
-        </select>
-      )}
       {onOpenStoreNotifications && (
         <button
           type="button"

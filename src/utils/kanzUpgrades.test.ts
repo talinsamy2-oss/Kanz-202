@@ -596,10 +596,10 @@ test('HTTP Integration: Payment CRUD + disabling blocks checkout, awaiting_drive
 
 test('AI voice & Yemeni persona helpers merge defaults, sanitize XSS, normalize invalid voices/dialects, and build directives', () => {
   const merged = mergeAiAssistantSettings(undefined);
-  assert.equal(merged.activePersonaId, 'kanz-athar');
+  assert.equal(merged.activePersonaId, 'yemeni-sanaani-hakim');
   assert.equal(merged.voiceName, 'Charon');
-  assert.equal(merged.dialect, 'yemeni_balanced');
-  assert.ok(merged.personas.length >= 3);
+  assert.equal(merged.dialect, 'sanaani');
+  assert.ok(merged.personas.length >= 5);
 
   const sanitized = sanitizeAiAssistantSettingsInput(
     {
@@ -734,7 +734,7 @@ test('HTTP Integration: /api/ai/tts auth/validation/503 and Admin PUT /api/confi
     body: JSON.stringify({
       aiAssistantSettings: {
         ...DEFAULT_AI_ASSISTANT_SETTINGS,
-        activePersonaId: 'kanz-saja',
+        activePersonaId: 'yemeni-adeni-noor',
         voiceName: 'Kore',
         dialect: 'adeni',
         ttsModel: 'gemini-3.8-flash-lite-tts',
@@ -756,8 +756,8 @@ test('HTTP Integration: /api/ai/tts auth/validation/503 and Admin PUT /api/confi
     activeVoiceName?: string;
     activeDialect?: string;
   };
-  assert.equal(statusJson.activePersonaId, 'kanz-saja');
-  assert.equal(statusJson.activePersonaName, 'سَجى');
+  assert.equal(statusJson.activePersonaId, 'yemeni-adeni-noor');
+  assert.equal(statusJson.activePersonaName, 'نور العدنية');
   assert.equal(statusJson.activeVoiceName, 'Kore');
   assert.equal(statusJson.activeDialect, 'adeni');
   assert.equal(statusJson.ttsModel, 'gemini-3.8-flash-lite-tts');

@@ -23,7 +23,39 @@ export type LiveWorkflowStage =
   | 'confirming'
   | 'tracking';
 
+export type LiveMilestoneId =
+  | 'request'
+  | 'measure_prep'
+  | 'approval'
+  | 'details'
+  | 'execution'
+  | 'paid';
+
+export interface LiveMilestoneStepDef {
+  id: LiveMilestoneId;
+  stepNumber: number;
+  labelAr: string;
+}
+
+export const LIVE_MILESTONE_STEPS: LiveMilestoneStepDef[] = [
+  { id: 'request', stepNumber: 1, labelAr: 'طلب' },
+  { id: 'measure_prep', stepNumber: 2, labelAr: 'تجهيز' },
+  { id: 'approval', stepNumber: 3, labelAr: 'موافقة' },
+  { id: 'details', stepNumber: 4, labelAr: 'تفاصيل' },
+  { id: 'execution', stepNumber: 5, labelAr: 'تنفيذ' },
+  { id: 'paid', stepNumber: 6, labelAr: 'مؤكد' },
+];
+
 export type LiveTaskCategory =
+  | 'daily_briefing'
+  | 'browse_marketplace'
+  | 'schedule_appointment'
+  | 'accept_craft_quote'
+  | 'send_craft_quote'
+  | 'advance_order'
+  | 'accept_driver_job'
+  | 'payment_reminder'
+  | 'navigate_section'
   | 'purchase'
   | 'craft_booking'
   | 'transport_booking'
@@ -31,6 +63,65 @@ export type LiveTaskCategory =
   | 'order_tracking'
   | 'confirm'
   | 'unknown';
+
+export type LiveBrowseItemKind =
+  | 'product'
+  | 'store'
+  | 'craftsman'
+  | 'haraj'
+  | 'real_estate';
+
+export interface LiveBrowseItem {
+  kind: LiveBrowseItemKind;
+  id: string;
+  title: string;
+  subtitle: string;
+  priceYer?: number;
+  image?: string;
+  storeId?: string;
+  governorate?: string;
+  rating?: number;
+  badge?: string;
+  actionType: 'buy' | 'book_craft' | 'open_store' | 'open_haraj' | 'open_real_estate';
+}
+
+export interface LiveBriefingItem {
+  id: string;
+  kind: 'order' | 'craft_quote' | 'transport' | 'wallet';
+  title: string;
+  subtitle: string;
+  statusLabelAr: string;
+  badge: string;
+  amountYer?: number;
+  trackingCode?: string;
+  suggestedPrompt?: string;
+  suggestedLabelAr?: string;
+}
+
+export interface LivePaymentReminderInfo {
+  id: string;
+  targetName: string;
+  trackingCode: string;
+  amountYer: number;
+  currencyCode: SupportedCurrencyCode;
+  displayAmount: number;
+  paymentLink: string;
+  messageTextAr: string;
+}
+
+export interface LiveNavigationTarget {
+  section:
+    | 'storefront'
+    | 'transport'
+    | 'haraj'
+    | 'real_estate'
+    | 'tracking'
+    | 'craftsman'
+    | 'merchant'
+    | 'driver';
+  storeId?: string;
+  labelAr: string;
+}
 
 export interface LivePaymentOptionSummary {
   code: WalletProvider;
@@ -83,6 +174,8 @@ export interface LiveCraftQuoteDraft {
   governorate: string;
   district: string;
   address: string;
+  preferredDate?: string;
+  preferredSlot?: string;
   urgency: 'normal' | 'urgent' | 'emergency';
   estimatedInspectionFeeYer?: number;
   currencyCode: SupportedCurrencyCode;
@@ -196,6 +289,34 @@ export function computeLiveWorkflowStage(input: {
   return 'intent';
 }
 
+export function computeLiveMilestoneCompletedCount(input: {
+  hasBriefingOrBrowse: boolean;
+  hasDraft: boolean;
+  isSubmitting: boolean;
+  hasReceipt: boolean;
+  hasReminder?: boolean;
+  receiptStatus?: string;
+}): number {
+  if (input.hasReceipt) {
+    const st = (input.receiptStatus || '').toLowerCase();
+    if (
+      st === 'delivered' ||
+      st === 'verified' ||
+      st === 'completed' ||
+      st === 'accepted' ||
+      st === 'awaiting_driver'
+    ) {
+      return 6;
+    }
+    return 5;
+  }
+  if (input.hasReminder) return 6;
+  if (input.isSubmitting) return 4;
+  if (input.hasDraft) return 3;
+  if (input.hasBriefingOrBrowse) return 2;
+  return 1;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes).toString('base64');
@@ -265,6 +386,10 @@ export interface ParsedLiveIntent {
   urgency?: 'normal' | 'urgent' | 'emergency';
   amountYer?: number;
   vehicleType?: TransportVehicleType;
+  preferredDate?: string;
+  preferredSlot?: string;
+  browseScope?: 'all' | 'product' | 'store' | 'craftsman' | 'haraj' | 'real_estate';
+  navigationSection?: LiveNavigationTarget['section'];
 }
 
 const ARABIC_DIGIT_MAP: Record<string, string> = {
@@ -284,6 +409,68 @@ export function normalizeArabicDigits(text: string): string {
   return (text || '').replace(/[٠-٩]/g, (d) => ARABIC_DIGIT_MAP[d] ?? d);
 }
 
+export function extractSchedulePreference(text: string): {
+  preferredDate: string;
+  preferredSlot: string;
+} {
+  const norm = normalizeArabicDigits(text);
+  const now = new Date();
+  let dateStr = now.toISOString().slice(0, 10);
+  if (/بعد\s*بكره|بعد\s*بكرة|بعد\s*غد/i.test(norm)) {
+    const d = new Date(now.getTime() + 2 * 86_400_000);
+    dateStr = d.toISOString().slice(0, 10);
+  } else if (/بكره|بكرة|غدا|غداً/i.test(norm)) {
+    const d = new Date(now.getTime() + 86_400_000);
+    dateStr = d.toISOString().slice(0, 10);
+  }
+
+  const timeMatch = norm.match(
+    /(?:الساعه|الساعة|ساعة|at)?\s*(\d{1,2})(?::(\d{2}))?\s*(صباحاً|صباحا|الصباح|ظهراً|ظهر|الظهر|عصراً|عصر|العصر|مساءً|مساء|المساء)?/i
+  );
+  let slotStr = '02:30 العصر';
+  if (timeMatch && timeMatch[1]) {
+    const hr = timeMatch[1];
+    const min = timeMatch[2] || '00';
+    const period =
+      timeMatch[3] ||
+      (/صباح/i.test(norm)
+        ? 'صباحاً'
+        : /ظهر/i.test(norm)
+          ? 'ظهراً'
+          : /عصر/i.test(norm)
+            ? 'العصر'
+            : /مساء/i.test(norm)
+              ? 'مساءً'
+              : '');
+    slotStr = `${hr}:${min}${period ? ` ${period}` : ''}`.trim();
+  } else if (/صباح/i.test(norm)) {
+    slotStr = '09:30 صباحاً';
+  } else if (/ظهر/i.test(norm)) {
+    slotStr = '12:30 ظهراً';
+  } else if (/عصر/i.test(norm)) {
+    slotStr = '03:30 العصر';
+  } else if (/مساء/i.test(norm)) {
+    slotStr = '06:30 مساءً';
+  }
+
+  return { preferredDate: dateStr, preferredSlot: slotStr };
+}
+
+export function extractNavigationTarget(
+  text: string
+): LiveNavigationTarget['section'] | undefined {
+  const lower = normalizeArabicDigits(text).toLowerCase();
+  if (/الحراج|حراج|مزاد|مستعمل/i.test(lower)) return 'haraj';
+  if (/العقار|عقارات|شقه|شقة|ارض|أرض|بيت|فيلا/i.test(lower)) return 'real_estate';
+  if (/بوابه السائق|بوابة السائق|لوحه السائق|لوحة السائق/i.test(lower)) return 'driver';
+  if (/بوابه التاجر|بوابة التاجر|لوحه التاجر|لوحة التاجر/i.test(lower)) return 'merchant';
+  if (/بوابه المهن|بوابة المهن|الحرفيين|الفنيين/i.test(lower)) return 'craftsman';
+  if (/التتبع|تتبع الطلب/i.test(lower)) return 'tracking';
+  if (/قسم النقل|النقل المباشر|الشحن المباشر/i.test(lower)) return 'transport';
+  if (/المتاجر|السوق|الاقسام|الأقسام|الرئيسيه|الرئيسية/i.test(lower)) return 'storefront';
+  return undefined;
+}
+
 export function parseLiveCommandToActionIntent(rawCommand: string): ParsedLiveIntent {
   const normalized = normalizeArabicDigits(rawCommand).trim();
   const lower = normalized.toLowerCase();
@@ -292,8 +479,23 @@ export function parseLiveCommandToActionIntent(rawCommand: string): ParsedLiveIn
     return { kind: 'unknown', query: '', quantity: 1 };
   }
 
-  // Tracking code detection (KNZ-1234 or TR-1234)
   const trackingMatch = normalized.match(/\b(KNZ-\d{3,6}|TR-\d{3,6})\b/i);
+
+  // Payment reminder / invoice link (checked before generic trackingMatch so "تذكير دفع KNZ-1234" routes correctly)
+  if (
+    /تذكير دفع|تذكير سداد|ارسل تذكير|أرسل تذكير|ارسال تذكير|رابط الدفع|ارسل الفاتور|أرسل الفاتور|مطالبه سداد|مطالبة سداد|فاتوره سداد|فاتورة سداد/i.test(
+      lower
+    )
+  ) {
+    return {
+      kind: 'payment_reminder',
+      query: normalized,
+      quantity: 1,
+      trackingCode: trackingMatch ? trackingMatch[1].toUpperCase() : undefined,
+    };
+  }
+
+  // Tracking code detection (KNZ-1234 or TR-1234)
   if (
     trackingMatch ||
     /تتبع|وين طلبي|حالة الطلب|شحنتي|رمز الاستلام|pin/i.test(lower)
@@ -314,6 +516,70 @@ export function parseLiveCommandToActionIntent(rawCommand: string): ParsedLiveIn
     normalized.length <= 40
   ) {
     return { kind: 'confirm', query: normalized, quantity: 1 };
+  }
+
+  // Daily briefing ("في شي جديد؟" / "وش الجديد؟" / "ملخص اليوم")
+  if (
+    /وش الجديد|ايش الجديد|في شي جديد|شي جديد|هل يوجد جديد|ملخص اليوم|التقرير اليومي|الاشعارات|الإشعارات|اخبار الطلبات|أخبار الطلبات|المستجدات|مهامي اليوم|ما الجديد/i.test(
+      lower
+    )
+  ) {
+    return { kind: 'daily_briefing', query: normalized, quantity: 1 };
+  }
+
+  // Accept craft quote
+  if (/وافق على التسعير|اقبل التسعير|اعتماد التسعير|قبول العرض|اقبل عرض الفني/i.test(lower)) {
+    return { kind: 'accept_craft_quote', query: normalized, quantity: 1 };
+  }
+
+  // Craftsman sending quote price
+  if (/سعر المعاين|ارسل تسعير|أرسل تسعير|تسعير الطلب|حدد سعر/i.test(lower)) {
+    const numMatch = normalized.match(/\b(\d{3,7})\b/);
+    return {
+      kind: 'send_craft_quote',
+      query: normalized,
+      quantity: 1,
+      amountYer: numMatch ? Number(numMatch[1]) : undefined,
+    };
+  }
+
+  // Merchant advancing order
+  if (/جهز الطلب|تجهيز الطلب|اكد الطلب كتاجر|تأكيد طلب العميل|مرر الطلب|ترقيه الطلب/i.test(lower)) {
+    return { kind: 'advance_order', query: normalized, quantity: 1 };
+  }
+
+  // Driver accepting open job
+  if (/اقبل المشوار|اقبل التوصيل|اقبل الشحنه|اقبل الشحنة|خذ الطلب|استلم المهمه/i.test(lower)) {
+    return { kind: 'accept_driver_job', query: normalized, quantity: 1 };
+  }
+
+  // Section navigation commands
+  if (/^(?:افتح|انتقل|ودني|اذهب|اظهر|اعرض قسم)(?=$|\s)/i.test(lower)) {
+    const navTarget = extractNavigationTarget(normalized);
+    if (navTarget) {
+      return {
+        kind: 'navigate_section',
+        query: normalized,
+        quantity: 1,
+        navigationSection: navTarget,
+      };
+    }
+  }
+
+  // Appointment scheduling ("حدد موعد" / "بكرة الساعة 2:30 العصر")
+  if (
+    /موعد|جدول زيار|جدولة زيار|بكره الساعه|بكرة الساعة|غدا الساعه|غداً الساعة|تحديد وقت|الزياره الساعه|الزيارة الساعة/i.test(
+      lower
+    )
+  ) {
+    const sched = extractSchedulePreference(normalized);
+    return {
+      kind: 'schedule_appointment',
+      query: normalized,
+      quantity: 1,
+      preferredDate: sched.preferredDate,
+      preferredSlot: sched.preferredSlot,
+    };
   }
 
   let paymentHint: WalletProvider | 'wallet' | undefined;
@@ -347,6 +613,31 @@ export function parseLiveCommandToActionIntent(rawCommand: string): ParsedLiveIn
     };
   }
 
+  // Browse marketplace (products, stores, craftsmen, haraj, real estate)
+  if (
+    /^(استعرض|اعرض|وريني|ورني|تصفح|شوف|ابحث عن|بحث عن|وش المتوفر|ما المتوفر|قائمه|قائمة)/i.test(
+      lower
+    ) ||
+    /(متاجر|محلات|منتجات|خدمات|عقارات|شقق|حراج|مزادات)\s*(متاح|مفتوح|الكل|جديد)?/i.test(lower)
+  ) {
+    let browseScope: ParsedLiveIntent['browseScope'] = 'all';
+    const hasStoreWord = /متجر|متاجر|محل|محلات/i.test(lower);
+    const hasProductWord = /منتج|منتجات|سلع|عسل|بن|قهو/i.test(lower);
+    if (hasStoreWord && hasProductWord) browseScope = 'all';
+    else if (hasStoreWord) browseScope = 'store';
+    else if (/فني|مهني|صيانه|صيانة|خدمات/i.test(lower)) browseScope = 'craftsman';
+    else if (/حراج|مستعمل/i.test(lower)) browseScope = 'haraj';
+    else if (/عقار|شقه|شقة|بيت|ارض|أرض/i.test(lower)) browseScope = 'real_estate';
+    else if (hasProductWord) browseScope = 'product';
+    return {
+      kind: 'browse_marketplace',
+      query: normalized,
+      quantity: 1,
+      browseScope,
+      paymentHint,
+    };
+  }
+
   // Craft / maintenance booking
   if (
     /فني|صيانة|كهرباء|سباكة|تكييف|طاقة شمسية|معاينة|مهني|إصلاح|اصلاح|تصليح|عطل|سباك|كهربائي/i.test(
@@ -360,12 +651,17 @@ export function parseLiveCommandToActionIntent(rawCommand: string): ParsedLiveIn
       : /عاجل|مستعجل|اليوم/i.test(lower)
         ? 'urgent'
         : 'normal';
+    const sched = /بكره|بكرة|غد|ساعة|الساعة|عصر|صباح|مساء/i.test(lower)
+      ? extractSchedulePreference(normalized)
+      : undefined;
     return {
       kind: 'craft_booking',
       query: normalized,
       quantity: 1,
       urgency,
       paymentHint,
+      preferredDate: sched?.preferredDate,
+      preferredSlot: sched?.preferredSlot,
     };
   }
 
@@ -500,3 +796,142 @@ export function formatLiveDraftSummaryArabic(
   );
   return `طلب شحن محفظة بقيمة ${displayStr} عبر ${draft.walletProvider}.`;
 }
+
+export interface LiveVoiceErrorInfo {
+  code: string;
+  messageAr: string;
+  hintAr: string;
+  shouldFallbackToRecorder: boolean;
+}
+
+export function classifyLiveVoiceError(rawError?: string): LiveVoiceErrorInfo {
+  const norm = (rawError || '').trim().toLowerCase();
+
+  if (
+    norm.includes('notallowederror') ||
+    norm.includes('permissiondeniederror') ||
+    norm === 'not-allowed' ||
+    norm === 'permission-denied' ||
+    norm === 'service-not-allowed'
+  ) {
+    return {
+      code: 'mic_permission_denied',
+      messageAr:
+        'تم منع الوصول للميكروفون من المتصفح أو النافذة الحالية. فعّل إذن الميكروفون من شريط العنوان أو اكتب طلبك بالأسفل.',
+      hintAr: 'إذن الميكروفون مرفوض — فعّله أو اكتب طلبك',
+      shouldFallbackToRecorder: false,
+    };
+  }
+
+  if (
+    norm.includes('notfounderror') ||
+    norm.includes('devicesnotfounderror') ||
+    norm === 'audio-capture' ||
+    norm === 'no_media_devices'
+  ) {
+    return {
+      code: 'no_microphone',
+      messageAr:
+        'لم يتم العثور على ميكروفون متاح في هذا الجهاز أو المتصفح. يمكنك كتابة طلبك مباشرة أو اختيار أحد الأزرار السريعة بالأسفل.',
+      hintAr: 'لا يوجد ميكروفون متاح — اكتب طلبك مباشرة',
+      shouldFallbackToRecorder: false,
+    };
+  }
+
+  if (norm === 'network' || norm === 'language-not-supported' || norm === 'no_speech_recognition') {
+    return {
+      code: 'speech_api_unavailable',
+      messageAr:
+        'خدمة التعرف الفوري في المتصفح غير متاحة حالياً — تم التحويل للتسجيل الصوتي الذكي عبر الخادم.',
+      hintAr: 'جاري التسجيل الصوتي عبر الخادم...',
+      shouldFallbackToRecorder: true,
+    };
+  }
+
+  if (norm === 'no-speech') {
+    return {
+      code: 'no_speech',
+      messageAr: 'لم أسمع صوتاً واضحاً؛ اضغط الميكروفون وتحدث قرب الجهاز أو اكتب طلبك.',
+      hintAr: 'لم يُلتقط صوت — حاول مجدداً أو اكتب طلبك',
+      shouldFallbackToRecorder: false,
+    };
+  }
+
+  return {
+    code: 'mic_unavailable',
+    messageAr:
+      'تعذر تشغيل الالتقاط الصوتي في هذا المتصفح، يمكنك كتابة طلبك أو اختيار أحد الأزرار السريعة وسيُنفذ فوراً.',
+    hintAr: 'الوضع الذكي المستمر (مجاني) — اكتب أو أعد المحاولة',
+    shouldFallbackToRecorder: false,
+  };
+}
+
+export type LiveMicButtonAction =
+  | 'mute_cloud'
+  | 'unmute_cloud'
+  | 'attach_mic_for_cloud'
+  | 'stop_recorder'
+  | 'stop_speech_rec'
+  | 'start_speech_rec';
+
+export function resolveLiveMicrophoneMode(params: {
+  cloudLiveReady: boolean;
+  hasMicStream: boolean;
+  micMuted: boolean;
+  isSpeechRecActive: boolean;
+  isRecorderActive?: boolean;
+}): LiveMicButtonAction {
+  if (params.isRecorderActive) {
+    return 'stop_recorder';
+  }
+  if (params.cloudLiveReady) {
+    if (!params.hasMicStream) {
+      return 'attach_mic_for_cloud';
+    }
+    return params.micMuted ? 'unmute_cloud' : 'mute_cloud';
+  }
+  if (params.isSpeechRecActive) {
+    return 'stop_speech_rec';
+  }
+  return 'start_speech_rec';
+}
+
+const VALID_TRANSCRIBE_MIMES = new Set([
+  'audio/webm',
+  'audio/ogg',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+]);
+
+export function sanitizeBase64AudioClip(
+  rawBase64: unknown,
+  rawMimeType?: unknown
+): { valid: true; data: string; mimeType: string } | { valid: false; error: string } {
+  if (typeof rawBase64 !== 'string') {
+    return { valid: false, error: 'بيانات المقطع الصوتي غير صالحة.' };
+  }
+  let mimeType =
+    typeof rawMimeType === 'string'
+      ? rawMimeType.split(';')[0].trim().toLowerCase()
+      : 'audio/webm';
+  if (!VALID_TRANSCRIBE_MIMES.has(mimeType)) {
+    mimeType = 'audio/webm';
+  }
+
+  const stripped = rawBase64
+    .replace(/^data:audio\/[a-z0-9.+-]+(?:;[^,;]+)*;base64,/i, '')
+    .replace(/\s+/g, '');
+
+  if (stripped.length < 32 || !/^[A-Za-z0-9+/=]+$/.test(stripped)) {
+    return { valid: false, error: 'بيانات الصوت فارغة أو غير صالحة للتحويل.' };
+  }
+  const approxBytes = Math.floor((stripped.length * 3) / 4);
+  if (approxBytes > 2 * 1024 * 1024) {
+    return { valid: false, error: 'حجم المقطع الصوتي يتجاوز الحد المسموح (2 ميجابايت).' };
+  }
+  return { valid: true, data: stripped, mimeType };
+}
+

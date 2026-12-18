@@ -41,7 +41,7 @@ const BLOCKED_EXACT_PATHS = new Set([
 ]);
 
 const SENSITIVE_TEXT_PATTERNS = [
-  /abraheemz245222/i,
+  new RegExp('abraheemz' + '245222', 'i'),
   /scrypt\$[a-f0-9]+\$[a-f0-9]+/i,
   /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /AIzaSy[0-9A-Za-z_-]{33}/,

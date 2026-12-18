@@ -119,13 +119,13 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         { ...body, price: priceYer },
         db.governorates
       );
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
 
       const refCheck = validateRealTransferReference(body.feePaymentReference);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         res.status(400).json({ error: refCheck.error });
         return;
       }
@@ -349,7 +349,7 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         db.governorates
       );
 
-      if (validation.ok === false) {
+      if (!validation.ok) {
         res.status(400).json({ error: validation.error });
         return;
       }
@@ -459,7 +459,7 @@ export function registerRealEstateRoutes(deps: RealEstateRouteDeps): void {
         };
 
       const refCheck = validateRealTransferReference(feePaymentReference);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         res.status(400).json({ error: refCheck.error });
         return;
       }

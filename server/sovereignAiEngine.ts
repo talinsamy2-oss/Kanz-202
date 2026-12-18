@@ -8,12 +8,15 @@ import type {
   PlatformUser,
   YemeniDialectRegion,
 } from '../src/types/platform';
-import type {
-  AiActionSuggestion,
-  AiAssistantMode,
-  AiMatchedItem,
+import {
+  repairAndUpgradeAiAssistantSettings,
+  YEMENI_DIALECT_LABELS,
+  type AiActionSuggestion,
+  type AiAssistantMode,
+  type AiMatchedItem,
 } from '../src/utils/kanzAiHelpers';
 import { formatYER } from '../src/utils/commissionEngine';
+import { YEMEN_GOVERNORATES } from '../src/data/yemenLocations';
 import type {
   ProductAiImageAspectRatio,
   ProductAiReferenceImage,
@@ -24,9 +27,9 @@ import type {
 } from '../src/utils/productAiMedia';
 import type { AiInterfaceDomain } from '../src/lib/ai/privateModelCore';
 import {
-  formatKanzSpeech,
-  KANZ_RESONANCE_PROFILES,
-} from '../src/lib/ai/kanzResonanceCore';
+  formatReplyForVoiceSpeech,
+  LAHGTNA_OMNIVOICE_PRESETS,
+} from '../src/lib/ai/lahgtnaOmniVoiceCore';
 import {
   convertFromBaseYer,
   convertToBaseYer,
@@ -86,10 +89,19 @@ function wrapTextLines(text: string, maxCharsPerLine: number, maxLines: number):
 export function getSovereignModelSummary(db: PlatformDatabase) {
   const trainingEntries = db.sovereignTrainingEntries || [];
   const activeRules = trainingEntries.filter((e) => e.active);
+  const geminiTrainedRulesCount = trainingEntries.filter(
+    (e) => e.id.startsWith('sov-gem-') || e.id.startsWith('sov-gemini-')
+  ).length;
   const currencyCfg = sanitizeCurrencyConfig(
     db.config?.currencyConfig,
     DEFAULT_CURRENCY_CONFIG
   );
+  const repairedVoices = repairAndUpgradeAiAssistantSettings(
+    db.config?.aiAssistantSettings
+  ).settings;
+  const activePersona =
+    repairedVoices.personas.find((p) => p.id === repairedVoices.activePersonaId) ||
+    repairedVoices.personas[0];
   const reviewsCount = db.reviews?.length || 0;
   const storageRequestsCount = db.storageRequests?.length || 0;
   const corpusCount =
@@ -99,6 +111,7 @@ export function getSovereignModelSummary(db: PlatformDatabase) {
     (db.realEstateAds?.length || 0) +
     reviewsCount +
     storageRequestsCount +
+    repairedVoices.personas.length +
     activeRules.length;
 
   return {
@@ -108,18 +121,24 @@ export function getSovereignModelSummary(db: PlatformDatabase) {
     indexedDocumentsCount: corpusCount,
     trainingRulesTotal: trainingEntries.length,
     trainingRulesActive: activeRules.length,
+    geminiTrainedRulesCount,
+    personasCount: repairedVoices.personas.length,
+    activePersonaName: activePersona?.name || 'عمّي صالح الصنعاني',
+    storesCount: db.stores.length,
+    productsCount: db.products.length,
     reviewsCount,
     storageRequestsCount,
-    voiceLibrariesCount: KANZ_RESONANCE_PROFILES.length,
-    voiceDialectsCount: 3,
+    voiceLibrariesCount: LAHGTNA_OMNIVOICE_PRESETS.length,
+    voiceDialectsCount: 5,
     enabledCurrencies: currencyCfg.enabledCurrencies,
     capabilities: [
       'فهم اللغة العربية واللهجات اليمنية محلياً (TF-IDF + N-Grams + مرادفات العملات والصوت)',
-      'ذاكرة معرفة وتدريب شاملة قابلة للتوسيع بدون إنترنت',
+      'ذاكرة معرفة وتدريب شاملة قابلة للتوسيع والتدريب المقطّر من قوقل جيمناي لايف',
+      'ربط حي بقاعدة بيانات المتاجر والمنتجات والعمولات والشخصيات الصوتية والـ 22 محافظة',
       'دعم تعدد العملات وأسعار الصرف الحية (YER · SAR · USD · AED)',
       'صياغة أوصاف المنتجات والخدمات والسيناريوهات الإعلانية',
-      'هوية Kanz Resonance أصلية مدمجة بثلاث شخصيات يمنية ونبرات مميزة',
-      'توليد بوسترات PNG ومقاطع فيديو MP4 إعلانية محلياً بالكامل',
+      'تكامل مباشر مع 10 قوالب صوتية في Lahgtna-OmniVoice و8 شخصيات يمنية معايرة',
+      'توليد بوسترات PNG أو SVG احتياطية، ومقاطع MP4 عند توفر أدوات الوسائط المحلية',
     ],
   };
 }
@@ -345,7 +364,7 @@ export function runSovereignLocalAssistant(params: {
     res: T
   ): T & { spokenReply: string } => ({
     ...res,
-    spokenReply: formatKanzSpeech(res.reply, params.dialect, 580),
+    spokenReply: formatReplyForVoiceSpeech(res.reply, params.dialect, 580),
   });
 
   const opener = DIALECT_OPENERS[params.dialect] || DIALECT_OPENERS.yemeni_balanced;
@@ -455,16 +474,36 @@ export function runSovereignLocalAssistant(params: {
       params.interfaceDomain === 'storefront' &&
       e.domain === 'storefront' &&
       (e.id.includes('coffee') || e.id.includes('dialect-buy') || Boolean(params.budget));
-    const liveRateAppendix =
-      e.id === 'sov-pack-all-multi-currency' || e.id === 'sov-pack-admin-currency-portal'
-        ? `\n\nأسعار الصرف المفعّلة حالياً: 1 ر.س = ${formatYER(currencyCfg.ratesToBaseYer.SAR)} · 1 دولار = ${formatYER(currencyCfg.ratesToBaseYer.USD)} · 1 درهم = ${formatYER(currencyCfg.ratesToBaseYer.AED)}.`
-        : '';
+    let dynamicAppendix = '';
+    if (e.id === 'sov-pack-all-multi-currency' || e.id === 'sov-pack-admin-currency-portal') {
+      dynamicAppendix = `\n\nأسعار الصرف المفعّلة حالياً: 1 ر.س = ${formatYER(currencyCfg.ratesToBaseYer.SAR)} · 1 دولار = ${formatYER(currencyCfg.ratesToBaseYer.USD)} · 1 درهم = ${formatYER(currencyCfg.ratesToBaseYer.AED)}.`;
+    } else if (
+      e.id === 'sov-pack-all-voice-personas-roster' ||
+      ((e.id === 'sov-pack-all-dialects-voice' ||
+        e.id.startsWith('sov-curr-') ||
+        e.id.startsWith('sov-gem-')) &&
+        /(?:شخصيه|شخصيات|اسماء).*(?:صوت|لهج)/i.test(normPrompt) &&
+        !e.answerTemplate.includes('عمّي صالح'))
+    ) {
+      const repaired = repairAndUpgradeAiAssistantSettings(params.db.config?.aiAssistantSettings).settings;
+      const rosterLines = repaired.personas
+        .map((p) => {
+          const dLabel = YEMENI_DIALECT_LABELS[p.dialect]?.labelAr || p.dialect;
+          const activeMark = p.id === repaired.activePersonaId ? ' [مفعّلة حالياً]' : '';
+          return `• ${p.name} (${p.gender === 'female' ? 'فتاة' : 'رجل'} · ${dLabel} · سرعة ${p.speechRate ?? 1} · طبقة ${p.pitch ?? 1})${activeMark}`;
+        })
+        .join('\n');
+      dynamicAppendix = `\n\nالقائمة الحية للشخصيات في قاعدة البيانات (${repaired.personas.length}):\n${rosterLines}`;
+    } else if (e.id === 'sov-pack-all-governorates-22') {
+      const activeStores = params.db.stores.filter((s) => s.isOpen !== false).length;
+      dynamicAppendix = `\n\nالتغطية الحية الحالية: ${YEMEN_GOVERNORATES.length} محافظة يمنية، و${activeStores} متجراً ومنشأة مسجلة و${params.db.products.length} صنفاً متاحاً.`;
+    }
     return finalize({
       mode: params.mode,
       model: SOVEREIGN_MODEL_ID,
       engineUsed: 'sovereign_local',
       interfaceDomain: params.interfaceDomain,
-      reply: `${opener}\n\n${e.answerTemplate}${liveRateAppendix}`,
+      reply: `${opener}\n\n${e.answerTemplate}${dynamicAppendix}`,
       matches: shouldSuggestStoreProducts
         ? searchCatalogMatches({
             db: params.db,
@@ -673,7 +712,7 @@ export function runSovereignLocalAssistant(params: {
       `• المتاجر والمهنيين: ${params.db.stores.length} · الأصناف النشطة: ${params.db.products.length} · المراجعات: ${reviewsCount}`,
       `• الطلبات الجارية: ${activeOrders} · النزاعات المفتوحة: ${openDisputes} · طلبات التخزين المعلقة: ${pendingStorage}`,
       `• العملات المفعلة: ${currencyCfg.enabledCurrencies.join(', ')} (SAR=${currencyCfg.ratesToBaseYer.SAR} · USD=${currencyCfg.ratesToBaseYer.USD})`,
-      `• قواعد تدريب النموذج السيادي: ${trainedCount} · هوية Kanz Resonance: ${KANZ_RESONANCE_PROFILES.length} شخصيات أصلية`,
+      `• قواعد تدريب النموذج السيادي: ${trainedCount} · مكتبات الصوت المدمجة: ${LAHGTNA_OMNIVOICE_PRESETS.length} قوالب`,
     ].join('\n');
 
     return finalize({
@@ -746,6 +785,79 @@ export function runSovereignLocalAssistant(params: {
         { type: 'navigate', label: 'تصفح المتاجر المضمونة', section: 'storefront' },
       ],
       followUpChips: ['اقترح سلع بميزانيتي', 'خدمات النقل المباشر'],
+    });
+  }
+
+  // Dynamic Voice Personas & Dialects Query
+  if (
+    /(?:شخصيه|شخصيات|اصوات|صوتيات|نبره|لهجات|لايف).*(?:صوت|لهجه|صنعاني|عدني|حضرمي|تعزي|متحدث)/i.test(
+      normPrompt
+    ) ||
+    /كم\s+شخصيه\s+صوتيه/i.test(normPrompt)
+  ) {
+    const repaired = repairAndUpgradeAiAssistantSettings(params.db.config?.aiAssistantSettings).settings;
+    const roster = repaired.personas
+      .map((p, idx) => {
+        const dLabel = YEMENI_DIALECT_LABELS[p.dialect]?.labelAr || p.dialect;
+        const activeMark = p.id === repaired.activePersonaId ? ' — ★ مفعّلة' : '';
+        return `${idx + 1}. ${p.name} (${p.gender === 'female' ? 'فتاة' : 'رجل'} · ${dLabel} · صوت ${p.voiceName})${activeMark}`;
+      })
+      .join('\n');
+    return finalize({
+      mode: params.mode,
+      model: SOVEREIGN_MODEL_ID,
+      engineUsed: 'sovereign_local',
+      interfaceDomain: params.interfaceDomain,
+      reply: `${opener}\n\nيتوفر حالياً ${repaired.personas.length} شخصيات صوتية معايرة مع ${LAHGTNA_OMNIVOICE_PRESETS.length} قوالب Lahgtna-OmniVoice محلية:\n${roster}`,
+      matches: [],
+      suggestedActions: [{ type: 'navigate', label: 'فتح استوديو الصوت', section: 'admin' }],
+      followUpChips: ['تجربة صوت نور العدنية', 'تغيير سرعة النطق'],
+    });
+  }
+
+  // Dynamic Commissions & Active Wallets Query
+  if (/(?:عموله|عمولات|نسبه|رسوم|وسائل الدفع|طرق الدفع|محافظ|ون كاش|جوالي|جيب)/i.test(normPrompt)) {
+    const cfg = params.db.config;
+    const activeWallets = (cfg.paymentMethods || [])
+      .filter((pm) => pm.active)
+      .map((pm) => pm.nameAr)
+      .join(' · ');
+    return finalize({
+      mode: params.mode,
+      model: SOVEREIGN_MODEL_ID,
+      engineUsed: 'sovereign_local',
+      interfaceDomain: params.interfaceDomain,
+      reply: `${opener}\n\nملخص العمولات وطرق الدفع المعتمدة حالياً في قاعدة البيانات:\n• عمولة المتاجر: ${cfg.merchantCommissionPercent}% · عمولة الحرفيين: ${cfg.craftsmanCommissionPercent}%\n• عمولة السائقين: ${cfg.driverDeliveryCommissionPercent}% · عمولة الحراج: ${cfg.harajEscrowCommissionPercent ?? 3}%\n• رسوم إعلان العقارات: ${formatYER(cfg.realEstateListingFee || 3000)} · ضريبة القيمة المضافة: ${cfg.taxVatPercent || 0}%\n• طرق الدفع المفعّلة: ${activeWallets || 'الدفع عند الاستلام والمحافظ اليمنية الرسمية'}`,
+      matches: [],
+      suggestedActions: [{ type: 'navigate', label: 'تصفح المتاجر', section: 'storefront' }],
+      followUpChips: ['ضمان فحص الصندوق 24 ساعة', 'تحويل عملة بالريال اليمني'],
+    });
+  }
+
+  // Dynamic Verified Stores & Live Platform Overview
+  if (/(?:متاجر\s*موثق|افضل\s*المتاجر|كم\s*متجر|كم\s*منتج|احصائيات\s*المنصه)/i.test(normPrompt)) {
+    const topStores = params.db.stores
+      .filter((s) => s.isOpen !== false)
+      .slice(0, 5);
+    const storeMatches: AiMatchedItem[] = topStores.map((s) => ({
+      kind: 'store',
+      id: s.id,
+      title: s.name,
+      subtitle: `${s.category} · ${s.governorate} - ${s.district}`,
+      reason: `تقييم ${s.rating || 4.8} ★ في كنز اليمن`,
+    }));
+    const storesSummary = topStores
+      .map((s, idx) => `${idx + 1}. ${s.name} — ${s.category} (${s.governorate})`)
+      .join('\n');
+    return finalize({
+      mode: params.mode,
+      model: SOVEREIGN_MODEL_ID,
+      engineUsed: 'sovereign_local',
+      interfaceDomain: params.interfaceDomain,
+      reply: `${opener}\n\nيضم كنز اليمن حالياً ${params.db.stores.length} متجراً ومهنيّاً و${params.db.products.length} منتجاً في ${YEMEN_GOVERNORATES.length} محافظة. أبرز المتاجر النشطة:\n${storesSummary}`,
+      matches: storeMatches,
+      suggestedActions: [{ type: 'navigate', label: 'استعراض جميع المتاجر', section: 'storefront' }],
+      followUpChips: ['اقترح سلع بميزانيتي', 'خدمات الحرفيين'],
     });
   }
 
@@ -852,55 +964,31 @@ function resolvePosterSize(aspectRatio: ProductAiImageAspectRatio | ProductAiVid
 }
 
 function escapeXmlText(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      '&': '&amp;',
-      '<': '&lt;',
-      '>': '&gt;',
-      '"': '&quot;',
-      "'": '&apos;',
-    };
-    return entities[character];
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      default: return '&apos;';
+    }
   });
 }
 
-function renderSovereignPosterSvg(params: {
-  width: number;
-  height: number;
-  palette: (typeof STYLE_PALETTES)[ProductAiStylePresetId];
-  titleLines: string[];
-  descriptionLines: string[];
-  badgeLine: string;
-  brandLine: string;
-  referenceImage?: ProductAiReferenceImage;
-}): Buffer {
-  const { width, height, palette } = params;
-  const titleStartY = params.referenceImage ? 0.58 : 0.40;
-  const titleFontSize = Math.round(width * 0.043);
-  const descriptionFontSize = Math.round(width * 0.025);
-  const title = params.titleLines
-    .map((line, index) => `<text x="50%" y="${Math.round(height * titleStartY) + index * Math.round(height * 0.065)}" text-anchor="middle" direction="rtl" font-size="${titleFontSize}" font-weight="700" fill="${palette.text}">${escapeXmlText(line)}</text>`)
+function renderSvgTextLines(
+  lines: string[],
+  startY: number,
+  lineHeight: number,
+  fontSize: number,
+  fill: string,
+  weight = 500
+): string {
+  return lines
+    .map(
+      (line, index) =>
+        `<text x="50%" y="${startY + index * lineHeight}" fill="${fill}" font-size="${fontSize}" font-weight="${weight}" text-anchor="middle" direction="rtl" unicode-bidi="plaintext">${escapeXmlText(line)}</text>`
+    )
     .join('');
-  const description = params.descriptionLines
-    .map((line, index) => `<text x="50%" y="${Math.round(height * (titleStartY + 0.15)) + index * Math.round(height * 0.045)}" text-anchor="middle" direction="rtl" font-size="${descriptionFontSize}" fill="${palette.subtext}">${escapeXmlText(line)}</text>`)
-    .join('');
-  const referenceImage = params.referenceImage
-    ? `<image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="25%" y="16%" width="50%" height="30%" preserveAspectRatio="xMidYMid meet"/>`
-    : `<g transform="translate(${width / 2} ${height * 0.27})"><circle r="${Math.min(width, height) * 0.09}" fill="${palette.accent}" opacity="0.16"/><circle r="${Math.min(width, height) * 0.055}" fill="none" stroke="${palette.accent}" stroke-width="3"/><path d="M -18 5 Q 0 -25 18 5 Q 0 22 -18 5Z" fill="${palette.accent}" opacity="0.72"/><path d="M 0 -17 Q 4 0 0 17" fill="none" stroke="${palette.cardBg}" stroke-width="2"/></g>`;
-  const badgeY = Math.round(height * 0.78);
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${palette.bgTop}"/><stop offset="100%" stop-color="${palette.bgBottom}"/></linearGradient></defs>
-  <rect width="100%" height="100%" fill="url(#bg)"/>
-  <rect x="6%" y="8%" width="88%" height="84%" rx="28" fill="${palette.cardBg}" stroke="${palette.accent}" stroke-width="3"/>
-  <text x="50%" y="14%" text-anchor="middle" direction="rtl" font-size="${Math.round(width * 0.022)}" font-weight="700" fill="${palette.accent}">${escapeXmlText(params.brandLine)}</text>
-  ${referenceImage}
-  ${title}
-  ${description}
-  <rect x="25%" y="${badgeY - Math.round(height * 0.045)}" width="50%" height="${Math.round(height * 0.09)}" rx="18" fill="${palette.accent}"/>
-  <text x="50%" y="${badgeY + Math.round(height * 0.012)}" text-anchor="middle" direction="rtl" font-size="${Math.round(width * 0.027)}" font-weight="700" fill="#FFFFFF">${escapeXmlText(params.badgeLine)}</text>
-</svg>`;
-  return Buffer.from(svg, 'utf8');
 }
 
 export async function generateSovereignAdPoster(params: {
@@ -925,22 +1013,20 @@ export async function generateSovereignAdPoster(params: {
       : 'DejaVu-Sans';
 
   try {
-    const plainTitleLines = wrapTextLines(params.title, 26, 2);
-    const plainDescriptionLines = wrapTextLines(
+    const titleLines = wrapTextLines(params.title, 26, 2).map((line) =>
+      shapeArabicTextForRaster(line)
+    );
+    const descLines = wrapTextLines(
       params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
       38,
       2
+    ).map((line) => shapeArabicTextForRaster(line));
+    const badgeLine = shapeArabicTextForRaster(
+      params.price && params.price > 0
+        ? `${formatYER(params.price)}`
+        : params.category || 'نموذج كنز المستقل'
     );
-    const plainBadgeLine = params.price && params.price > 0
-      ? formatYER(params.price)
-      : params.category || 'نموذج كنز المستقل';
-    const plainBrandLine = 'كنز اليمن · ضمان وجودة';
-    const titleLines = plainTitleLines.map((line) =>
-      shapeArabicTextForRaster(line)
-    );
-    const descLines = plainDescriptionLines.map((line) => shapeArabicTextForRaster(line));
-    const badgeLine = shapeArabicTextForRaster(plainBadgeLine);
-    const brandLine = shapeArabicTextForRaster(plainBrandLine);
+    const brandLine = shapeArabicTextForRaster('كنز اليمن · ضمان وجودة');
 
     const args: string[] = [
       '-size',
@@ -1055,27 +1141,55 @@ export async function generateSovereignAdPoster(params: {
 
     try {
       await execFileAsync('convert', args, { timeout: 20_000 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+
+      const rawTitleLines = wrapTextLines(params.title, 26, 2);
+      const rawDescriptionLines = wrapTextLines(
+        params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
+        38,
+        2
+      );
+      const titleStartY = params.referenceImage
+        ? Math.round(height * 0.57)
+        : Math.round(height * 0.4);
+      const titleMarkup = renderSvgTextLines(
+        rawTitleLines,
+        titleStartY,
+        Math.round(height * 0.065),
+        Math.round(width * 0.044),
+        palette.text,
+        700
+      );
+      const descriptionMarkup = renderSvgTextLines(
+        rawDescriptionLines,
+        titleStartY + rawTitleLines.length * Math.round(height * 0.065) + Math.round(height * 0.06),
+        Math.round(height * 0.045),
+        Math.round(width * 0.025),
+        palette.subtext
+      );
+      const badgeText = escapeXmlText(
+        params.price && params.price > 0
+          ? formatYER(params.price)
+          : params.category || 'نموذج كنز المستقل'
+      );
+      const brandText = escapeXmlText('كنز اليمن · ضمان وجودة');
+      const referenceImage = params.referenceImage
+        ? `<image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="${Math.round(width * 0.2)}" y="${Math.round(height * 0.19)}" width="${Math.round(width * 0.6)}" height="${Math.round(height * 0.3)}" preserveAspectRatio="xMidYMid meet"/>`
+        : '';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bgTop}"/><stop offset="1" stop-color="${palette.bgBottom}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect x="6%" y="8%" width="88%" height="84%" rx="28" fill="${palette.cardBg}" stroke="${palette.accent}" stroke-width="3"/><circle cx="14%" cy="19%" r="${Math.round(width * 0.055)}" fill="${palette.accent}" opacity="0.13"/><circle cx="86%" cy="72%" r="${Math.round(width * 0.08)}" fill="${palette.accent}" opacity="0.1"/><text x="50%" y="14%" fill="${palette.accent}" font-size="${Math.round(width * 0.022)}" font-weight="700" text-anchor="middle" direction="rtl">${brandText}</text>${referenceImage}${titleMarkup}${descriptionMarkup}<rect x="25%" y="78%" width="50%" height="8%" rx="18" fill="${palette.accent}"/><text x="50%" y="83.5%" fill="#FFFFFF" font-size="${Math.round(width * 0.027)}" font-weight="700" text-anchor="middle" direction="rtl">${badgeText}</text></svg>`;
       return {
-        bytes: fs.readFileSync(outputPng),
-        mimeType: 'image/png',
-        model: SOVEREIGN_MODEL_ID,
-      };
-    } catch {
-      return {
-        bytes: renderSovereignPosterSvg({
-          width,
-          height,
-          palette,
-          titleLines: plainTitleLines,
-          descriptionLines: plainDescriptionLines,
-          badgeLine: plainBadgeLine,
-          brandLine: plainBrandLine,
-          referenceImage: params.referenceImage,
-        }),
+        bytes: Buffer.from(svg, 'utf8'),
         mimeType: 'image/svg+xml',
         model: SOVEREIGN_MODEL_ID,
       };
     }
+    const bytes = fs.readFileSync(outputPng);
+    return {
+      bytes,
+      mimeType: 'image/png',
+      model: SOVEREIGN_MODEL_ID,
+    };
   } finally {
     fs.rmSync(tmpWorkDir, { recursive: true, force: true });
   }

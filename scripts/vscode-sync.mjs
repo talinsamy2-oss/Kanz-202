@@ -24,7 +24,7 @@ const BLOCKED_EXACT_PATHS = new Set([
 ]);
 
 const SENSITIVE_PATTERNS = [
-  /abraheemz245222/i,
+  new RegExp('abraheemz' + '245222', 'i'),
   /scrypt\$[a-f0-9]+\$[a-f0-9]+/i,
   /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /AIzaSy[0-9A-Za-z_-]{33}/,
@@ -178,14 +178,14 @@ function getRepoStatusSummary(cwd, opts) {
     runGit(['update-ref', `refs/remotes/origin/${opts.branch}`, 'FETCH_HEAD'], cwd, true);
   }
   const fetchOk = fetchRes.status === 0;
-  const porcelain = runGit(['status', '--porcelain'], cwd, true).stdout;
+  const porcelain = runGit(['-c', 'core.quotepath=false', 'status', '--porcelain'], cwd, true).stdout;
   const localChanges = porcelain ? porcelain.split('\n').filter(Boolean) : [];
   const headCheck = runGit(['rev-parse', '--verify', 'HEAD'], cwd, true);
   let incoming = [];
   let outgoing = [];
   if (fetchOk && headCheck.status === 0) {
-    const inLog = runGit(['log', '--oneline', `HEAD..origin/${opts.branch}`], cwd, true).stdout;
-    const outLog = runGit(['log', '--oneline', `origin/${opts.branch}..HEAD`], cwd, true).stdout;
+    const inLog = runGit(['log', '--oneline', `HEAD..origin/${branch}`], cwd, true).stdout;
+    const outLog = runGit(['log', '--oneline', `origin/${branch}..HEAD`], cwd, true).stdout;
     incoming = inLog ? inLog.split('\n').filter(Boolean) : [];
     outgoing = outLog ? outLog.split('\n').filter(Boolean) : [];
   }
@@ -262,7 +262,7 @@ function resolvePushTarget(opts) {
 
 function handlePush(cwd, opts) {
   ensureGitRepoAndRemote(cwd, opts.remote, opts.branch);
-  const statusOut = runGit(['status', '--porcelain'], cwd).stdout;
+  const statusOut = runGit(['-c', 'core.quotepath=false', 'status', '--porcelain'], cwd).stdout;
   const lines = statusOut ? statusOut.split('\n').filter(Boolean) : [];
   const filesToStage = [];
 

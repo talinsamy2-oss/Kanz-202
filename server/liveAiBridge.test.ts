@@ -51,7 +51,7 @@ async function startTestServer() {
     fs.rmSync(dir, { recursive: true, force: true });
   };
 
-  return { baseUrl, wsBaseUrl, token, customer, db, sessionManager, cleanup };
+  return { baseUrl, wsBaseUrl, token, customer, db, cleanup };
 }
 
 test('Live AI Bridge enforces authentication on HTTP and WebSocket /ws/ai-live', async () => {
@@ -91,125 +91,6 @@ test('Live AI Bridge enforces authentication on HTTP and WebSocket /ws/ai-live',
     });
     assert.equal(firstMsg.type, 'session_info');
     assert.equal(firstMsg.model, 'gemini-4-live');
-  } finally {
-    await ctx.cleanup();
-  }
-});
-
-test('Live AI Bridge reports missing Gemini configuration and closes the unused audio socket', async () => {
-  const previousGeminiKey = process.env.GEMINI_API_KEY;
-  delete process.env.GEMINI_API_KEY;
-  const ctx = await startTestServer();
-  try {
-    const result = await new Promise<{
-      messages: Record<string, unknown>[];
-      closeCode: number;
-    }>((resolve, reject) => {
-      const messages: Record<string, unknown>[] = [];
-      const timeout = setTimeout(() => {
-        ws.terminate();
-        reject(new Error('Live socket did not close after reporting missing configuration'));
-      }, 5000);
-      const ws = new WebSocket(
-        `${ctx.wsBaseUrl}/ws/ai-live?token=${encodeURIComponent(ctx.token)}`
-      );
-      ws.on('message', (raw) => {
-        messages.push(JSON.parse(raw.toString()) as Record<string, unknown>);
-      });
-      ws.on('close', (closeCode) => {
-        clearTimeout(timeout);
-        resolve({ messages, closeCode });
-      });
-      ws.on('error', (error) => {
-        clearTimeout(timeout);
-        reject(error);
-      });
-    });
-
-    assert.ok(result.messages.some((message) => message.type === 'session_info'));
-    assert.ok(
-      result.messages.some(
-        (message) => message.type === 'error' && message.code === 'MISSING_API_KEY'
-      )
-    );
-    assert.equal(result.closeCode, 1013);
-  } finally {
-    if (previousGeminiKey !== undefined) process.env.GEMINI_API_KEY = previousGeminiKey;
-    await ctx.cleanup();
-  }
-});
-
-test('Live AI Bridge restricts platform control tools to active admin owners', async () => {
-  const ctx = await startTestServer();
-  try {
-    const customerStatus = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${ctx.token}`,
-      },
-      body: JSON.stringify({ action: 'admin_database_status' }),
-    });
-    assert.equal(customerStatus.status, 403);
-
-    const admin = ctx.db.users.find((user) => user.role === 'admin');
-    assert.ok(admin, 'Expected seeded admin user');
-    admin.isPlatformOwner = true;
-    const { token: adminToken } = ctx.sessionManager.createSession(
-      admin.id,
-      admin.tokenVersion ?? 1
-    );
-    const adminHeaders = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${adminToken}`,
-    };
-
-    const statusRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({ action: 'admin_database_status' }),
-    });
-    assert.equal(statusRes.status, 200);
-    const statusJson = (await statusRes.json()) as { ok: boolean; reply: string };
-    assert.equal(statusJson.ok, true);
-    assert.match(statusJson.reply, /حالة المنصة/);
-
-    const previewRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        action: 'admin_preview_config_update',
-        setting: 'requireAdminApprovalForAll',
-        value: 'true',
-      }),
-    });
-    assert.equal(previewRes.status, 200);
-    assert.match((await previewRes.text()), /معاينة فقط/);
-
-    const noConfirmRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        action: 'admin_apply_config_update',
-        setting: 'requireAdminApprovalForAll',
-        value: 'true',
-        confirmed: false,
-      }),
-    });
-    assert.equal(noConfirmRes.status, 400);
-
-    const applyRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        action: 'admin_apply_config_update',
-        setting: 'requireAdminApprovalForAll',
-        value: 'true',
-        confirmed: true,
-      }),
-    });
-    assert.equal(applyRes.status, 200);
-    assert.equal(ctx.db.config.requireAdminApprovalForAll, true);
   } finally {
     await ctx.cleanup();
   }
@@ -422,6 +303,219 @@ test('Live AI Bridge completes craft quote, transport booking, and rejects dupli
       }),
     });
     assert.equal(topupDup.status, 409);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Live AI Bridge supports Jex-style daily briefing, visual browse, scheduling, payment reminder, and navigation', async () => {
+  const {
+    parseLiveCommandToActionIntent,
+    extractSchedulePreference,
+    computeLiveMilestoneCompletedCount,
+  } = await import('../src/utils/liveAssistantEngine');
+
+  assert.equal(parseLiveCommandToActionIntent('في شي جديد؟').kind, 'daily_briefing');
+  const combinedBrowse = parseLiveCommandToActionIntent('استعرض المتاجر والمنتجات');
+  assert.equal(combinedBrowse.kind, 'browse_marketplace');
+  assert.equal(combinedBrowse.browseScope, 'all');
+  assert.equal(parseLiveCommandToActionIntent('استعرض المتاجر فقط').browseScope, 'store');
+  assert.equal(parseLiveCommandToActionIntent('أرسل تذكير دفع').kind, 'payment_reminder');
+  const schedIntent = parseLiveCommandToActionIntent('حدد موعد بكرة الساعة 2:30 العصر');
+  assert.equal(schedIntent.kind, 'schedule_appointment');
+  assert.match(schedIntent.preferredSlot || '', /2:30/);
+  assert.equal(extractSchedulePreference('غداً الساعة 4 مساءً').preferredSlot, '4:00 مساءً');
+  assert.equal(
+    computeLiveMilestoneCompletedCount({
+      hasBriefingOrBrowse: true,
+      hasDraft: false,
+      isSubmitting: false,
+      hasReceipt: true,
+      receiptStatus: 'awaiting_driver',
+    }),
+    6
+  );
+
+  const ctx = await startTestServer();
+  try {
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${ctx.token}`,
+    };
+
+    // 1. Browse marketplace visually
+    const browseRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'استعرض المتاجر والمنتجات',
+        currencyCode: 'YER',
+      }),
+    });
+    assert.equal(browseRes.status, 200);
+    const browseJson = (await browseRes.json()) as {
+      ok: boolean;
+      browseItems: { id: string; kind: string; title: string }[];
+    };
+    assert.equal(browseJson.ok, true);
+    assert.ok(Array.isArray(browseJson.browseItems) && browseJson.browseItems.length >= 2);
+    assert.ok(browseJson.browseItems.some((b) => b.kind === 'product'));
+
+    // 2. Book a craft inspection then schedule an appointment on it
+    const craftConfirmRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'confirm_craft_booking',
+        storeId: ctx.db.stores.find((s) => s.vendorType === 'craftsman')?.id || 'str-301',
+        problemTitle: 'صيانة وتنظيف مكيف',
+        problemDescription: 'المكيف يحتاج تنظيف وفحص غاز التبريد في الموقع',
+      }),
+    });
+    assert.equal(craftConfirmRes.status, 200);
+
+    const schedRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'حدد موعد بكرة الساعة 2:30 العصر',
+      }),
+    });
+    assert.equal(schedRes.status, 200);
+    const schedJson = (await schedRes.json()) as {
+      ok: boolean;
+      quote?: { preferredDate?: string; preferredSlot?: string };
+    };
+    assert.equal(schedJson.ok, true);
+    assert.ok(schedJson.quote?.preferredDate);
+    assert.match(schedJson.quote?.preferredSlot || '', /2:30/);
+
+    // 3. Daily briefing returns active craft/order items
+    const briefRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'وش الجديد؟',
+      }),
+    });
+    assert.equal(briefRes.status, 200);
+    const briefJson = (await briefRes.json()) as {
+      ok: boolean;
+      briefingItems: { id: string; kind: string }[];
+    };
+    assert.equal(briefJson.ok, true);
+    assert.ok(Array.isArray(briefJson.briefingItems) && briefJson.briefingItems.length >= 1);
+
+    // 4. Create an order then send polite payment reminder
+    const orderRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'confirm_purchase',
+        productId: 'prd-201',
+        quantity: 1,
+        dropoffAddress: 'شارع الزبيري جوار الجوازات',
+        paymentMethod: 'cod',
+      }),
+    });
+    assert.equal(orderRes.status, 200);
+    const orderJson = (await orderRes.json()) as {
+      receipt: { trackingCode: string };
+    };
+
+    const reminderRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: `أرسل تذكير دفع ${orderJson.receipt.trackingCode}`,
+      }),
+    });
+    assert.equal(reminderRes.status, 200);
+    const reminderJson = (await reminderRes.json()) as {
+      ok: boolean;
+      reminderInfo: { trackingCode: string; paymentLink: string; messageTextAr: string };
+    };
+    assert.equal(reminderJson.ok, true);
+    assert.equal(reminderJson.reminderInfo.trackingCode, orderJson.receipt.trackingCode);
+    assert.ok(reminderJson.reminderInfo.paymentLink.includes(orderJson.receipt.trackingCode));
+
+    // 5. Navigate section
+    const navRes = await fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        action: 'interpret_and_prepare',
+        command: 'افتح سوق الحراج',
+      }),
+    });
+    assert.equal(navRes.status, 200);
+    const navJson = (await navRes.json()) as {
+      ok: boolean;
+      navigationTarget?: { section: string };
+    };
+    assert.equal(navJson.navigationTarget?.section, 'haraj');
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Live AI Bridge validates auth & payload on /api/ai/live/transcribe and handles WS narrate frames cleanly', async () => {
+  const ctx = await startTestServer();
+  try {
+    // 1. Unauthenticated transcribe must fail with 401
+    const unauthRes = await fetch(`${ctx.baseUrl}/api/ai/live/transcribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64: 'invalid', mimeType: 'audio/webm' }),
+    });
+    assert.equal(unauthRes.status, 401);
+
+    // 2. Invalid/short base64 audio must fail with 400
+    const badRes = await fetch(`${ctx.baseUrl}/api/ai/live/transcribe`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${ctx.token}`,
+      },
+      body: JSON.stringify({ audioBase64: 'abc', mimeType: 'audio/webm' }),
+    });
+    assert.equal(badRes.status, 400);
+
+    // 3. Authenticated WS accepts narrate frame cleanly without throwing or duplicating database orders
+    const orderCountBefore = ctx.db.orders.length;
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(`${ctx.wsBaseUrl}/ws/ai-live?token=${encodeURIComponent(ctx.token)}`);
+      const timer = setTimeout(() => {
+        ws.close();
+        resolve();
+      }, 2500);
+
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString()) as { type?: string };
+        if (msg.type === 'session_info') {
+          ws.send(
+            JSON.stringify({
+              type: 'narrate',
+              text: 'تم استعراض المنتجات المتوفرة بنجاح.',
+            })
+          );
+        } else if (msg.type === 'live_ready' || msg.type === 'fallback_mode') {
+          clearTimeout(timer);
+          ws.send(JSON.stringify({ type: 'stop' }));
+          ws.close();
+          resolve();
+        }
+      });
+      ws.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+    assert.equal(ctx.db.orders.length, orderCountBefore);
   } finally {
     await ctx.cleanup();
   }

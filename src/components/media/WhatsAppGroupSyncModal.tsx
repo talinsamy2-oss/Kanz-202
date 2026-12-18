@@ -106,7 +106,7 @@ async function uploadMediaDataUrl(dataUrl: string): Promise<string> {
       headers: getAuthHeaders(),
       body: JSON.stringify({ dataUrl }),
     });
-    if (res.ok === false) return dataUrl;
+    if (!res.ok) return dataUrl;
     const data = (await res.json()) as { url?: string };
     return data.url || dataUrl;
   } catch {
@@ -121,7 +121,7 @@ async function mediaUrlToShareFile(
 ): Promise<File | null> {
   try {
     const res = await fetch(mediaUrl);
-    if (res.ok === false) return null;
+    if (!res.ok) return null;
     const blob = await res.blob();
     const mime =
       blob.type ||
@@ -557,7 +557,7 @@ export const WhatsAppGroupSyncModal: React.FC<WhatsAppGroupSyncModalProps> = ({
           },
         }),
       });
-      if (res.ok === false) {
+      if (!res.ok) {
         const d = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(d.error || 'تعذر حفظ إعدادات المجموعة.');
       }
@@ -654,7 +654,7 @@ export const WhatsAppGroupSyncModal: React.FC<WhatsAppGroupSyncModalProps> = ({
         createdProducts?: ProductItem[];
         createdOffers?: BusinessOffer[];
       };
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر استيراد الأصناف إلى المتجر.');
       }
 

@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  BellRing,
+  CalendarClock,
+  Car,
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   MapPin,
   Mic,
   MicOff,
@@ -12,6 +17,8 @@ import {
   Send,
   ShieldCheck,
   ShoppingBag,
+  Sparkles,
+  Store,
   Truck,
   Volume2,
   VolumeX,
@@ -28,21 +35,29 @@ import type {
   WalletProvider,
   YemenGovernorate,
 } from '../types/platform';
+import type { AppSection } from './TopNavbar';
 import {
   DEFAULT_CURRENCY_CONFIG,
   convertFromBaseYer,
   formatCurrencyAmount,
 } from '../utils/currencyEngine';
 import { getStoredVoiceSpeed, playArabicSpeech } from '../utils/arabicSpeechPlayer';
-import { formatKanzSpeech } from '../lib/ai/kanzResonanceCore';
-import { resolveActiveAiPersona } from '../utils/kanzAiHelpers';
-import { customerInteractionSettings } from '../config/customerInteractionSettings';
+import { formatReplyForVoiceSpeech } from '../lib/ai/lahgtnaOmniVoiceCore';
+import { resolveActiveAiPersona, type AiMatchedItem } from '../utils/kanzAiHelpers';
 import {
+  LIVE_MILESTONE_STEPS,
   base64ToPcm16Float32,
+  classifyLiveVoiceError,
+  computeLiveMilestoneCompletedCount,
   pcm16FloatToBase64,
+  resolveLiveMicrophoneMode,
   type LiveActionDraft,
+  type LiveBriefingItem,
+  type LiveBrowseItem,
   type LiveCompletedReceipt,
   type LiveConnectionState,
+  type LiveNavigationTarget,
+  type LivePaymentReminderInfo,
 } from '../utils/liveAssistantEngine';
 
 interface SpeechRecognitionAlternativeLike {
@@ -54,12 +69,15 @@ interface SpeechRecognitionResultLike {
 interface SpeechRecognitionEventLike {
   results: ArrayLike<SpeechRecognitionResultLike>;
 }
+interface SpeechRecognitionErrorEventLike {
+  error?: string;
+}
 interface SpeechRecognitionInstance {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
   onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((ev: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -73,7 +91,8 @@ interface LiveAssistantPanelProps {
   aiSettings?: AiAssistantSettings;
   onStateMutated?: () => Promise<void> | void;
   onInspectOrder?: (orderId: string) => void;
-  onNavigateSection?: (section: 'storefront' | 'transport' | 'tracking' | 'craftsman') => void;
+  onSelectMatch?: (item: AiMatchedItem) => void;
+  onNavigateSection?: (section: AppSection) => void;
   onCloseDrawer?: () => void;
 }
 
@@ -110,30 +129,38 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
   aiSettings,
   onStateMutated,
   onInspectOrder,
+  onSelectMatch,
   onNavigateSection,
   onCloseDrawer,
 }) => {
   const currencyConfig = config.currencyConfig || DEFAULT_CURRENCY_CONFIG;
-  const welcomeMessage = customerInteractionSettings.customerInteractions.greetingMessage;
+  const firstName = currentUser.name.split(' ')[0] || 'عزيزي';
+  const welcomeMessage = `أهلاً بك يا ${firstName}! بماذا أساعدك اليوم؟`;
 
+  const [selectedPersonaId, setSelectedPersonaId] = useState<string>('');
   const { persona: activePersona, dialect: activeDialect, settings: activeAiSettings } = useMemo(
-    () => resolveActiveAiPersona(aiSettings, undefined),
-    [aiSettings]
+    () => resolveActiveAiPersona(aiSettings, selectedPersonaId || undefined),
+    [aiSettings, selectedPersonaId]
   );
 
   // Live audio connection state
   const [connState, setConnState] = useState<LiveConnectionState>('connecting');
   const [micMuted, setMicMuted] = useState(false);
+  const [hasMicStream, setHasMicStream] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [cloudLiveReady, setCloudLiveReady] = useState(false);
   const [isSpeechRecActive, setIsSpeechRecActive] = useState(false);
+  const [isRecorderActive, setIsRecorderActive] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
-  const [voiceHint, setVoiceHint] = useState('جاري فتح الصوت المباشر...');
+  const [drivingMode, setDrivingMode] = useState(false);
+  const [voiceHint, setVoiceHint] = useState('جاري الاتصال بالصوت المباشر...');
 
-  // Refs to avoid stale closures inside audio/WS callbacks
+  // Refs to avoid stale closures inside audio/WS callbacks & prevent mid-session teardown
   const micMutedRef = useRef(false);
   const speakerMutedRef = useRef(false);
   const cloudLiveReadyRef = useRef(false);
+  const drivingModeRef = useRef(false);
+  const startSpeechRecognitionRef = useRef<(() => void) | null>(null);
   const mountedRef = useRef(true);
   const wsRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -143,16 +170,31 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
   const nextStartTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recorderChunksRef = useRef<Blob[]>([]);
+  const recorderTimerRef = useRef<number | null>(null);
+  const recorderStreamRef = useRef<MediaStream | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const draftRef = useRef<LiveActionDraft | null>(null);
 
-  // Live caption & command state (no verbose chat history or option walls)
-  const [assistantCaption, setAssistantCaption] = useState<string>(welcomeMessage);
+  const onStateMutatedRef = useRef(onStateMutated);
+  const onNavigateSectionRef = useRef(onNavigateSection);
+  const onCloseDrawerRef = useRef(onCloseDrawer);
+  const welcomeMessageRef = useRef(welcomeMessage);
+
+  // Live caption & command state
+  const [assistantCaption, setAssistantCaption] = useState(welcomeMessage);
   const [lastUserUtterance, setLastUserUtterance] = useState('');
   const [commandInput, setCommandInput] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+
+  // Visual Interactive Cards (Browse Catalog, Daily Briefing, Payment Reminder)
+  const [browseItems, setBrowseItems] = useState<LiveBrowseItem[]>([]);
+  const [briefingItems, setBriefingItems] = useState<LiveBriefingItem[]>([]);
+  const [reminderInfo, setReminderInfo] = useState<LivePaymentReminderInfo | null>(null);
+  const [copiedReminder, setCopiedReminder] = useState(false);
 
   // Editable Draft state (only revealed when assistant prepares a draft)
   const [draft, setDraft] = useState<LiveActionDraft | null>(null);
@@ -172,6 +214,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
   const [craftTitle, setCraftTitle] = useState('');
   const [craftDesc, setCraftDesc] = useState('');
   const [craftUrgency, setCraftUrgency] = useState<'normal' | 'urgent' | 'emergency'>('normal');
+  const [craftPrefDate, setCraftPrefDate] = useState('');
+  const [craftPrefSlot, setCraftPrefSlot] = useState('');
   const [trVehicle, setTrVehicle] = useState<TransportVehicleType>('sedan');
   const [trCargoTitle, setTrCargoTitle] = useState('');
   const [trDropoffGov, setTrDropoffGov] = useState(
@@ -190,6 +234,13 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
   useEffect(() => {
     setWalletBalanceYer(currentUser.walletBalance);
   }, [currentUser.walletBalance]);
+
+  useEffect(() => {
+    onStateMutatedRef.current = onStateMutated;
+    onNavigateSectionRef.current = onNavigateSection;
+    onCloseDrawerRef.current = onCloseDrawer;
+    welcomeMessageRef.current = welcomeMessage;
+  }, [onStateMutated, onNavigateSection, onCloseDrawer, welcomeMessage]);
 
   useEffect(() => {
     draftRef.current = draft;
@@ -237,10 +288,14 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     }
   }, [speakerMuted, clearQueuedPlayback, stopFallbackSpeech]);
 
+  useEffect(() => {
+    drivingModeRef.current = drivingMode;
+  }, [drivingMode]);
+
   const speakFallbackArabic = useCallback(
     async (text: string) => {
       const clean =
-        formatKanzSpeech(text, activeDialect, 480) ||
+        formatReplyForVoiceSpeech(text, activeDialect, 480) ||
         text.trim().slice(0, 480);
       if (!clean || speakerMutedRef.current || cloudLiveReadyRef.current || !mountedRef.current) {
         return;
@@ -261,8 +316,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
           speechRate: getStoredVoiceSpeed(),
           pitch: activePersona.pitch ?? (activePersona.gender === 'female' ? 1.14 : 0.76),
           gender: activePersona.gender,
-          speechEngine: 'native_neural',
-          preferGeminiNeural: false,
+          speechEngine: activeAiSettings.speechEngine,
+          preferGeminiNeural: activeAiSettings.useServerGeminiTts,
           signal: controller.signal,
           onAudioElement: (el) => {
             ttsAudioRef.current = el;
@@ -271,7 +326,16 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
             if (mountedRef.current) setIsSpeaking(true);
           },
           onEnded: () => {
-            if (mountedRef.current) setIsSpeaking(false);
+            if (mountedRef.current) {
+              setIsSpeaking(false);
+              if (drivingModeRef.current && !micMutedRef.current && !cloudLiveReadyRef.current) {
+                window.setTimeout(() => {
+                  if (mountedRef.current && drivingModeRef.current) {
+                    startSpeechRecognitionRef.current?.();
+                  }
+                }, 260);
+              }
+            }
           },
         });
       } catch {
@@ -290,6 +354,7 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
   const hydrateDraftIntoForm = useCallback((nextDraft: LiveActionDraft) => {
     setDraft(nextDraft);
     setReceipt(null);
+    setReminderInfo(null);
     setActionError('');
     setPaymentRef('');
     if (nextDraft.kind === 'order') {
@@ -309,6 +374,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       setCraftTitle(nextDraft.problemTitle);
       setCraftDesc(nextDraft.problemDescription);
       setCraftUrgency(nextDraft.urgency);
+      setCraftPrefDate(nextDraft.preferredDate || '');
+      setCraftPrefSlot(nextDraft.preferredSlot || '');
       setDraftGov(nextDraft.governorate);
       setDraftDist(nextDraft.district);
       setDraftAddress(nextDraft.address);
@@ -364,6 +431,27 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     source.start(startAt);
   }, []);
 
+  const stopServerRecorderFallback = useCallback(() => {
+    if (recorderTimerRef.current !== null) {
+      window.clearTimeout(recorderTimerRef.current);
+      recorderTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {}
+    }
+    if (recorderStreamRef.current) {
+      for (const track of recorderStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {}
+      }
+      recorderStreamRef.current = null;
+    }
+    setIsRecorderActive(false);
+  }, []);
+
   const stopLiveVoiceSession = useCallback(() => {
     if (recognitionRef.current) {
       try {
@@ -372,6 +460,7 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       recognitionRef.current = null;
     }
     setIsSpeechRecActive(false);
+    stopServerRecorderFallback();
 
     try {
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -404,6 +493,7 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       }
       micStreamRef.current = null;
     }
+    setHasMicStream(false);
     clearQueuedPlayback();
     stopFallbackSpeech();
     if (playbackCtxRef.current) {
@@ -415,38 +505,19 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     cloudLiveReadyRef.current = false;
     setCloudLiveReady(false);
     setConnState('idle');
-  }, [clearQueuedPlayback, stopFallbackSpeech]);
+  }, [clearQueuedPlayback, stopFallbackSpeech, stopServerRecorderFallback]);
 
-  const startLiveVoiceSession = useCallback(async () => {
-    setConnState('connecting');
-    setVoiceHint('جاري الاتصال بالصوت المباشر...');
-
-    try {
-      const headers: Record<string, string> = {};
-      const token = getSessionToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-      const statusRes = await fetch('/api/ai/status', {
-        credentials: 'include',
-        headers,
-      });
-      if (statusRes.ok) {
-        const status = (await statusRes.json()) as { aiConfigured?: boolean };
-        if (status.aiConfigured === false) {
-          setConnState('idle');
-          setVoiceHint('البث الصوتي المباشر غير مهيأ؛ استخدم زر الميكروفون للإملاء أو اكتب طلبك.');
-          return;
-        }
-      }
-    } catch {
-      // Continue with the live connection if the status endpoint is unavailable.
+  const attachMicrophoneToLiveWs = useCallback(async (opts?: { showErrors?: boolean }): Promise<boolean> => {
+    if (micStreamRef.current && captureCtxRef.current && processorRef.current) {
+      setHasMicStream(true);
+      setMicMuted(false);
+      return true;
     }
-
-    let stream: MediaStream;
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('NO_MEDIA_DEVICES');
       }
-      stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           sampleRate: 16000,
           channelCount: 1,
@@ -457,15 +528,93 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       });
       if (!mountedRef.current) {
         stream.getTracks().forEach((t) => t.stop());
-        return;
+        return false;
       }
       micStreamRef.current = stream;
-    } catch {
-      if (!mountedRef.current) return;
-      setConnState('idle');
-      setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+      setHasMicStream(true);
+      setMicMuted(false);
+      setActionError('');
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const captureCtx = new AudioCtx({ sampleRate: 16000 });
+      captureCtxRef.current = captureCtx;
+      if (captureCtx.state === 'suspended') {
+        await captureCtx.resume().catch(() => undefined);
+      }
+      const source = captureCtx.createMediaStreamSource(stream);
+      const processor = captureCtx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+
+      processor.onaudioprocess = (audioEvent) => {
+        if (micMutedRef.current) return;
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+        const rawPcm = audioEvent.inputBuffer.getChannelData(0);
+        const pcm16k = resampleTo16kHz(rawPcm, captureCtx.sampleRate);
+        const b64 = pcm16FloatToBase64(pcm16k);
+        if (b64) {
+          wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(captureCtx.destination);
+
+      if (cloudLiveReadyRef.current) {
+        setVoiceHint('متصل صوتياً الآن (مجاني) — تكلّم مباشرة');
+      }
+      return true;
+    } catch (err) {
+      if (opts?.showErrors && mountedRef.current) {
+        const rawErr =
+          err instanceof DOMException
+            ? err.name
+            : err instanceof Error
+              ? err.message
+              : '';
+        const info = classifyLiveVoiceError(rawErr);
+        setVoiceHint(info.hintAr);
+        setActionError(info.messageAr);
+      }
+      return false;
+    }
+  }, []);
+
+  const hydrateDraftIntoFormRef = useRef(hydrateDraftIntoForm);
+  const play24kPcmChunkRef = useRef(play24kPcmChunk);
+  const clearQueuedPlaybackRef = useRef(clearQueuedPlayback);
+  const stopFallbackSpeechRef = useRef(stopFallbackSpeech);
+  const speakFallbackArabicRef = useRef(speakFallbackArabic);
+  const stopLiveVoiceSessionRef = useRef(stopLiveVoiceSession);
+
+  useEffect(() => {
+    hydrateDraftIntoFormRef.current = hydrateDraftIntoForm;
+    play24kPcmChunkRef.current = play24kPcmChunk;
+    clearQueuedPlaybackRef.current = clearQueuedPlayback;
+    stopFallbackSpeechRef.current = stopFallbackSpeech;
+    speakFallbackArabicRef.current = speakFallbackArabic;
+    stopLiveVoiceSessionRef.current = stopLiveVoiceSession;
+  }, [
+    hydrateDraftIntoForm,
+    play24kPcmChunk,
+    clearQueuedPlayback,
+    stopFallbackSpeech,
+    speakFallbackArabic,
+    stopLiveVoiceSession,
+  ]);
+
+  const startLiveVoiceSession = useCallback(async () => {
+    if (
+      wsRef.current &&
+      (wsRef.current.readyState === WebSocket.OPEN ||
+        wsRef.current.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
+
+    setConnState('connecting');
+    setVoiceHint('جاري الاتصال بالصوت المباشر...');
 
     try {
       const token = getSessionToken();
@@ -474,45 +623,68 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      ws.onopen = () => {
+        if (!mountedRef.current) return;
+        // Opportunistically attach microphone without ever blocking the Live WebSocket
+        void attachMicrophoneToLiveWs({ showErrors: false });
+      };
+
       ws.onmessage = (evt) => {
         if (!mountedRef.current) return;
         try {
           const msg = JSON.parse(String(evt.data || '{}')) as {
             type?: string;
-            code?: string;
             data?: string;
             text?: string;
             message?: string;
-            liveConfigured?: boolean;
             draft?: LiveActionDraft;
             receipt?: LiveCompletedReceipt;
+            browseItems?: LiveBrowseItem[];
+            briefingItems?: LiveBriefingItem[];
+            reminderInfo?: LivePaymentReminderInfo;
+            navigationTarget?: LiveNavigationTarget;
             walletBalance?: number;
             reply?: string;
           };
-          if (msg.type === 'session_info' && msg.liveConfigured === false) {
-            setVoiceHint('البث الصوتي المباشر غير مهيأ؛ استخدم زر الميكروفون للإملاء أو اكتب طلبك.');
-          } else if (msg.type === 'live_ready') {
+          if (msg.type === 'live_ready') {
             cloudLiveReadyRef.current = true;
             setCloudLiveReady(true);
             setConnState('live');
-            setVoiceHint('متصل صوتياً الآن — تكلّم مباشرة');
-            stopFallbackSpeech();
+            setVoiceHint(
+              micStreamRef.current
+                ? 'متصل صوتياً الآن (مجاني) — تكلّم مباشرة'
+                : 'متصل بالمباشر (مجاني) — اضغط الميكروفون أو اكتب طلبك'
+            );
+            stopFallbackSpeechRef.current();
           } else if (msg.type === 'audio' && msg.data) {
-            void play24kPcmChunk(msg.data);
+            void play24kPcmChunkRef.current(msg.data);
           } else if (msg.type === 'interrupted') {
-            clearQueuedPlayback();
+            clearQueuedPlaybackRef.current();
             setIsSpeaking(false);
           } else if (msg.type === 'input_transcript' && msg.text) {
             setLastUserUtterance(msg.text.trim());
           } else if (msg.type === 'output_transcript' && msg.text) {
+            const currentWelcome = welcomeMessageRef.current;
             setAssistantCaption((prev) =>
-              prev && prev !== welcomeMessage && msg.text!.length < 40
+              prev && prev !== currentWelcome && msg.text!.length < 40
                 ? `${prev} ${msg.text}`.trim()
                 : msg.text!.trim()
             );
           } else if (msg.type === 'live_draft' && msg.draft) {
-            hydrateDraftIntoForm(msg.draft);
+            hydrateDraftIntoFormRef.current(msg.draft);
             if (msg.reply) setAssistantCaption(msg.reply);
+          } else if (msg.type === 'live_browse' && Array.isArray(msg.browseItems)) {
+            setBrowseItems(msg.browseItems);
+            if (msg.reply) setAssistantCaption(msg.reply);
+          } else if (msg.type === 'live_briefing' && Array.isArray(msg.briefingItems)) {
+            setBriefingItems(msg.briefingItems);
+            if (msg.reply) setAssistantCaption(msg.reply);
+          } else if (msg.type === 'live_reminder' && msg.reminderInfo) {
+            setReminderInfo(msg.reminderInfo);
+            if (msg.reply) setAssistantCaption(msg.reply);
+          } else if (msg.type === 'live_navigate' && msg.navigationTarget) {
+            onNavigateSectionRef.current?.(msg.navigationTarget.section as AppSection);
+            onCloseDrawerRef.current?.();
           } else if (msg.type === 'live_completed' && msg.receipt) {
             setDraft(null);
             setReceipt(msg.receipt);
@@ -520,20 +692,17 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
               setWalletBalanceYer(msg.walletBalance);
             }
             if (msg.reply) setAssistantCaption(msg.reply);
-            void onStateMutated?.();
-          } else if (msg.type === 'error') {
+            void onStateMutatedRef.current?.();
+          } else if (msg.type === 'fallback_mode' || msg.type === 'error') {
             cloudLiveReadyRef.current = false;
             setCloudLiveReady(false);
-            stopLiveVoiceSession();
-            setVoiceHint(
-              msg.code === 'MISSING_API_KEY'
-                ? 'البث الصوتي المباشر غير مهيأ؛ استخدم زر الميكروفون للإملاء أو اكتب طلبك.'
-                : 'تعذر الاتصال بالصوت المباشر؛ يمكنك الإملاء أو كتابة طلبك.'
-            );
+            setConnState('idle');
+            setVoiceHint('الوضع الذكي المستمر (مجاني 100%) — تكلّم أو اكتب');
           } else if (msg.type === 'live_closed') {
             cloudLiveReadyRef.current = false;
             setCloudLiveReady(false);
             setConnState('idle');
+            setVoiceHint('الوضع الذكي المستمر (مجاني)');
           }
         } catch {
           // Ignore malformed frame
@@ -545,78 +714,38 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
         cloudLiveReadyRef.current = false;
         setCloudLiveReady(false);
         setConnState('idle');
-        setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+        setVoiceHint('الوضع الذكي المستمر (مجاني)');
       };
 
-      ws.onopen = async () => {
+      ws.onclose = () => {
         if (!mountedRef.current) return;
-        try {
-          const AudioCtx =
-            window.AudioContext ||
-            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          const captureCtx = new AudioCtx({ sampleRate: 16000 });
-          captureCtxRef.current = captureCtx;
-          if (captureCtx.state === 'suspended') {
-            await captureCtx.resume().catch(() => undefined);
-          }
-          const source = captureCtx.createMediaStreamSource(stream);
-          const processor = captureCtx.createScriptProcessor(4096, 1, 1);
-          processorRef.current = processor;
-
-          processor.onaudioprocess = (audioEvent) => {
-            if (micMutedRef.current) return;
-            if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-            const rawPcm = audioEvent.inputBuffer.getChannelData(0);
-            const pcm16k = resampleTo16kHz(rawPcm, captureCtx.sampleRate);
-            const b64 = pcm16FloatToBase64(pcm16k);
-            if (b64) {
-              wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
-            }
-          };
-
-          source.connect(processor);
-          processor.connect(captureCtx.destination);
-        } catch {
-          // Audio capture failed gracefully
-        }
+        cloudLiveReadyRef.current = false;
+        setCloudLiveReady(false);
+        setConnState('idle');
       };
     } catch {
       if (!mountedRef.current) return;
       setConnState('idle');
-      setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+      setVoiceHint('الوضع الذكي المستمر (مجاني) — تحدث أو اكتب طلبك');
     }
-  }, [
-    clearQueuedPlayback,
-    hydrateDraftIntoForm,
-    onStateMutated,
-    play24kPcmChunk,
-    stopLiveVoiceSession,
-    stopFallbackSpeech,
-    welcomeMessage,
-  ]);
+  }, [attachMicrophoneToLiveWs]);
 
-  // Auto-open live voice and greet immediately on mount
+  // Auto-open live voice and greet once on mount without tearing down on parent polls
   useEffect(() => {
     mountedRef.current = true;
     void startLiveVoiceSession();
-    if (!customerInteractionSettings.customerInteractions.enableAutoGreeting) {
-      return () => {
-        mountedRef.current = false;
-        stopLiveVoiceSession();
-      };
-    }
     const greetTimer = window.setTimeout(() => {
       if (mountedRef.current && !cloudLiveReadyRef.current) {
-        void speakFallbackArabic(welcomeMessage);
+        void speakFallbackArabicRef.current(welcomeMessageRef.current);
       }
-    }, 650);
+    }, 850);
 
     return () => {
       mountedRef.current = false;
       window.clearTimeout(greetTimer);
-      stopLiveVoiceSession();
+      stopLiveVoiceSessionRef.current();
     };
-  }, [startLiveVoiceSession, stopLiveVoiceSession, speakFallbackArabic, welcomeMessage]);
+  }, [startLiveVoiceSession]);
 
   const callLiveActionApi = useCallback(
     async (payload: Record<string, unknown>) => {
@@ -639,15 +768,148 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
         reply?: string;
         draft?: LiveActionDraft;
         receipt?: LiveCompletedReceipt;
+        browseItems?: LiveBrowseItem[];
+        briefingItems?: LiveBriefingItem[];
+        reminderInfo?: LivePaymentReminderInfo;
+        navigationTarget?: LiveNavigationTarget;
         walletBalance?: number;
       };
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(json.error || json.reply || 'تعذر تنفيذ الإجراء المطلوب.');
       }
       return json;
     },
     [activeCurrency]
   );
+
+  const applyActionResult = useCallback(
+    async (data: Awaited<ReturnType<typeof callLiveActionApi>>) => {
+      if (Array.isArray(data.browseItems)) {
+        setDraft(null);
+        setReceipt(null);
+        setReminderInfo(null);
+        setBrowseItems(data.browseItems);
+        setBriefingItems([]);
+      }
+      if (Array.isArray(data.briefingItems)) {
+        setDraft(null);
+        setReceipt(null);
+        setReminderInfo(null);
+        setBriefingItems(data.briefingItems);
+        setBrowseItems([]);
+      }
+      if (data.reminderInfo) {
+        setDraft(null);
+        setReceipt(null);
+        setBrowseItems([]);
+        setBriefingItems([]);
+        setReminderInfo(data.reminderInfo);
+      }
+      if (data.draft) {
+        setBrowseItems([]);
+        setBriefingItems([]);
+        hydrateDraftIntoForm(data.draft);
+      }
+      if (data.receipt) {
+        setDraft(null);
+        setBrowseItems([]);
+        setBriefingItems([]);
+        setReminderInfo(null);
+        setReceipt(data.receipt);
+        if (typeof data.walletBalance === 'number') {
+          setWalletBalanceYer(data.walletBalance);
+        }
+        await onStateMutated?.();
+      }
+      if (data.navigationTarget) {
+        if (data.navigationTarget.storeId && onSelectMatch) {
+          onSelectMatch({
+            kind: 'store',
+            id: data.navigationTarget.storeId,
+            title: data.navigationTarget.labelAr,
+            subtitle: '',
+            reason: 'الانتقال المباشر من لايف',
+          });
+        } else {
+          onNavigateSection?.(data.navigationTarget.section as AppSection);
+        }
+        stopLiveVoiceSession();
+        onCloseDrawer?.();
+        return;
+      }
+      if (data.reply) {
+        setAssistantCaption(data.reply);
+        if (cloudLiveReadyRef.current && wsRef.current?.readyState === WebSocket.OPEN && !speakerMutedRef.current) {
+          wsRef.current.send(JSON.stringify({ type: 'narrate', text: data.reply }));
+        } else {
+          void speakFallbackArabic(data.reply);
+        }
+      }
+    },
+    [
+      hydrateDraftIntoForm,
+      onCloseDrawer,
+      onNavigateSection,
+      onSelectMatch,
+      onStateMutated,
+      speakFallbackArabic,
+      stopLiveVoiceSession,
+    ]
+  );
+
+  const handleSelectBrowseItem = async (item: LiveBrowseItem) => {
+    if (actionBusy) return;
+    setActionError('');
+    if (item.actionType === 'buy') {
+      setActionBusy(true);
+      try {
+        const res = await callLiveActionApi({
+          action: 'prepare_purchase_draft',
+          productId: item.id,
+          quantity: 1,
+        });
+        await applyActionResult(res);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'تعذر تجهيز الطلب.');
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+    if (item.actionType === 'book_craft') {
+      setActionBusy(true);
+      try {
+        const res = await callLiveActionApi({
+          action: 'prepare_craft_draft',
+          storeId: item.storeId || item.id,
+          query: item.title,
+        });
+        await applyActionResult(res);
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'تعذر تجهيز الحجز.');
+      } finally {
+        setActionBusy(false);
+      }
+      return;
+    }
+    if (onSelectMatch) {
+      onSelectMatch({
+        kind:
+          item.actionType === 'open_haraj'
+            ? 'haraj'
+            : item.actionType === 'open_real_estate'
+              ? 'real_estate'
+              : 'store',
+        id: item.storeId || item.id,
+        title: item.title,
+        subtitle: item.subtitle,
+        price: item.priceYer,
+        reason: 'تم الاختيار من استعراض لايف',
+      });
+      stopLiveVoiceSession();
+      onCloseDrawer?.();
+    }
+  };
 
   const handleSubmitCommand = useCallback(
     async (rawCommand: string) => {
@@ -656,10 +918,6 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       setCommandInput('');
       setActionError('');
       setLastUserUtterance(clean);
-
-      if (cloudLiveReadyRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'text', text: clean }));
-      }
 
       const currentDraft = draftRef.current;
       setActionBusy(true);
@@ -690,6 +948,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
                     governorate: draftGov,
                     district: draftDist,
                     address: draftAddress,
+                    preferredDate: craftPrefDate.trim() || currentDraft.preferredDate,
+                    preferredSlot: craftPrefSlot.trim() || currentDraft.preferredSlot,
                     urgency: craftUrgency,
                   },
                 }
@@ -719,23 +979,7 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
           ...draftConfirmPayload,
         });
 
-        if (data.draft) {
-          hydrateDraftIntoForm(data.draft);
-        }
-        if (data.receipt) {
-          setDraft(null);
-          setReceipt(data.receipt);
-          if (typeof data.walletBalance === 'number') {
-            setWalletBalanceYer(data.walletBalance);
-          }
-          await onStateMutated?.();
-        }
-        if (data.reply) {
-          setAssistantCaption(data.reply);
-          if (!cloudLiveReadyRef.current) {
-            void speakFallbackArabic(data.reply);
-          }
-        }
+        await applyActionResult(data);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'حدث خطأ أثناء معالجة طلبك.';
         setActionError(msg);
@@ -749,15 +993,16 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     },
     [
       actionBusy,
+      applyActionResult,
       callLiveActionApi,
       craftDesc,
+      craftPrefDate,
+      craftPrefSlot,
       craftTitle,
       craftUrgency,
       draftAddress,
       draftDist,
       draftGov,
-      hydrateDraftIntoForm,
-      onStateMutated,
       orderQty,
       payFromWallet,
       paymentRef,
@@ -803,6 +1048,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
           governorate: draftGov,
           district: draftDist,
           address: draftAddress,
+          preferredDate: craftPrefDate.trim() || draft.preferredDate,
+          preferredSlot: craftPrefSlot.trim() || draft.preferredSlot,
           urgency: craftUrgency,
         });
       } else if (draft.kind === 'transport') {
@@ -843,7 +1090,9 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       }
       if (result.reply) {
         setAssistantCaption(result.reply);
-        if (!cloudLiveReadyRef.current) {
+        if (cloudLiveReadyRef.current && wsRef.current?.readyState === WebSocket.OPEN && !speakerMutedRef.current) {
+          wsRef.current.send(JSON.stringify({ type: 'narrate', text: result.reply }));
+        } else {
           void speakFallbackArabic(result.reply);
         }
       }
@@ -871,7 +1120,9 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       }
       if (data.reply) {
         setAssistantCaption(data.reply);
-        if (!cloudLiveReadyRef.current) {
+        if (cloudLiveReadyRef.current && wsRef.current?.readyState === WebSocket.OPEN && !speakerMutedRef.current) {
+          wsRef.current.send(JSON.stringify({ type: 'narrate', text: data.reply }));
+        } else {
           void speakFallbackArabic(data.reply);
         }
       }
@@ -883,63 +1134,218 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     }
   };
 
-  const handleMicToggle = () => {
-    if (cloudLiveReady) {
-      const next = !micMuted;
-      setMicMuted(next);
-      setVoiceHint(next ? 'الميكروفون مكتوم' : 'متصل صوتياً الآن — تكلّم مباشرة');
+  const startServerRecorderFallback = useCallback(async () => {
+    stopFallbackSpeech();
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      const info = classifyLiveVoiceError('NO_MEDIA_DEVICES');
+      setVoiceHint(info.hintAr);
+      setActionError(info.messageAr);
       return;
     }
 
-    if (isSpeechRecActive && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {}
-      setIsSpeechRecActive(false);
-      setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
-      return;
-    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      recorderStreamRef.current = stream;
+      recorderChunksRef.current = [];
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg',
+      ];
+      const supportedMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m))
+          : undefined;
+      const recorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
 
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recorderChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        if (recorderTimerRef.current !== null) {
+          window.clearTimeout(recorderTimerRef.current);
+          recorderTimerRef.current = null;
+        }
+        stream.getTracks().forEach((t) => t.stop());
+        recorderStreamRef.current = null;
+        setIsRecorderActive(false);
+
+        const mimeType = (recorder.mimeType || supportedMime || 'audio/webm').split(';')[0];
+        const blob = new Blob(recorderChunksRef.current, { type: mimeType });
+        recorderChunksRef.current = [];
+        if (blob.size < 256 || !mountedRef.current) {
+          setVoiceHint('الوضع الذكي المستمر (مجاني) — لم يُلتقط صوت كافٍ');
+          return;
+        }
+
+        setVoiceHint('جاري تحليل صوتك عبر الخادم...');
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          if (!mountedRef.current) return;
+          try {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+            const token = getSessionToken();
+            const res = await fetch('/api/ai/live/transcribe', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              },
+              credentials: 'include',
+              body: JSON.stringify({ audioBase64: dataUrl, mimeType }),
+            });
+            const json = (await res.json()) as { transcript?: string; error?: string };
+            if (!res.ok || !json.transcript) {
+              throw new Error(json.error || 'لم ألتقط كلاماً واضحاً، حاول مجدداً أو اكتب طلبك.');
+            }
+            setVoiceHint('الوضع الذكي المستمر (مجاني)');
+            void handleSubmitCommand(json.transcript);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'تعذر تحويل التسجيل الصوتي.';
+            setActionError(msg);
+            setVoiceHint('الوضع الذكي المستمر (مجاني) — اكتب طلبك أو أعد المحاولة');
+          }
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      setIsRecorderActive(true);
+      setActionError('');
+      setVoiceHint('أستمع إليك الآن... اضغط الميكروفون للإرسال');
+      recorder.start();
+      recorderTimerRef.current = window.setTimeout(() => {
+        if (mediaRecorderRef.current?.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+      }, 9000);
+    } catch (err) {
+      const rawErr =
+        err instanceof DOMException ? err.name : err instanceof Error ? err.message : '';
+      const info = classifyLiveVoiceError(rawErr);
+      setVoiceHint(info.hintAr);
+      setActionError(info.messageAr);
+    }
+  }, [handleSubmitCommand, stopFallbackSpeech]);
+
+  const startBrowserSpeechRecognition = useCallback(() => {
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
       webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setVoiceHint('الإملاء الصوتي غير مدعوم في هذا المتصفح؛ اكتب طلبك.');
+      void startServerRecorderFallback();
       return;
     }
 
     try {
       stopFallbackSpeech();
+      let speechErrored = false;
       const rec = new SpeechRec();
-      rec.lang = customerInteractionSettings.voiceTone.language;
+      rec.lang = 'ar-YE';
       rec.interimResults = false;
       rec.maxAlternatives = 1;
       rec.onresult = (evt) => {
         const spoken = evt.results?.[0]?.[0]?.transcript?.trim() || '';
         setIsSpeechRecActive(false);
         if (spoken) {
+          setActionError('');
           setVoiceHint('أستمع إليك...');
           void handleSubmitCommand(spoken);
         }
       };
-      rec.onerror = () => {
+      rec.onerror = (ev) => {
+        speechErrored = true;
         setIsSpeechRecActive(false);
-        setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+        const info = classifyLiveVoiceError(ev?.error);
+        if (info.shouldFallbackToRecorder) {
+          setVoiceHint(info.hintAr);
+          void startServerRecorderFallback();
+          return;
+        }
+        setVoiceHint(info.hintAr);
+        setActionError(info.messageAr);
       };
       rec.onend = () => {
         setIsSpeechRecActive(false);
-        setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+        if (!speechErrored) {
+          setVoiceHint('الوضع الذكي المستمر (مجاني)');
+        }
       };
       recognitionRef.current = rec;
       setIsSpeechRecActive(true);
+      setActionError('');
       setVoiceHint('أستمع إليك الآن... تكلّم');
       rec.start();
     } catch {
       setIsSpeechRecActive(false);
-      setVoiceHint('تحدث عبر الميكروفون أو اكتب طلبك');
+      void startServerRecorderFallback();
     }
+  }, [handleSubmitCommand, startServerRecorderFallback, stopFallbackSpeech]);
+
+  useEffect(() => {
+    startSpeechRecognitionRef.current = startBrowserSpeechRecognition;
+  }, [startBrowserSpeechRecognition]);
+
+  const handleMicToggle = () => {
+    if (playbackCtxRef.current?.state === 'suspended') {
+      void playbackCtxRef.current.resume().catch(() => undefined);
+    }
+
+    const mode = resolveLiveMicrophoneMode({
+      cloudLiveReady,
+      hasMicStream,
+      micMuted,
+      isSpeechRecActive,
+      isRecorderActive,
+    });
+
+    if (mode === 'stop_recorder') {
+      stopServerRecorderFallback();
+      return;
+    }
+
+    if (mode === 'attach_mic_for_cloud') {
+      setActionError('');
+      setVoiceHint('جاري تفعيل الميكروفون...');
+      void attachMicrophoneToLiveWs({ showErrors: true });
+      return;
+    }
+
+    if (mode === 'mute_cloud') {
+      setMicMuted(true);
+      setVoiceHint('الميكروفون مكتوم');
+      return;
+    }
+
+    if (mode === 'unmute_cloud') {
+      setMicMuted(false);
+      setVoiceHint('متصل صوتياً الآن (مجاني) — تكلّم مباشرة');
+      return;
+    }
+
+    if (mode === 'stop_speech_rec' && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      setIsSpeechRecActive(false);
+      setVoiceHint('الوضع الذكي المستمر (مجاني)');
+      return;
+    }
+
+    setActionError('');
+    startBrowserSpeechRecognition();
   };
 
   const handleCloseLive = () => {
@@ -971,8 +1377,64 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     return formatCurrencyAmount(converted, activeCurrency);
   };
 
-  const isListeningVisual = (cloudLiveReady && !micMuted) || isSpeechRecActive;
-  const hasOverlayCard = Boolean(draft || receipt);
+  const isListeningVisual = (cloudLiveReady && hasMicStream && !micMuted) || isSpeechRecActive || isRecorderActive;
+  const hasOverlayCard = Boolean(
+    draft || receipt || browseItems.length > 0 || briefingItems.length > 0 || reminderInfo
+  );
+
+  const completedMilestoneCount = useMemo(
+    () =>
+      computeLiveMilestoneCompletedCount({
+        hasBriefingOrBrowse: browseItems.length > 0 || briefingItems.length > 0,
+        hasDraft: Boolean(draft),
+        isSubmitting: actionBusy,
+        hasReceipt: Boolean(receipt),
+        hasReminder: Boolean(reminderInfo),
+        receiptStatus: receipt?.status,
+      }),
+    [actionBusy, briefingItems.length, browseItems.length, draft, receipt, reminderInfo]
+  );
+
+  const quickChips = useMemo(() => {
+    const role = currentUser.role;
+    if (role === 'driver') {
+      return [
+        { label: 'سقف العهدة النقدية', cmd: 'كم المتبقي لي في سقف العهدة النقدية وما وضعي الحالي وترقيتي؟' },
+        { label: 'الدفع بالـ QR', cmd: 'كيف أستلم قيمة الطلب بالـ QR عند باب العميل؟' },
+        { label: 'اقبل مشوار', cmd: 'اقبل مشوار' },
+        { label: 'تتبع طلبي', cmd: 'أين طلبي الحالي ورموز الاستلام النشطة؟' },
+      ];
+    }
+    if (role === 'merchant') {
+      return [
+        { label: 'استعرض المنتجات', cmd: 'استعرض المتاجر والمنتجات' },
+        { label: 'جرد المخزون', cmd: 'أظهر لي الأصناف التي قاربت على النفاد وحالة التخزين' },
+        { label: 'تذكير دفع', cmd: 'أرسل تذكير دفع' },
+        { label: 'في شي جديد؟', cmd: 'في شي جديد في مبيعاتي والطلبات الواردة؟' },
+      ];
+    }
+    if (role === 'craftsman') {
+      return [
+        { label: 'احجز فني صيانة', cmd: 'احجز لي فني صيانة' },
+        { label: 'طلبات المهن الجديدة', cmd: 'ما هي طلبات وعروض الصيانة الجديدة؟' },
+        { label: 'تذكير دفع', cmd: 'أرسل تذكير دفع' },
+      ];
+    }
+    if (role === 'admin') {
+      return [
+        { label: 'حالة العمليات', cmd: 'أعطني ملخصاً عن حالة العمليات اليومية وإحصائيات المنصة' },
+        { label: 'استعرض المنتجات', cmd: 'استعرض المتاجر والمنتجات' },
+        { label: 'تتبع الطلبات', cmd: 'تتبع الطلبات النشطة والمعلقة' },
+      ];
+    }
+    return [
+      { label: 'فحص الصندوق 24 ساعة', cmd: 'اشرح لي كيف أحمي طلبي بسياسة فحص الصندوق لمدة 24 ساعة ورمز الاستلام' },
+      { label: 'أفضل العروض بميزانيتي', cmd: 'اقترح لي أفضل المتاجر والمنتجات الموثوقة بميزانيتي' },
+      { label: 'استعرض المنتجات', cmd: 'استعرض المتاجر والمنتجات' },
+      { label: 'احجز فني صيانة', cmd: 'احجز لي فني صيانة' },
+      { label: 'أين طلبي؟', cmd: 'ما حالة طلباتي الأخيرة وما هي رموز التسليم النشطة؟' },
+    ];
+  }, [currentUser.role]);
 
   return (
     <div
@@ -981,6 +1443,13 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
       aria-modal="true"
       aria-label="المساعد الصوتي المباشر لايف"
       data-testid="live-voice-overlay"
+      data-live-connected={cloudLiveReady ? 'true' : 'false'}
+      data-conn-state={connState}
+      onClick={() => {
+        if (playbackCtxRef.current?.state === 'suspended') {
+          void playbackCtxRef.current.resume().catch(() => undefined);
+        }
+      }}
       className="fixed inset-0 z-50 bg-gradient-to-b from-[#07110E] via-[#0B1914] to-[#060C0A] text-white flex flex-col justify-between overflow-hidden"
     >
       {/* Subtle Ambient Aura Behind Voice Orb */}
@@ -989,71 +1458,137 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,rgba(14,124,91,0.26)_0%,rgba(212,164,89,0.06)_36%,transparent_68%)]"
       />
 
-      {/* Minimal Top Bar */}
-      <header className="relative z-10 px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              connState === 'live'
-                ? 'bg-[#34D399] animate-pulse'
-                : isSpeechRecActive
-                  ? 'bg-rose-400 animate-ping'
-                  : 'bg-[#D4A459]'
-            }`}
-          />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-white truncate">
-              {activePersona.name} · لايف
+      {/* Minimal Top Bar + Driving Mode + Free Uninterrupted Indicator */}
+      <header className="relative z-10 px-4 sm:px-6 pt-3 pb-2 flex flex-col gap-2.5 shrink-0 border-b border-white/10">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                connState === 'live'
+                  ? 'bg-[#34D399] animate-pulse'
+                  : isSpeechRecActive
+                    ? 'bg-rose-400 animate-ping'
+                    : 'bg-[#D4A459]'
+              }`}
+            />
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white truncate flex items-center gap-1.5">
+                <span>{activePersona.name} · لايف</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                  مجاني بدون توقف
+                </span>
+                {activeAiSettings.personas.length > 1 && (
+                  <select
+                    aria-label="تغيير شخصية ولهجة المساعد"
+                    value={activePersona.id}
+                    onChange={(e) => setSelectedPersonaId(e.target.value)}
+                    className="text-[10px] font-bold bg-white/10 hover:bg-white/15 text-emerald-200 border border-white/20 rounded-lg px-2 py-0.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                  >
+                    {activeAiSettings.personas.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-[#121619] text-white">
+                        {p.name} ({p.gender === 'female' ? 'فتاة' : 'رجل'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="text-[11px] text-emerald-200/80 truncate">{voiceHint}</div>
             </div>
-            <div className="text-[11px] text-emerald-200/80 truncate">{voiceHint}</div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="live-driving-mode-btn"
+              onClick={() => setDrivingMode((v) => !v)}
+              aria-pressed={drivingMode}
+              title="تفعيل الاستماع المستمر أثناء القيادة"
+              className={`h-10 px-3 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                drivingMode
+                  ? 'bg-[#0E7C5B] border-emerald-300/60 text-white shadow-md'
+                  : 'bg-white/10 hover:bg-white/15 border-white/15 text-emerald-100'
+              }`}
+            >
+              <Car className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">وضع القيادة</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSpeakerMuted((s) => !s)}
+              aria-label={speakerMuted ? 'تشغيل صوت المساعد' : 'كتم صوت المساعد'}
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
+            >
+              {speakerMuted ? (
+                <VolumeX className="w-4 h-4 text-amber-300" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-emerald-300" />
+              )}
+            </button>
+            <button
+              type="button"
+              data-testid="live-close-btn"
+              onClick={handleCloseLive}
+              aria-label="إغلاق وضع المساعد لايف"
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSpeakerMuted((s) => !s)}
-            aria-label={speakerMuted ? 'تشغيل صوت المساعد' : 'كتم صوت المساعد'}
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
-          >
-            {speakerMuted ? (
-              <VolumeX className="w-5 h-5 text-amber-300" />
-            ) : (
-              <Volume2 className="w-5 h-5 text-emerald-300" />
-            )}
-          </button>
-          <button
-            type="button"
-            data-testid="live-close-btn"
-            onClick={handleCloseLive}
-            aria-label="إغلاق وضع المساعد لايف"
-            className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white cursor-pointer transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        {/* Top Horizontal Executive Milestone Stepper */}
+        <nav
+          aria-label="مراحل تنفيذ المهمة"
+          data-testid="live-milestone-stepper"
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"
+        >
+          {LIVE_MILESTONE_STEPS.map((step, idx) => {
+            const isCompleted = idx + 1 < completedMilestoneCount || (idx + 1 === 6 && completedMilestoneCount === 6);
+            const isCurrent = idx + 1 === completedMilestoneCount && completedMilestoneCount < 6;
+            return (
+              <div
+                key={step.id}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border transition-all ${
+                  isCompleted
+                    ? 'bg-emerald-500 text-white border-emerald-400 shadow-sm'
+                    : isCurrent
+                      ? 'bg-[#D4A459]/25 text-[#FDE68A] border-[#D4A459]/60'
+                      : 'bg-white/8 text-white/60 border-white/10'
+                }`}
+              >
+                {isCompleted ? (
+                  <Check className="w-3 h-3 stroke-[3]" />
+                ) : (
+                  <span className="font-mono-num text-[10px]">{step.stepNumber}</span>
+                )}
+                <span>{step.labelAr}</span>
+              </div>
+            );
+          })}
+        </nav>
       </header>
 
-      {/* Center Voice Stage & Progressive Contextual Card */}
+      {/* Center Voice Stage & Progressive Contextual Cards */}
       <main
         data-testid="live-assistant-panel"
         className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-3 flex flex-col items-center"
       >
         <div
-          className={`w-full max-w-xl mx-auto my-auto flex flex-col items-center ${
-            hasOverlayCard ? 'gap-3 py-1' : 'gap-6 py-4'
+          className={`w-full max-w-2xl mx-auto my-auto flex flex-col items-center ${
+            hasOverlayCard ? 'gap-3 py-1' : 'gap-5 py-3'
           }`}
         >
         {/* Gemini-Live Voice Orb + Spoken Caption */}
         <div
           className={`flex flex-col items-center text-center transition-all duration-300 w-full ${
-            hasOverlayCard ? 'gap-2' : 'gap-6'
+            hasOverlayCard ? 'gap-2' : 'gap-5'
           }`}
         >
           <div
             data-testid="live-voice-orb"
             className={`relative flex items-center justify-center transition-all duration-300 ${
-              hasOverlayCard ? 'w-14 h-14' : 'w-36 h-36 sm:w-44 sm:h-44'
+              hasOverlayCard ? 'w-14 h-14' : 'w-32 h-32 sm:w-40 sm:h-40'
             }`}
           >
             <span
@@ -1081,7 +1616,7 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
                   : isSpeechRecActive
                     ? 'from-rose-500 via-[#0E7C5B] to-[#083D2D]'
                     : 'from-[#149A72] via-[#0E7C5B] to-[#063628]'
-              } ${hasOverlayCard ? 'w-12 h-12' : 'w-28 h-28 sm:w-32 sm:h-32'}`}
+              } ${hasOverlayCard ? 'w-12 h-12' : 'w-24 h-24 sm:w-28 sm:h-28'}`}
             >
               {/* Dynamic Audio Wave Bars */}
               <div className="flex items-center gap-1.5" aria-hidden="true">
@@ -1093,15 +1628,15 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
                         ? bar % 2 === 0
                           ? hasOverlayCard
                             ? 'h-4 animate-bounce'
-                            : 'h-10 animate-bounce'
+                            : 'h-9 animate-bounce'
                           : hasOverlayCard
                             ? 'h-2.5 animate-pulse'
-                            : 'h-6 animate-pulse'
+                            : 'h-5 animate-pulse'
                         : isListeningVisual
                           ? bar === 1 || bar === 2
                             ? hasOverlayCard
                               ? 'h-3.5 animate-pulse'
-                              : 'h-8 animate-pulse'
+                              : 'h-7 animate-pulse'
                             : hasOverlayCard
                               ? 'h-2'
                               : 'h-4'
@@ -1125,12 +1660,225 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
             aria-live="polite"
             data-testid="live-caption-text"
             className={`font-bold text-white leading-relaxed ${
-              hasOverlayCard ? 'text-xs sm:text-sm max-w-lg' : 'text-xl sm:text-2xl max-w-xl'
+              hasOverlayCard ? 'text-xs sm:text-sm max-w-xl' : 'text-lg sm:text-2xl max-w-xl'
             }`}
           >
-            {actionBusy ? 'لحظة واحدة، أجهّز طلبك الآن...' : assistantCaption}
+            {actionBusy ? 'لحظة واحدة، أنفّذ طلبك الآن...' : assistantCaption}
           </p>
+
+          {/* Compact Smart Quick Actions */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+            {quickChips.map((chip) => (
+              <button
+                key={chip.cmd}
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void handleSubmitCommand(chip.cmd)}
+                className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-[#0E7C5B] border border-white/15 text-[11px] font-bold text-emerald-50 cursor-pointer transition-colors"
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Always-Visible Voice / Action Error Banner (when outside draft card) */}
+        {actionError && !draft && (
+          <div
+            role="alert"
+            data-testid="live-action-error"
+            className="w-full max-w-lg text-right px-3.5 py-2.5 rounded-xl bg-rose-950/90 border border-rose-400/50 text-rose-100 text-xs font-bold flex items-center justify-between gap-2 shadow-lg"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              aria-label="إغلاق التنبيه"
+              className="text-rose-200 hover:text-white cursor-pointer shrink-0 p-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Daily Operational Briefing Card ("في شي جديد؟") */}
+        {briefingItems.length > 0 && !draft && !receipt && (
+          <section
+            data-testid="live-briefing-card"
+            className="w-full max-w-lg text-right bg-white text-[#121619] border border-emerald-200 rounded-2xl p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#ECE9E1] pb-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#121619]">
+                <BellRing className="w-4 h-4 text-[#0E7C5B]" />
+                <span>ملخص المستجدات والمهام اليوم</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBriefingItems([])}
+                className="text-xs font-bold text-[#4B5563] hover:text-rose-700 cursor-pointer"
+              >
+                إخفاء
+              </button>
+            </div>
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {briefingItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-[#065F46] text-[10px] font-extrabold">
+                        {item.badge}
+                      </span>
+                      <span className="text-xs font-extrabold text-[#121619] truncate">
+                        {item.title}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#4B5563] truncate">{item.subtitle}</div>
+                    <div className="text-[11px] font-bold text-[#0E7C5B]">{item.statusLabelAr}</div>
+                  </div>
+                  {item.suggestedPrompt && (
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleSubmitCommand(item.suggestedPrompt!)}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {item.suggestedLabelAr || 'تنفيذ'}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Visual Browse Marketplace Cards (Products, Stores, Craftsmen, Haraj, Real Estate) */}
+        {browseItems.length > 0 && !draft && !receipt && (
+          <section
+            data-testid="live-browse-cards"
+            className="w-full max-w-2xl text-right bg-white/96 text-[#121619] border border-emerald-200 rounded-2xl p-3.5 space-y-2.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#ECE9E1] pb-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#121619]">
+                <Store className="w-4 h-4 text-[#0E7C5B]" />
+                <span>النتائج المتوفرة ({browseItems.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBrowseItems([])}
+                className="text-xs font-bold text-[#4B5563] hover:text-rose-700 cursor-pointer"
+              >
+                إغلاق القائمة
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto">
+              {browseItems.map((item) => (
+                <div
+                  key={`${item.kind}-${item.id}`}
+                  className="bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl p-2.5 flex items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {item.image ? (
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        className="w-11 h-11 rounded-lg object-cover shrink-0 border border-[#D1CEC5]"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-lg bg-emerald-100 text-[#0E7C5B] flex items-center justify-center shrink-0">
+                        {item.kind === 'craftsman' ? (
+                          <Wrench className="w-5 h-5" />
+                        ) : item.kind === 'store' ? (
+                          <Store className="w-5 h-5" />
+                        ) : (
+                          <ShoppingBag className="w-5 h-5" />
+                        )}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-[#121619] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[10px] text-[#4B5563] truncate">{item.subtitle}</div>
+                      {typeof item.priceYer === 'number' && (
+                        <div className="text-[11px] font-mono-num font-extrabold text-[#0E7C5B]">
+                          {fmtMoney(item.priceYer)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => void handleSelectBrowseItem(item)}
+                    className="shrink-0 px-2.5 py-2 rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      {item.actionType === 'buy'
+                        ? 'اطلب'
+                        : item.actionType === 'book_craft'
+                          ? 'احجز'
+                          : 'افتح'}
+                    </span>
+                    <ArrowLeft className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Payment Reminder & Shareable Invoice Link Card */}
+        {reminderInfo && !draft && (
+          <section
+            data-testid="live-reminder-card"
+            className="w-full max-w-lg text-right bg-white text-[#121619] border border-amber-300 rounded-2xl p-4 space-y-2.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#ECE9E1] pb-2">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#78350F]">
+                <Sparkles className="w-4 h-4 text-[#D4A459]" />
+                <span>تذكير سداد جاهز — {reminderInfo.trackingCode}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReminderInfo(null)}
+                className="text-xs font-bold text-[#4B5563] hover:text-rose-700 cursor-pointer"
+              >
+                إغلاق
+              </button>
+            </div>
+            <p className="text-xs text-[#374151] bg-[#FFFBEB] border border-amber-200 rounded-xl p-2.5 leading-relaxed">
+              {reminderInfo.messageTextAr}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(reminderInfo.messageTextAr);
+                  setCopiedReminder(true);
+                  window.setTimeout(() => setCopiedReminder(false), 1800);
+                }}
+                className="flex-1 min-h-[40px] rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedReminder ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedReminder ? 'تم النسخ!' : 'نسخ رسالة ورابط الدفع'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigateSection?.('tracking');
+                  handleCloseLive();
+                }}
+                className="px-3 min-h-[40px] rounded-xl bg-[#121619] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>التتبع</span>
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Contextual Draft Card (Hidden until user initiates an action) */}
         {draft && (
@@ -1382,6 +2130,30 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
                     />
                   </label>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-bold text-[#4B5563] flex items-center gap-1">
+                      <CalendarClock className="w-3 h-3 text-[#0E7C5B]" />
+                      <span>تاريخ الموعد (اختياري)</span>
+                    </span>
+                    <input
+                      type="date"
+                      value={craftPrefDate}
+                      onChange={(e) => setCraftPrefDate(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-lg border border-[#D1CEC5] bg-white text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1 text-[11px]">
+                    <span className="font-bold text-[#4B5563]">الوقت المفضل</span>
+                    <input
+                      type="text"
+                      value={craftPrefSlot}
+                      onChange={(e) => setCraftPrefSlot(e.target.value)}
+                      placeholder="مثلاً: 2:30 العصر"
+                      className="w-full px-2 py-1.5 rounded-lg border border-[#D1CEC5] bg-white text-xs"
+                    />
+                  </label>
+                </div>
               </div>
             )}
 
@@ -1606,6 +2378,9 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
               onClick={() => {
                 setReceipt(null);
                 setDraft(null);
+                setBrowseItems([]);
+                setBriefingItems([]);
+                setReminderInfo(null);
                 setAssistantCaption(welcomeMessage);
               }}
               className="w-full py-1.5 text-xs font-bold text-[#4B5563] hover:text-[#121619] cursor-pointer"
@@ -1654,22 +2429,26 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
             onClick={handleMicToggle}
             aria-label={
               cloudLiveReady
-                ? micMuted
-                  ? 'إلغاء كتم الميكروفون'
-                  : 'كتم الميكروفون'
-                : isSpeechRecActive
-                  ? 'إيقاف الاستماع'
-                  : 'تحدث بالصوت'
+                ? !hasMicStream
+                  ? 'تفعيل الميكروفون'
+                  : micMuted
+                    ? 'إلغاء كتم الميكروفون'
+                    : 'كتم الميكروفون'
+                : isRecorderActive
+                  ? 'إيقاف التسجيل وإرساله'
+                  : isSpeechRecActive
+                    ? 'إيقاف الاستماع'
+                    : 'تحدث بالصوت'
             }
             className={`w-14 h-14 rounded-full flex items-center justify-center border shadow-xl cursor-pointer transition-all ${
-              isSpeechRecActive
+              isSpeechRecActive || isRecorderActive
                 ? 'bg-rose-500 border-rose-300 text-white scale-105'
-                : cloudLiveReady && micMuted
+                : cloudLiveReady && hasMicStream && micMuted
                   ? 'bg-white/15 border-white/25 text-rose-300'
                   : 'bg-[#0E7C5B] hover:bg-[#10906A] border-emerald-300/40 text-white'
             }`}
           >
-            {cloudLiveReady && micMuted ? (
+            {cloudLiveReady && hasMicStream && micMuted ? (
               <MicOff className="w-6 h-6" />
             ) : (
               <Mic className="w-6 h-6" />

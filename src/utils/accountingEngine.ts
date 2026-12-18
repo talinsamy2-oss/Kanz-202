@@ -951,7 +951,7 @@ export function verifyIncomingEscrowPayment(params: {
   if (approved) {
     if (!order.paidFromWallet) {
       const refCheck = validateRealTransferReference(order.paymentReference);
-      if (refCheck.ok === false) {
+      if (!refCheck.ok) {
         return {
           ok: false,
           error:

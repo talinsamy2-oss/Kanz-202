@@ -21,6 +21,7 @@ import {
   adminOpsAiLib,
   type AiInterfaceDomain,
   type DomainAssistantResponse,
+  type SovereignTrainingSummary,
 } from '../../lib/ai';
 import type { SovereignTrainingEntry } from '../../lib/ai/sovereignNlpCore';
 import { COMPREHENSIVE_SOVEREIGN_TRAINING_SEEDS } from '../../lib/ai/sovereignTrainingPacks';
@@ -98,6 +99,7 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
   const [notice, setNotice] = useState('');
 
   const [trainingEntries, setTrainingEntries] = useState<SovereignTrainingEntry[]>([]);
+  const [trainingSummary, setTrainingSummary] = useState<SovereignTrainingSummary | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'training' | 'tester' | 'libraries'>('overview');
 
   // Training list filters
@@ -105,7 +107,9 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [syncingPack, setSyncingPack] = useState(false);
+  const [trainingFromGemini, setTrainingFromGemini] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [customTrainingRequest, setCustomTrainingRequest] = useState('');
 
   // Training entry form state
   const [newQuestion, setNewQuestion] = useState('');
@@ -127,6 +131,9 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
     setErrorMsg('');
     try {
       const status = await adminOpsAiLib.fetchPrivateAiStatus(signal);
+      if (status.trainingSummary) {
+        setTrainingSummary(status.trainingSummary);
+      }
       if (status.trainingEntries && status.trainingEntries.length > 0) {
         setTrainingEntries(status.trainingEntries);
       } else {
@@ -207,6 +214,43 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
       );
     } finally {
       setSyncingPack(false);
+    }
+  };
+
+  const handleTrainFromGeminiLive = async (overwriteExisting = false) => {
+    setErrorMsg('');
+    setNotice('');
+    setTrainingFromGemini(true);
+    try {
+      const result = await adminOpsAiLib.trainSovereignFromGeminiLive({
+        domainScope: domainFilter === 'any' ? 'all' : domainFilter,
+        overwriteExisting,
+        customTrainingRequest: customTrainingRequest.trim() || undefined,
+      });
+      setTrainingEntries(result.entries);
+      if (result.summary) {
+        setTrainingSummary(result.summary);
+      }
+      const modeText =
+        result.source === 'gemini_live_distilled'
+          ? `تم التدريب الشامل من قوقل جيمناي لايف (${result.modelUsed})`
+          : 'تم التدريب الشامل من المنهج الحي للكتالوج والشخصيات (بدون انقطاع)';
+      const extraText = [
+        `إجمالي القواعد: ${result.entries.length}`,
+        `مضافة: ${result.addedCount}`,
+        `محدّثة: ${result.updatedCount}`,
+        result.personasRepaired > 0 ? `شخصيات صوتية مصحّحة: ${result.personasRepaired}` : '',
+        result.geminiErrorNote ? `ملاحظة: ${result.geminiErrorNote}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      setNotice(`${modeText} — ${extraText}.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'تعذر تنفيذ التدريب الشامل من جيمناي لايف.'
+      );
+    } finally {
+      setTrainingFromGemini(false);
     }
   };
 
@@ -329,8 +373,8 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
               </div>
               <div className="w-px h-8 bg-white/20" />
               <div className="text-center px-3">
-                <div className="text-lg font-black text-emerald-200">5 لهجات</div>
-                <div className="text-emerald-100 text-[11px]">مكتبات الصوت مدمجة</div>
+                <div className="text-lg font-black text-emerald-200">{trainingSummary?.personasCount ?? 8} شخصيات</div>
+                <div className="text-emerald-100 text-[11px]">5 لهجات · 10 قوالب</div>
               </div>
               <div className="w-px h-8 bg-white/20" />
               <div className="text-center px-3">
@@ -338,19 +382,68 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
                 <div className="text-emerald-100 text-[11px]">مجاني ومحلي</div>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={syncingPack}
-              onClick={() => void handleLoadComprehensivePack(false)}
-              className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-extrabold bg-amber-400 text-[#121619] hover:bg-amber-300 transition-all cursor-pointer shadow-sm disabled:opacity-60"
-            >
-              {syncingPack ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <DownloadCloud className="w-4 h-4" />
-              )}
-              <span>تحميل القواعد الشاملة ({COMPREHENSIVE_SOVEREIGN_TRAINING_SEEDS.length})</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="train-from-gemini-btn"
+                disabled={trainingFromGemini || syncingPack}
+                onClick={() => void handleTrainFromGeminiLive(false)}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-extrabold bg-white text-[#065F46] hover:bg-emerald-50 transition-all cursor-pointer shadow-sm disabled:opacity-60"
+              >
+                {trainingFromGemini ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                )}
+                <span>تدريب شامل من قوقل جيمناي لايف</span>
+              </button>
+              <button
+                type="button"
+                data-testid="load-comprehensive-pack-btn"
+                disabled={syncingPack || trainingFromGemini}
+                onClick={() => void handleLoadComprehensivePack(false)}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-2xl text-xs font-extrabold bg-amber-400 text-[#121619] hover:bg-amber-300 transition-all cursor-pointer shadow-sm disabled:opacity-60"
+              >
+                {syncingPack ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <DownloadCloud className="w-4 h-4" />
+                )}
+                <span>تحميل القواعد الشاملة ({COMPREHENSIVE_SOVEREIGN_TRAINING_SEEDS.length})</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Custom Training Request Field from Google Live */}
+          <div className="pt-3 border-t border-white/15 space-y-2">
+            <label htmlFor="custom-training-request-input" className="block text-xs font-bold text-emerald-100 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>حقل طلب تدريبات جديدة وتوليد قواعد مخصصة من قوقل جيمناي لايف (اختياري):</span>
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="custom-training-request-input"
+                type="text"
+                value={customTrainingRequest}
+                onChange={(e) => setCustomTrainingRequest(e.target.value)}
+                placeholder="مثال: درب النموذج على شروط التوصيل للمحافظات، أو سياسة ضمان الأجهزة والسيارات..."
+                className="flex-1 min-h-[44px] px-3.5 py-2 text-xs rounded-xl bg-white/10 text-white placeholder-emerald-200/70 border border-white/20 focus:outline-none focus:border-white"
+              />
+              <button
+                type="button"
+                data-testid="train-from-gemini-custom-btn"
+                disabled={trainingFromGemini || syncingPack}
+                onClick={() => void handleTrainFromGeminiLive(false)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold bg-white text-[#065F46] hover:bg-emerald-50 transition-all cursor-pointer shadow-sm disabled:opacity-60 shrink-0"
+              >
+                {trainingFromGemini ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                )}
+                <span>تنفيذ الطلب والتدريب الذكي</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -423,7 +516,7 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
               </div>
               <h3 className="text-sm font-bold text-[#121619]">مولد الإعلانات والفيديوهات المحلي</h3>
               <p className="text-xs text-[#6B7280] leading-relaxed">
-                يولد بوسترات إعلانية احترافية بصيغة PNG ومقاطع فيديو قصيرة بصيغة MP4 محلياً مع هوية Kanz Resonance اليمنية الأصلية.
+                يولد بوسترات إعلانية احترافية بصيغة PNG ومقاطع فيديو قصيرة بصيغة MP4 محلياً مع دعم تشكيل الحروف العربية والربط الصوتي التفاعلي Lahgtna-OmniVoice.
               </p>
             </div>
 
@@ -507,7 +600,20 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={syncingPack}
+                  disabled={trainingFromGemini || syncingPack}
+                  onClick={() => void handleTrainFromGeminiLive(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0E7C5B] text-white text-xs font-bold hover:bg-[#095C43] transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {trainingFromGemini ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>تقطير وتحديث من جيمناي لايف</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={syncingPack || trainingFromGemini}
                   onClick={() => void handleLoadComprehensivePack(false)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ECFDF5] text-[#065F46] border border-[#A7F3D0] text-xs font-bold hover:bg-emerald-100 transition-all cursor-pointer disabled:opacity-50"
                 >
@@ -516,7 +622,7 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={syncingPack}
+                  disabled={syncingPack || trainingFromGemini}
                   onClick={() => void handleLoadComprehensivePack(true)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D1CEC5] bg-white text-[#374151] text-xs font-bold hover:bg-[#FAF9F6] transition-all cursor-pointer disabled:opacity-50"
                 >

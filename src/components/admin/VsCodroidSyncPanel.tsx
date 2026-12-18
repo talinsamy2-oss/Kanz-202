@@ -148,6 +148,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
 
   const [repoInput, setRepoInput] = useState('');
   const [branchInput, setBranchInput] = useState('main');
+  const [githubTokenInput, setGithubTokenInput] = useState('');
   const [testResult, setTestResult] = useState<RepoTestResult | null>(null);
 
   const [feedback, setFeedback] = useState<{
@@ -178,7 +179,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         credentials: 'include',
       });
       const data = (await res.json()) as VsCodroidStatusResponse;
-      if (res.ok === false) {
+      if (!res.ok) {
         setFeedback({
           type: 'error',
           message: data.error || 'تعذر قراءة حالة الربط مع VsCodroid.',
@@ -230,7 +231,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         error?: string;
         status?: VsCodroidStatusResponse;
       };
-      if (res.ok === false) {
+      if (!res.ok) {
         setFeedback({
           type: 'error',
           message: data.error || 'تعذر تنفيذ عملية المزامنة مع VsCodroid.',
@@ -275,7 +276,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         error?: string;
         status?: VsCodroidStatusResponse;
       };
-      if (res.ok === false) {
+      if (!res.ok) {
         setFeedback({
           type: 'error',
           message:
@@ -325,10 +326,11 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         body: JSON.stringify({
           repoUrl: cleanedRepo,
           branch: cleanedBranch,
+          ...(githubTokenInput.trim() ? { githubToken: githubTokenInput.trim() } : {}),
         }),
       });
       const data = (await res.json()) as VsCodroidStatusResponse & { error?: string };
-      if (res.ok === false) {
+      if (!res.ok) {
         setFeedback({
           type: 'error',
           message: data.error || 'تعذر حفظ إعدادات المستودع.',
@@ -338,6 +340,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
       setStatus(data);
       setRepoInput(data.repoUrl || cleanedRepo);
       setBranchInput(data.branch || cleanedBranch);
+      setGithubTokenInput('');
       setTestResult(null);
       setFeedback({
         type: 'success',
@@ -391,7 +394,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         }),
       });
       const data = (await res.json()) as RepoTestResult & { error?: string };
-      if (res.ok === false) {
+      if (!res.ok) {
         const errMsg = data.error || 'بيانات المستودع أو الفرع غير صالحة.';
         setTestResult({
           ok: false,
@@ -430,7 +433,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
-      if (res.ok === false) {
+      if (!res.ok) {
         setFeedback({
           type: 'error',
           message: 'تعذر تنزيل سكربت الربط حالياً.',
@@ -550,7 +553,6 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
               data-testid="vscodroid-push-now-btn"
               onClick={() => void handlePushToRepo()}
               disabled={pullBusy !== null || !status?.repoUrl}
-              title="رفع التحديثات إلى مستودع GitHub باستخدام اعتماد Git المخزن"
               className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-extrabold bg-[#121619] hover:bg-[#1E293B] text-white disabled:opacity-50 cursor-pointer transition-colors shadow-sm"
             >
               <CloudUpload className={`w-4 h-4 ${pullBusy === 'push' ? 'animate-bounce' : ''}`} />
@@ -605,7 +607,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-end">
-            <div className="lg:col-span-6">
+            <div className="lg:col-span-4">
               <label
                 htmlFor="vscodroid-repo-url"
                 className="block text-[11px] font-bold text-[#334155] mb-1"
@@ -651,7 +653,27 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
               />
             </div>
 
-            <div className="lg:col-span-4 flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <div className="lg:col-span-3">
+              <label
+                htmlFor="vscodroid-github-token"
+                className="block text-[11px] font-bold text-[#334155] mb-1"
+              >
+                توكن GitHub الخاص بالسحب والرفع
+              </label>
+              <input
+                id="vscodroid-github-token"
+                data-testid="vscodroid-github-token-input"
+                type="password"
+                dir="ltr"
+                autoComplete="off"
+                value={githubTokenInput}
+                onChange={(e) => setGithubTokenInput(e.target.value)}
+                placeholder={status?.hasServerToken ? '••••••••  (مخزن على الخادم)' : 'أدخل GitHub Personal Access Token'}
+                className="w-full px-3 py-2.5 min-h-[42px] rounded-xl border border-[#D1CEC5] bg-white text-xs font-mono text-[#121619] focus:outline-none focus:border-[#0E7C5B]"
+              />
+            </div>
+
+            <div className="lg:col-span-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
               <button
                 type="button"
                 data-testid="vscodroid-test-btn"

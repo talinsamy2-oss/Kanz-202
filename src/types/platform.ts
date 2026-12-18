@@ -331,7 +331,6 @@ export interface PlatformUser {
   phone: string;
   email?: string;
   role: UserRole;
-  isPlatformOwner?: boolean;
   staffTitle?: string;
   permissions?: PermissionKey[];
   governorate: string;
@@ -879,7 +878,8 @@ export type YemeniDialectRegion =
 
 export type VoiceGender = 'male' | 'female';
 export type VoiceSpeechEngine =
-  | 'kanz_resonance'
+  | 'lahgtna_omnivoice'
+  | 'auto_hybrid'
   | 'native_neural'
   | 'dsp_acoustic';
 
@@ -1143,6 +1143,7 @@ export interface BusinessInvoiceItem {
 
 export interface BusinessInvoicePayment {
   id: string;
+  operationId?: string;
   amount: number;
   paymentMethod: WalletProvider;
   referenceCode?: string;

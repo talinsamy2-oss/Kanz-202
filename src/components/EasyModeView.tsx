@@ -412,8 +412,8 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
         speechRate: Math.min(1.05, Math.max(0.85, getStoredVoiceSpeed() || easyPersona.speechRate || 0.94)),
         pitch: easyPersona.pitch ?? (easyPersona.gender === 'female' ? 1.12 : 0.78),
         gender: easyPersona.gender,
-        speechEngine: 'native_neural',
-        preferGeminiNeural: false,
+        speechEngine: easyAiSettings.speechEngine || 'lahgtna_omnivoice',
+        preferGeminiNeural: easyAiSettings.useServerGeminiTts,
         signal: controller.signal,
         onEnded: () => {
           setIsSpeaking(false);
@@ -668,7 +668,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
       config,
     });
 
-    if (result.ok === false) {
+    if (!result.ok) {
       setCheckoutError(result.error);
       readAloud(result.error);
       return;
@@ -2442,7 +2442,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
                           (() => {
                             const liveCheck =
                               validateRealTransferReference(paymentRef);
-                            return liveCheck.ok === false ? (
+                            return !liveCheck.ok ? (
                               <p className="text-[11px] font-bold text-red-700">
                                 {liveCheck.error}
                               </p>

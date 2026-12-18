@@ -986,7 +986,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       const data = (await res.json()) as OtpGatewayAdminSummary & {
         error?: string;
       };
-      if (res.ok === false) {
+      if (!res.ok) {
         setStatusNote(data.error || 'تعذر حفظ إعدادات بوابة التحقق.');
         return;
       }

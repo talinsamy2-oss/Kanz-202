@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   base64ToPcm16Float32,
+  classifyLiveVoiceError,
   computeLiveWorkflowStage,
   formatLiveDraftSummaryArabic,
   mapLiveOrderStatusArabic,
   normalizeArabicDigits,
   parseLiveCommandToActionIntent,
   pcm16FloatToBase64,
+  resolveLiveMicrophoneMode,
+  sanitizeBase64AudioClip,
   type LiveOrderDraft,
 } from './liveAssistantEngine';
 
@@ -107,4 +110,61 @@ test('formatLiveDraftSummaryArabic & mapLiveOrderStatusArabic render accurate Ar
   assert.ok(summary.includes('عسل سدر دوعني'));
   assert.ok(summary.includes('مناحل دوعن'));
   assert.equal(mapLiveOrderStatusArabic('awaiting_driver', 'order'), 'جاهز — بانتظار قبول الكابتن');
+});
+
+test('classifyLiveVoiceError, resolveLiveMicrophoneMode, and sanitizeBase64AudioClip behave reliably', () => {
+  const denied = classifyLiveVoiceError('NotAllowedError');
+  assert.equal(denied.code, 'mic_permission_denied');
+  assert.equal(denied.shouldFallbackToRecorder, false);
+  assert.ok(denied.messageAr.includes('الميكروفون'));
+
+  const noDevice = classifyLiveVoiceError('NotFoundError');
+  assert.equal(noDevice.code, 'no_microphone');
+  assert.equal(noDevice.shouldFallbackToRecorder, false);
+
+  const networkSpeech = classifyLiveVoiceError('network');
+  assert.equal(networkSpeech.code, 'speech_api_unavailable');
+  assert.equal(networkSpeech.shouldFallbackToRecorder, true);
+
+  assert.equal(
+    resolveLiveMicrophoneMode({
+      cloudLiveReady: true,
+      hasMicStream: false,
+      micMuted: false,
+      isSpeechRecActive: false,
+    }),
+    'attach_mic_for_cloud'
+  );
+  assert.equal(
+    resolveLiveMicrophoneMode({
+      cloudLiveReady: true,
+      hasMicStream: true,
+      micMuted: false,
+      isSpeechRecActive: false,
+    }),
+    'mute_cloud'
+  );
+  assert.equal(
+    resolveLiveMicrophoneMode({
+      cloudLiveReady: false,
+      hasMicStream: false,
+      micMuted: false,
+      isSpeechRecActive: false,
+      isRecorderActive: true,
+    }),
+    'stop_recorder'
+  );
+
+  const badAudio = sanitizeBase64AudioClip('short', 'audio/webm');
+  assert.equal(badAudio.valid, false);
+  const validPayload = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64');
+  const okAudio = sanitizeBase64AudioClip(
+    `data:audio/webm;codecs=opus;base64,${validPayload}`,
+    'audio/webm;codecs=opus'
+  );
+  assert.equal(okAudio.valid, true);
+  if (okAudio.valid) {
+    assert.equal(okAudio.mimeType, 'audio/webm');
+    assert.equal(okAudio.data, validPayload);
+  }
 });

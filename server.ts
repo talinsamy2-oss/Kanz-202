@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -5,6 +6,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { createPlatformApp, type RealtimeBroadcastEvent } from './server/app';
 import { parseCookies, SESSION_COOKIE_NAME } from './server/security';
+import { isSqlConfigured } from './src/db/index';
 
 import type { UserRole } from './src/types/platform';
 
@@ -15,6 +17,10 @@ interface AuthenticatedSocket extends WebSocket {
 }
 
 async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !isSqlConfigured()) {
+    throw new Error('PostgreSQL is required for production. Configure SQL_HOST, SQL_USER, and SQL_DB_NAME.');
+  }
+
   const wsClients = new Set<AuthenticatedSocket>();
 
   const broadcastWsEvent = (event: RealtimeBroadcastEvent) => {

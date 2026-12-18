@@ -129,7 +129,7 @@ async function fetchGitHubJson<T>(url: string): Promise<T> {
     headers: buildGitHubHeaders(),
     signal: AbortSignal.timeout(12000),
   });
-  if (res.ok === false) {
+  if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(
       `GitHub API (${res.status}): ${errText.slice(0, 180) || res.statusText}`
@@ -560,7 +560,7 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
   async function buildStatusPayload() {
     const syncCfg = getEffectiveSyncConfig(db);
     const parsedRepo = parseGitHubRepoUrl(syncCfg.repoUrl);
-    if (parsedRepo.ok === false) {
+    if (!parsedRepo.ok) {
       return {
         ok: false,
         error: parsedRepo.error,
@@ -646,7 +646,7 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
     const saved = getEffectiveSyncConfig(db);
     const normalizedRepo = normalizeRepoInput(repoUrl ?? saved.repoUrl);
     const parsedRepo = parseGitHubRepoUrl(normalizedRepo);
-    if (parsedRepo.ok === false) {
+    if (!parsedRepo.ok) {
       res.status(400).json({ error: parsedRepo.error });
       return;
     }
@@ -694,15 +694,16 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
     const actor = requireAdminSyncActor(requireActiveActor, req, res);
     if (!actor) return;
 
-    const { repoUrl, branch } = (req.body || {}) as {
+    const { repoUrl, branch, githubToken } = (req.body || {}) as {
       repoUrl?: string;
       branch?: string;
+      githubToken?: string;
     };
     const normalizedRepo = normalizeRepoInput(
       repoUrl || getEffectiveSyncConfig(db).repoUrl
     );
     const parsedRepo = parseGitHubRepoUrl(normalizedRepo);
-    if (parsedRepo.ok === false) {
+    if (!parsedRepo.ok) {
       res.status(400).json({ error: parsedRepo.error });
       return;
     }
@@ -715,6 +716,20 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
     if (cleanBranch !== rawBranch) {
       res.status(400).json({ error: 'اسم الفرع (Branch) غير صالح.' });
       return;
+    }
+
+    const cleanGithubToken = typeof githubToken === 'string' ? githubToken.trim() : '';
+    if (cleanGithubToken) {
+      process.env.GITHUB_TOKEN = cleanGithubToken;
+      const envPath = path.join(workspaceRoot || process.cwd(), '.env');
+      let envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+      const escapedLines = envText
+        .split(/\r?\n/)
+        .filter((line) => !/^\s*(GITHUB_TOKEN|GH_TOKEN)\s*=/.test(line));
+      escapedLines.push(`GITHUB_TOKEN=${JSON.stringify(cleanGithubToken)}`);
+      const tmpPath = `${envPath}.vscodroid-tmp-${process.pid}`;
+      fs.writeFileSync(tmpPath, escapedLines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n', 'utf8');
+      fs.renameSync(tmpPath, envPath);
     }
 
     await withDbLock(() => {
@@ -751,7 +766,7 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
 
     const syncCfg = getEffectiveSyncConfig(db);
     const parsedRepo = parseGitHubRepoUrl(syncCfg.repoUrl);
-    if (parsedRepo.ok === false) {
+    if (!parsedRepo.ok) {
       res.status(400).json({ error: parsedRepo.error });
       return;
     }
@@ -1022,12 +1037,22 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
 
     const syncCfg = getEffectiveSyncConfig(db);
     const parsedRepo = parseGitHubRepoUrl(syncCfg.repoUrl);
-    if (parsedRepo.ok === false) {
+    if (!parsedRepo.ok) {
       res.status(400).json({ error: parsedRepo.error });
       return;
     }
 
     const token = String(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
+    if (!token) {
+      res.status(400).json({
+        ok: false,
+        requiresToken: true,
+        quickCommand: buildVsCodroidQuickCommand(parsedRepo.gitUrl, syncCfg.branch),
+        error:
+          'يتطلب رفع التحديثات مباشرة من الخادم تعيين GITHUB_TOKEN في إعدادات البيئة (Secrets)؛ أو استخدم أمر الرفع عبر الطرفية أدناه.',
+      });
+      return;
+    }
 
     const resolvedRoot = path.resolve(workspaceRoot);
     const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-git-push-'));
@@ -1199,10 +1224,44 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
         ['-C', stageDir, 'push', '-u', 'origin', `HEAD:refs/heads/${syncCfg.branch}`],
         { encoding: 'utf8', shell: false, timeout: 45000, env }
       );
-      if (pushRes.status !== 0) {
+      let finalPushRes = pushRes;
+      const pushError = `${pushRes.stderr || ''}\n${pushRes.stdout || ''}`;
+      if (
+        pushRes.status !== 0 &&
+        /fetch first|non-fast-forward|rejected/i.test(pushError)
+      ) {
+        const fetchRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'fetch', '--depth=50', 'origin', `refs/heads/${syncCfg.branch}`],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+        if (fetchRes.status !== 0) {
+          throw new Error(
+            redactGitSecret(fetchRes.stderr || 'تعذر جلب آخر تحديثات المستودع.', token)
+          );
+        }
+
+        const mergeRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'merge', '--no-edit', 'FETCH_HEAD'],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+        if (mergeRes.status !== 0) {
+          throw new Error(
+            `تقدّم المستودع بالتزامن مع الرفع وتعذر الدمج تلقائياً. اسحب آخر التحديثات وحل التعارضات ثم أعد الرفع. ${redactGitSecret(mergeRes.stderr || '', token)}`
+          );
+        }
+
+        finalPushRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'push', '-u', 'origin', `HEAD:refs/heads/${syncCfg.branch}`],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+      }
+      if (finalPushRes.status !== 0) {
         throw new Error(
           redactGitSecret(
-            pushRes.stderr ||
+            finalPushRes.stderr ||
               'فشل رفع التحديثات إلى المستودع على GitHub — تأكد من صلاحية GITHUB_TOKEN على المستودع.',
             token
           )

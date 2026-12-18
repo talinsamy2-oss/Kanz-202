@@ -1721,7 +1721,7 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                     if (needsRef) {
                       const refCheck =
                         validateRealTransferReference(escrowPaymentRef);
-                      if (refCheck.ok === false) {
+                      if (!refCheck.ok) {
                         setErrorMsg(refCheck.error);
                         return;
                       }

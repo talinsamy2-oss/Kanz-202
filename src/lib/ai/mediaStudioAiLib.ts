@@ -175,7 +175,7 @@ export const mediaStudioAiLib = {
       engineUsed?: AiEngineSource;
       usedReferenceImage?: boolean;
     };
-    if (res.ok === false) {
+    if (!res.ok) {
       throw new Error(
         data?.error || 'تعذر بدء توليد الفيديو الإعلاني بالذكاء الاصطناعي.'
       );

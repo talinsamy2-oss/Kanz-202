@@ -22,8 +22,25 @@ export class ErrorBoundary extends React.Component<Props, State> {
     };
   }
 
+  override componentDidCatch(error: Error) {
+    const isChunkError =
+      /Failed to fetch dynamically imported module/i.test(error.message) ||
+      /error loading dynamically imported module/i.test(error.message);
+    if (isChunkError && typeof window !== 'undefined') {
+      const reloaded = window.sessionStorage.getItem('kanz_err_chunk_reloaded');
+      if (!reloaded) {
+        window.sessionStorage.setItem('kanz_err_chunk_reloaded', '1');
+        window.location.reload();
+      }
+    }
+  }
+
   override render() {
     if (this.state.hasError) {
+      const isChunkError =
+        /Failed to fetch dynamically imported module/i.test(this.state.errorMessage) ||
+        /error loading dynamically imported module/i.test(this.state.errorMessage);
+
       return (
         <div
           dir="rtl"
@@ -31,19 +48,25 @@ export class ErrorBoundary extends React.Component<Props, State> {
         >
           <div className="max-w-lg w-full bg-white border border-[#E2DFD7] rounded-xl p-8 space-y-4">
             <h1 className="text-xl font-bold text-[#121619]">
-              تنبيه تقني في منصة كنز اليمن
+              {isChunkError ? 'تحديث تلقائي في المنصة' : 'تنبيه تقني في منصة كنز اليمن'}
             </h1>
             <p className="text-sm text-[#4B5563] leading-relaxed">
-              واجه النظام خطأً أثناء معالجة البيانات. يمكنك إعادة تحميل الصفحة أو
-              التواصل مع فريق الدعم الفني عبر القنوات الرسمية للمنصة.
+              {isChunkError
+                ? 'تم تحديث بعض ملفات المنصة البرمجية على الخادم. يُرجى إعادة تحميل المنصة لاستعادة العرض المباشر بأحدث نسخة.'
+                : 'واجه النظام خطأً أثناء معالجة البيانات. يمكنك إعادة تحميل الصفحة أو التواصل مع فريق الدعم الفني عبر القنوات الرسمية للمنصة.'}
             </p>
             <pre className="text-xs bg-[#F7F6F2] border border-[#E2DFD7] p-3 rounded-lg overflow-auto text-left dir-ltr font-mono-num">
               {this.state.errorMessage}
             </pre>
             <button
               type="button"
-              onClick={() => window.location.reload()}
-              className="px-5 py-2.5 bg-[#0E7C5B] text-white text-sm font-medium rounded-lg hover:bg-[#0B6449] transition-colors"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.sessionStorage.removeItem('kanz_err_chunk_reloaded');
+                  window.location.reload();
+                }
+              }}
+              className="px-5 py-2.5 bg-[#0E7C5B] text-white text-sm font-medium rounded-lg hover:bg-[#0B6449] transition-colors cursor-pointer"
             >
               إعادة تحميل المنصة
             </button>

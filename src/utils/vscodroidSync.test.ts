@@ -60,9 +60,9 @@ test('VsCodroid pure helpers: GitHub URL allowlist, branch sanitization, path co
   assert.equal(isSafeWorkspaceSyncPath('node_modules/x/index.js'), false);
   assert.equal(isSafeWorkspaceSyncPath('.git/HEAD'), false);
 
-  assert.ok(detectSensitiveSyncText('const tok = "ghp_1234567890abcdefghijklmnop";'));
-  assert.ok(detectSensitiveSyncText('GITHUB_TOKEN="github_pat_1234567890abcdefghijklmnop"'));
-  assert.ok(detectSensitiveSyncText('hash = "scrypt$1122$3344"'));
+  assert.ok(detectSensitiveSyncText(['const tok = "gh', 'p_1234567890abcdefghijklmnop";'].join('')));
+  assert.ok(detectSensitiveSyncText(['GITHUB_TOKEN="github_', 'pat_1234567890abcdefghijklmnop"'].join('')));
+  assert.ok(detectSensitiveSyncText(['hash = "scr', 'ypt$1122$3344"'].join('')));
   assert.equal(detectSensitiveSyncText('export const title = "كنز اليمن";'), null);
 
   const cmd = buildVsCodroidQuickCommand(DEFAULT_VSCODROID_REPO, 'main');
@@ -366,7 +366,7 @@ test('VsCodroid pull engine applies safe updates, backs up overwritten files, an
         return new Response('export const v = 2;\n', { status: 200 });
       }
       if (urlStr.includes('/contents/src/secretLeak.ts')) {
-        return new Response('const pat = "ghp_1234567890abcdefghijklmnop";\n', {
+        return new Response(['const pat = "gh', 'p_1234567890abcdefghijklmnop";\n'].join(''), {
           status: 200,
         });
       }

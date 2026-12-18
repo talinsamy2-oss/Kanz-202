@@ -332,8 +332,8 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
         speechRate: voiceSpeed,
         pitch: activePersona.pitch ?? (activePersona.gender === 'female' ? 1.14 : 0.76),
         gender: activePersona.gender,
-        speechEngine: 'native_neural',
-        preferGeminiNeural: false,
+        speechEngine: activeSettings.speechEngine,
+        preferGeminiNeural: activeSettings.useServerGeminiTts,
         signal: controller.signal,
         onAudioElement: (el) => {
           audioRef.current = el;

@@ -207,7 +207,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify({ path: backupPath }),
       });
       const data = await res.json();
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر تحديث مسار حفظ النسخ الاحتياطية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم تحديث واعتماد مسار الحفظ بنجاح.' });
@@ -232,7 +232,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify(sqlForm),
       });
       const data = await res.json();
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'فشل فحص الاتصال بقاعدة البيانات الخارجية.');
       }
       setSqlTestRes({ ok: true, message: data.message, pingMs: data.pingMs });
@@ -257,7 +257,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         body: JSON.stringify(sqlForm),
       });
       const data = await res.json();
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر حفظ إعدادات قاعدة البيانات الخارجية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم حفظ وتطبيق إعدادات قاعدة البيانات بنجاح.' });
@@ -383,7 +383,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
-      if (res.ok === false) {
+      if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تصدير النسخة الاحتياطية.');
       }
@@ -412,7 +412,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         headers: getAuthHeaders(),
         credentials: 'include',
       });
-      if (res.ok === false) {
+      if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تصدير ملف تفريغ SQL.');
       }
@@ -441,7 +441,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
           credentials: 'include',
         }
       );
-      if (res.ok === false) {
+      if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || 'تعذر تنزيل النسخة الاحتياطية.');
       }
@@ -515,7 +515,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       });
 
       const resData = await res.json().catch(() => ({}));
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(resData.error || 'تعذر استيراد قاعدة البيانات.');
       }
 
@@ -555,7 +555,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر إنشاء نقطة الاستعادة.');
       }
       setFeedback({ type: 'success', message: 'تم إنشاء نقطة استعادة احتياطية جديدة بنجاح.' });
@@ -582,7 +582,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر ضغط وتحسين قاعدة البيانات.');
       }
       if (data.report) {
@@ -620,7 +620,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر استرجاع النسخة الاحتياطية.');
       }
       setFeedback({ type: 'success', message: data.message || 'تم استرجاع قاعدة البيانات بنجاح.' });
@@ -650,7 +650,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         credentials: 'include',
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok === false) {
+      if (!res.ok) {
         throw new Error(data.error || 'تعذر حذف النسخة الاحتياطية.');
       }
       setDeleteCandidate(null);

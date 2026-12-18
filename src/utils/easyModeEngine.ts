@@ -540,7 +540,7 @@ export function validateAndBuildEasyOrder(
   let validatedRef: string | undefined;
   if (requiresExternalRef) {
     const refCheck = validateRealTransferReference(input.paymentReference);
-    if (refCheck.ok === false) {
+    if (!refCheck.ok) {
       return {
         ok: false,
         error: refCheck.error,
