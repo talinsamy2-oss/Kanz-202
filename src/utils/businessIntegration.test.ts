@@ -912,13 +912,29 @@ test('Wasla Business Phase 4 Completion: Draft Stocktake Approve, Contact Edit &
         'Content-Type': 'application/json',
         Authorization: `Bearer ${merch1Token}`,
       },
-      body: JSON.stringify({ direction: 'pay', amount: 15000, paymentMethod: 'jaib' }),
+      body: JSON.stringify({ direction: 'pay', amount: 15000, paymentMethod: 'jaib', operationId: 'settle-supplier-15000' }),
     }
   );
   assert.equal(settleRes.status, 200);
   const settleData = await settleRes.json();
   assert.equal(settleData.contact.payableBalance, 0);
   assert.equal(settleData.updatedInvoices[0].status, 'paid');
+
+  const settleRetryRes = await fetch(
+    `${ctx.baseUrl}/api/business/st-1/contacts/${supplier.id}/settle`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${merch1Token}`,
+      },
+      body: JSON.stringify({ direction: 'pay', amount: 15000, paymentMethod: 'jaib', operationId: 'settle-supplier-15000' }),
+    }
+  );
+  assert.equal(settleRetryRes.status, 200);
+  const settleRetryData = await settleRetryRes.json();
+  assert.equal(settleRetryData.deduplicated, true);
+  assert.equal(settleRetryData.contact.payableBalance, 0);
 
   // Draft stocktake -> approve via POST /stocktakes/:sessionId/approve (stock 15 -> 13)
   const draftStkRes = await fetch(`${ctx.baseUrl}/api/business/st-1/stocktakes`, {
@@ -1184,10 +1200,29 @@ test('Wasla Business Phase 4 Integration: Custom Invoice Items, VAT/Returns Tria
       },
       body: JSON.stringify({
         reason: 'استرجاع الفاتورة كاملة للاختبار',
+        operationId: 'credit-note-sale-001',
       }),
     }
   );
   assert.equal(creditNoteRes.status, 201);
+
+  const creditNoteRetryRes = await fetch(
+    `${ctx.baseUrl}/api/business/st-1/invoices/${saleInv.id}/return`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${merch1Token}`,
+      },
+      body: JSON.stringify({
+        reason: 'استرجاع الفاتورة كاملة للاختبار',
+        operationId: 'credit-note-sale-001',
+      }),
+    }
+  );
+  assert.equal(creditNoteRetryRes.status, 200);
+  const creditNoteRetryData = await creditNoteRetryRes.json();
+  assert.equal(creditNoteRetryData.deduplicated, true);
 
   const wsAfterReturnRes = await fetch(`${ctx.baseUrl}/api/business/st-1/workspace`, {
     headers: { Authorization: `Bearer ${merch1Token}` },

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -345,4 +346,63 @@ html.kanz-easy-mode :focus-visible {
 [data-display-fit="auto_fit"] .max-w-\[1320px\],
 [data-display-fit="auto_fit"] .max-w-\[1360px\] {
   max-width: min(96vw, 1580px);
+}
+
+/* Mobile-First Bottom Sheet & Skeleton Utilities (compositor-only, <=200ms) */
+@keyframes kanzSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.kanz-sheet-enter {
+  animation: kanzSheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kanz-tap-target {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.kanz-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.kanz-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--kanz-surface-muted, #f1f5f9) 25%,
+    var(--kanz-border, #e2e8f0) 50%,
+    var(--kanz-surface-muted, #f1f5f9) 75%
+  );
+  background-size: 200% 100%;
+  animation: kanzShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes kanzShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.kanz-hairline {
+  border-color: var(--kanz-border, #e2e8f0);
+}
+
+.kanz-accent-btn {
+  background-color: var(--kanz-accent, #0e7c5b);
+  color: #ffffff;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+
+.kanz-accent-btn:active {
+  transform: scale(0.98);
 }

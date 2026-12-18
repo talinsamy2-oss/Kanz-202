@@ -111,6 +111,16 @@ test('Security Integration Suite: Auth, RBAC, State Scoping, Wallet Escrow, OTP,
   });
   assert.equal(legacyLoginRes.status, 401);
 
+  const missingChallengeLoginRes = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      identifier: 'admin.demo',
+      otpCode: '123456',
+    }),
+  });
+  assert.equal(missingChallengeLoginRes.status, 400);
+
   // 3. One-time Admin Bootstrap succeeds once and permanently locks on second attempt
   const bootStatus1 = await fetch(`${ctx.baseUrl}/api/auth/bootstrap-status`);
   const bootJson1 = (await bootStatus1.json()) as { needsAdminBootstrap: boolean };
@@ -610,6 +620,16 @@ test('Free OTP Multi-Channel Flow: provider-info (no secrets), TextMeBot auto-di
     }),
   });
   assert.equal(badFbRes.status, 401);
+
+  const missingChallengeFbRes = await fetch(`${baseUrl}/api/otp/firebase-phone-verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      idToken: 'valid-fb-phone-778889900',
+      phone: '778889900',
+    }),
+  });
+  assert.equal(missingChallengeFbRes.status, 400);
 
   const mismatchFbRes = await fetch(`${baseUrl}/api/otp/firebase-phone-verify`, {
     method: 'POST',

@@ -67,7 +67,7 @@ export interface BusinessRouteDeps {
   app: express.Express;
   db: PlatformDatabase;
   withDbLock: <T>(fn: () => Promise<T> | T) => Promise<T>;
-  saveDb: () => void;
+  saveDb: () => Promise<void>;
   requireActiveActor: (
     req: express.Request,
     res: express.Response
@@ -1379,7 +1379,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
     );
     if (!access) return;
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       const { store, actor, storeRole } = access;
       const contact = db.businessContacts.find(
         (c) => c.id === req.params.contactId && c.storeId === store.id
@@ -1389,13 +1389,31 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         return;
       }
 
-      const { direction, amount, paymentMethod, referenceCode, note } = req.body as {
+      const { direction, amount, paymentMethod, referenceCode, note, operationId } = req.body as {
         direction?: 'collect' | 'pay';
         amount?: number;
         paymentMethod?: WalletProvider;
         referenceCode?: string;
         note?: string;
+        operationId?: string;
       };
+
+      if (operationId) {
+        const alreadySettled = db.businessInvoices.some((inv) =>
+          inv.storeId === store.id &&
+          inv.contactId === contact.id &&
+          inv.payments.some((payment) => payment.operationId === operationId)
+        );
+        if (alreadySettled) {
+          const updatedInvoices = db.businessInvoices.filter((inv) =>
+            inv.storeId === store.id &&
+            inv.contactId === contact.id &&
+            inv.payments.some((payment) => payment.operationId === operationId)
+          );
+          res.json({ contact, updatedInvoices, deduplicated: true });
+          return;
+        }
+      }
       const cleanAmt = Math.round(Number(amount) || 0);
       const dir = direction || (contact.contactType === 'supplier' ? 'pay' : 'collect');
       const currentBal =
@@ -1434,6 +1452,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         const payAmt = Math.min(remaining, inv.dueAmount);
         inv.payments.push({
           id: `bpay-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          operationId,
           amount: payAmt,
           paymentMethod: method,
           referenceCode: referenceCode?.trim() || undefined,
@@ -1529,7 +1548,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         summary: `${dir === 'collect' ? 'تحصيل' : 'سداد'} مبلغ ${cleanAmt} ر.ي لحساب ${contact.name}`,
         amountImpact: dir === 'collect' ? cleanAmt : -cleanAmt,
       });
-      saveDb();
+      await saveDb();
       res.json({ contact, updatedInvoices });
     });
   });
@@ -1622,7 +1641,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
     const access = resolveStoreAccess(req, res, req.params.storeId, requiredPerm);
     if (!access) return;
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       const { store, actor, storeRole } = access;
       const {
         invoiceType = 'sale',
@@ -2021,7 +2040,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         summary: `إصدار فاتورة ${invoiceNumber} (${invoice.contactName}) بإجمالي ${invoice.grandTotal} ر.ي`,
         amountImpact: invoice.grandTotal,
       });
-      saveDb();
+      await saveDb();
       res.status(201).json({ invoice });
     });
   });
@@ -2225,12 +2244,26 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         res.status(400).json({ error: 'لا يمكن عمل مرتجع لإشعار دائن مسبق.' });
         return;
       }
+
+      const { reason, operationId } = req.body as { reason?: string; operationId?: string };
+
+      if (operationId) {
+        const duplicateNote = db.businessInvoices.find((inv) =>
+          inv.storeId === store.id &&
+          inv.originalInvoiceId === orig.id &&
+          inv.operationId === operationId
+        );
+        if (duplicateNote) {
+          res.json({ invoice: duplicateNote, deduplicated: true });
+          return;
+        }
+      }
+
       if (orig.status === 'returned' || orig.status === 'cancelled') {
         res.status(400).json({ error: 'تم إرجاع أو إلغاء هذه الفاتورة مسبقاً.' });
         return;
       }
 
-      const { reason } = req.body as { reason?: string };
       const now = new Date().toISOString();
       const cnType = orig.invoiceType === 'sale' ? 'credit_note' : 'return_purchase';
       const cnNumber = nextStoreInvoiceNumber(
@@ -2294,6 +2327,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         paymentMethod: orig.paymentMethod,
         status: 'returned',
         notes: reason?.trim() || `إشعار دائن / مرتجع مرتبط بالفاتورة ${orig.invoiceNumber}`,
+        operationId,
         payments: [],
         createdByUserId: actor.id,
         createdByName: actor.name,

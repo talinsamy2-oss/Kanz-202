@@ -785,15 +785,15 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
   };
 
   const SECTION_LABELS_AR: Record<string, string> = {
-    storefront: 'المتاجر والمهن',
-    transport: 'النقل والشحن',
-    haraj: 'سوق الحراج',
+    storefront: 'المتاجر والخدمات',
+    transport: 'النقل والتوصيل',
+    haraj: 'بيع وشراء',
     real_estate: 'العقارات',
-    tracking: 'تتبع الطلب',
-    driver: 'بوابة السائق',
-    craftsman: 'بوابة المهن',
-    merchant: 'بوابة التاجر',
-    business: 'كنز أعمال',
+    tracking: 'طلباتي',
+    driver: 'طلبات التوصيل',
+    craftsman: 'إدارة مهنتي',
+    merchant: 'إدارة متجري',
+    business: 'إدارة الأعمال',
     admin: 'لوحة التحكم',
   };
 
@@ -811,11 +811,11 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
             ? 'أبشر!'
             : 'جاهز لمساعدتك';
 
-  const mobileBottomClass = easyMode ? 'bottom-3' : 'bottom-[76px]';
+  const mobileBottomClass = easyMode ? 'bottom-3' : 'bottom-[66px]';
   const desktopBottomClass = easyMode
     ? 'md:bottom-4'
     : appShellMode === 'floating_dock'
-      ? 'md:bottom-[68px] lg:bottom-3.5'
+      ? 'md:bottom-[68px] lg:bottom-5'
       : 'md:bottom-5';
 
   const effectiveLiveConfig: CommissionConfig = config || {
@@ -862,7 +862,7 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
         dir="rtl"
         data-testid="kanz-ai-companion-pill"
         data-mood={mood}
-        className={`kanz-ai-launcher-anchor fixed ${mobileBottomClass} ${desktopBottomClass} ${dockPosClass} z-30 flex items-center gap-1.5`}
+        className={`kanz-ai-launcher-anchor fixed ${mobileBottomClass} ${desktopBottomClass} ${dockPosClass} z-[45] flex items-center gap-1.5`}
       >
         <button
           type="button"

@@ -82,9 +82,9 @@ interface AppWorkspaceShellProps {
 }
 
 const GROUP_LABELS: Record<WorkspaceNavItem['group'], string> = {
-  markets: 'الأسواق والخدمات',
-  portals: 'بوابات العمل والشركاء',
-  admin: 'الرقابة والإدارة',
+  markets: 'تسوّق وخدمات',
+  portals: 'إدارة حسابك',
+  admin: 'إدارة المنصة',
 };
 
 export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
@@ -165,42 +165,42 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
     const all: (WorkspaceNavItem & { allowed: boolean })[] = [
       {
         id: 'storefront',
-        label: 'المتاجر والمهن',
+        label: 'المتاجر والخدمات',
         group: 'markets',
         icon: <Store className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'view_storefront'),
       },
       {
         id: 'transport',
-        label: 'النقل والشحن',
+        label: 'النقل والتوصيل',
         group: 'markets',
         icon: <Truck className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'direct_transport'),
       },
       {
         id: 'haraj',
-        label: 'سوق الحراج',
+        label: 'بيع وشراء',
         group: 'markets',
         icon: <Tag className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'haraj_market'),
       },
       {
         id: 'real_estate',
-        label: 'سوق العقارات',
+        label: 'العقارات',
         group: 'markets',
         icon: <Building2 className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'real_estate_market'),
       },
       {
         id: 'tracking',
-        label: 'تتبع الطلبات',
+        label: 'طلباتي',
         group: 'markets',
         icon: <PackageSearch className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'track_orders'),
       },
       {
         id: 'merchant',
-        label: 'بوابة التاجر',
+        label: 'إدارة متجري',
         group: 'portals',
         icon: <Briefcase className="w-4 h-4 shrink-0" />,
         allowed:
@@ -216,7 +216,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
       },
       {
         id: 'craftsman',
-        label: 'بوابة المهن',
+        label: 'إدارة مهنتي',
         group: 'portals',
         icon: <Wrench className="w-4 h-4 shrink-0" />,
         allowed:
@@ -225,7 +225,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
       },
       {
         id: 'driver',
-        label: 'بوابة السائق',
+        label: 'طلبات التوصيل',
         group: 'portals',
         icon: <Compass className="w-4 h-4 shrink-0" />,
         allowed: hasPermission(currentUser, 'driver_portal'),

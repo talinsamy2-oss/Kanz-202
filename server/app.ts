@@ -228,6 +228,9 @@ import {
   registerLiveAiRoutes,
 } from './liveAiBridge';
 import { registerVsCodroidSyncRoutes } from './vscodroidSyncRoutes';
+import { registerGrowthRoutes } from './growthRoutes';
+import { registerReconciliationRoutes } from './reconciliationRoutes';
+import { registerAiIntelligenceRoutes } from './aiIntelligenceRoutes';
 import {
   isValidImagePayload,
   isValidVideoPayload,
@@ -263,7 +266,7 @@ import {
   sanitizeReviewInput,
 } from '../src/utils/reviewsEngine';
 import { toPublicPrivateAiConfig } from '../src/lib/ai/privateModelCore';
-import { isSqlConfigured } from '../src/db/index';
+import { createPool, isSqlConfigured, resetPostgresPool } from '../src/db/index';
 import {
   loadPlatformStateFromSql,
   SqlStateSyncTracker,
@@ -1042,6 +1045,7 @@ function loadDb(dbFile: string): PlatformDatabase {
 export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   const dbFile =
     options.dbFilePath || path.resolve(process.cwd(), 'data', 'platform-db.json');
+  const storefrontAnalyticsFile = path.resolve(path.dirname(dbFile), 'storefront-analytics.jsonl');
   const backupPathConfigFile = path.resolve(path.dirname(dbFile), 'backup-path.json');
   const getBackupsDir = (): string => {
     try {
@@ -1398,7 +1402,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
   }
 
-  function saveDb(): void {
+  async function saveDb(): Promise<void> {
     saveDbAtomic(dbFile, db);
     if (!options.disableRateLimit && Date.now() - lastAutoSnapshotMs >= 6 * 3600_000) {
       writeAutoSafetySnapshot('نسخة احتياطية دورية تلقائية (كل 6 ساعات)');
@@ -1407,11 +1411,11 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     broadcastSyncRevision();
     if (useSql) {
       const snapshot = structuredClone(toSqlSnapshot(db));
-      sqlSyncChain = sqlSyncChain
-        .then(() => sqlSyncTracker.syncChanges(snapshot))
-        .catch((err) => {
-          console.error('SQL background sync failed:', err);
-        });
+      const syncTask = sqlSyncChain.then(() => sqlSyncTracker.syncChanges(snapshot));
+      sqlSyncChain = syncTask.catch((err) => {
+        console.error('SQL sync failed:', err);
+      });
+      await syncTask;
     }
   }
 
@@ -1638,7 +1642,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   ): PlatformUser | null {
     const actor = requireActiveActor(req, res);
     if (!actor) return null;
-    if (!hasPermission(actor, permission)) {
+    if (!hasPermission(actor, permission, db.config.roleEntryPermissions)) {
       appendAudit(
         actor.name,
         actor.role,
@@ -1804,6 +1808,82 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       service: 'kanz-al-yemen',
       governoratesCount: db.governorates.length,
     });
+  });
+
+  app.post('/api/analytics/events', (req, res) => {
+    try {
+      const allowedNames = new Set([
+        'storefront_visit', 'category_view', 'search_submit', 'product_view',
+        'add_to_cart', 'cart_open', 'checkout_open', 'checkout_error', 'order_created',
+      ]);
+      const name = typeof req.body?.name === 'string' ? req.body.name : '';
+      if (!allowedNames.has(name)) {
+        res.status(400).json({ error: 'اسم حدث غير مدعوم.' });
+        return;
+      }
+      const properties = req.body?.properties && typeof req.body.properties === 'object'
+        ? req.body.properties
+        : {};
+      const record = {
+        name,
+        occurredAt: typeof req.body?.occurredAt === 'string' ? req.body.occurredAt : new Date().toISOString(),
+        properties: {
+          storeId: typeof properties.storeId === 'string' ? properties.storeId.slice(0, 80) : undefined,
+          productId: typeof properties.productId === 'string' ? properties.productId.slice(0, 80) : undefined,
+          categoryId: typeof properties.categoryId === 'string' ? properties.categoryId.slice(0, 80) : undefined,
+          searchQuery: typeof properties.searchQuery === 'string' ? properties.searchQuery.slice(0, 80) : undefined,
+          resultCount: typeof properties.resultCount === 'number' ? properties.resultCount : undefined,
+          qty: typeof properties.qty === 'number' ? properties.qty : undefined,
+          value: typeof properties.value === 'number' ? properties.value : undefined,
+          reason: typeof properties.reason === 'string' ? properties.reason.slice(0, 120) : undefined,
+        },
+      };
+      fs.mkdirSync(path.dirname(storefrontAnalyticsFile), { recursive: true });
+      fs.appendFileSync(storefrontAnalyticsFile, `${JSON.stringify(record)}\n`, 'utf8');
+      res.status(202).json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'تعذر حفظ حدث التجربة.' });
+    }
+  });
+
+  app.get('/api/admin/analytics/storefront', (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (!hasPermission(actor, 'admin_dashboard') && actor.role !== 'admin') {
+      res.status(403).json({ error: 'غير مصرح بالاطلاع على تحليلات المتجر.' });
+      return;
+    }
+    try {
+      if (!fs.existsSync(storefrontAnalyticsFile)) {
+        res.json({ ok: true, events: {}, searches: [], totalEvents: 0, lastUpdatedAt: null });
+        return;
+      }
+      const lines = fs.readFileSync(storefrontAnalyticsFile, 'utf8').trim().split('\n').slice(-5000);
+      const eventCounts: Record<string, number> = {};
+      const searchCounts: Record<string, number> = {};
+      let lastUpdatedAt: string | null = null;
+      let totalEvents = 0;
+      for (const line of lines) {
+        try {
+          const record = JSON.parse(line);
+          if (!record?.name) continue;
+          eventCounts[record.name] = (eventCounts[record.name] || 0) + 1;
+          totalEvents += 1;
+          if (typeof record.occurredAt === 'string') lastUpdatedAt = record.occurredAt;
+          if (record.name === 'search_submit' && record.properties?.searchQuery) {
+            const query = String(record.properties.searchQuery);
+            searchCounts[query] = (searchCounts[query] || 0) + 1;
+          }
+        } catch {}
+      }
+      const searches = Object.entries(searchCounts)
+        .map(([query, count]) => ({ query, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 20);
+      res.json({ ok: true, events: eventCounts, searches, totalEvents, lastUpdatedAt });
+    } catch {
+      res.status(500).json({ error: 'تعذر قراءة تحليلات المتجر.' });
+    }
   });
 
   app.get('/api/database/links', (req, res) => {
@@ -2980,12 +3060,19 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       let authenticated = false;
 
       if (otpCode && otpCode.trim()) {
+        const cleanChallengeId = challengeId?.trim();
+        if (!cleanChallengeId) {
+          res.status(400).json({
+            error: 'مرجع تحدي التحقق مطلوب لتأكيد تسجيل الدخول.',
+          });
+          return;
+        }
         const otpEntry = otpStore.get(user.phone);
         if (
           !otpEntry ||
           otpEntry.purpose !== 'login' ||
           Date.now() > otpEntry.expiresAt ||
-          (challengeId && otpEntry.challengeId !== challengeId.trim())
+          otpEntry.challengeId !== cleanChallengeId
         ) {
           res.status(401).json({
             error: 'كود التحقق غير صحيح أو منتهي الصلاحية.',
@@ -3521,51 +3608,35 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     await withDbLock(() => {
-      const expectedPurpose: 'register' | 'reset' | 'login' =
-        purpose === 'reset' || purpose === 'login' ? purpose : 'register';
-      let entry = otpStore.get(normalized);
-
-      if (entry) {
-        if (entry.purpose !== expectedPurpose) {
-          res.status(400).json({ error: 'غرض التحقق لا يطابق الطلب النشط.' });
-          return;
-        }
-        if (challengeId && entry.challengeId !== challengeId.trim()) {
-          res.status(400).json({ error: 'مرجع التحدي غير متطابق.' });
-          return;
-        }
-      } else {
-        const cleanChallenge =
-          challengeId?.trim() ||
-          generateChallengeId(expectedPurpose === 'reset' ? 'WR' : 'WA');
-        const safeRole: UserRole =
-          role && ['customer', 'driver', 'merchant', 'craftsman'].includes(role)
-            ? role
-            : 'customer';
-        entry = {
-          codeHash: hashOtpCode({
-            phone: normalized,
-            purpose: expectedPurpose,
-            challengeId: cleanChallenge,
-            code: generateOtpCode(),
-            secret: options.sessionSecret,
-          }),
-          phone: normalized,
-          role: safeRole,
-          name: (name || 'مستخدم جديد').trim().slice(0, 80),
-          purpose: expectedPurpose,
-          challengeId: cleanChallenge,
-          deliveryMode: 'whatsapp_link',
-          whatsappMessageDispatched: true,
-          whatsappDispatchedAt: new Date().toISOString(),
-          expiresAt: Date.now() + 10 * 60 * 1000,
-          attempts: 0,
-          verified: true,
-          createdAt: new Date().toISOString(),
-        };
-        otpStore.set(normalized, entry);
+      const cleanChallenge = challengeId?.trim();
+      if (!cleanChallenge) {
+        res.status(400).json({ error: 'مرجع التحدي مطلوب للتحقق عبر Firebase.' });
+        return;
       }
 
+      const expectedPurpose: 'register' | 'reset' | 'login' =
+        purpose === 'reset' || purpose === 'login' ? purpose : 'register';
+      const entry = otpStore.get(normalized);
+
+      if (!entry) {
+        res.status(400).json({ error: 'لا يوجد تحدٍّ نشط لهذا الرقم.' });
+        return;
+      }
+      if (entry.purpose !== expectedPurpose) {
+        res.status(400).json({ error: 'غرض التحقق لا يطابق الطلب النشط.' });
+        return;
+      }
+      if (entry.challengeId !== cleanChallenge) {
+        res.status(400).json({ error: 'مرجع التحدي غير متطابق.' });
+        return;
+      }
+
+      if (role && ['customer', 'driver', 'merchant', 'craftsman'].includes(role)) {
+        entry.role = role;
+      }
+      if (name?.trim()) {
+        entry.name = name.trim().slice(0, 80);
+      }
       entry.whatsappMessageDispatched = true;
       entry.whatsappDispatchedAt =
         entry.whatsappDispatchedAt || new Date().toISOString();
@@ -4222,6 +4293,100 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     res.send(sqlDump);
   });
 
+  app.post('/api/admin/database/import-sql', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (!hasPermission(actor, 'admin_dashboard') && actor.role !== 'admin') {
+      res.status(403).json({ error: 'غير مصرح باستعادة قاعدة بيانات SQL.' });
+      return;
+    }
+    if (!isSqlConfigured()) {
+      res.status(400).json({ error: 'قاعدة PostgreSQL الخارجية غير مفعلة. اضبط إعدادات SQL أولاً.' });
+      return;
+    }
+
+    const sqlText = typeof req.body?.sql === 'string' ? req.body.sql : '';
+    const filename = typeof req.body?.filename === 'string' ? req.body.filename : 'restore.sql';
+    if (!sqlText.trim()) {
+      res.status(400).json({ error: 'ملف SQL فارغ أو غير صالح.' });
+      return;
+    }
+    if (Buffer.byteLength(sqlText, 'utf8') > 10 * 1024 * 1024) {
+      res.status(413).json({ error: 'ملف SQL يتجاوز الحد الآمن 10 ميغابايت.' });
+      return;
+    }
+
+    const forbiddenPattern = /(^|[;\n\r])\s*(DROP\b|ALTER\b|TRUNCATE\b|CREATE\b|GRANT\b|REVOKE\b|COPY\b|VACUUM\b|CALL\b|DO\b|SET\s+(SESSION\b|ROLE\b)|RESET\b)/i;
+    if (forbiddenPattern.test(sqlText)) {
+      res.status(400).json({ error: 'تم رفض الملف لأغراض أمنية: يحتوي على أوامر تغيير بنية أو صلاحيات.' });
+      return;
+    }
+
+    await withDbLock(async () => {
+      let preRestoreFile: string | undefined;
+      try {
+        preRestoreFile = `pre-sql-restore-${Date.now()}.json`;
+        fs.writeFileSync(
+          path.join(backupsDir, preRestoreFile),
+          JSON.stringify({
+            schemaVersion: 2,
+            snapshotType: 'pre-restore',
+            createdAt: new Date().toISOString(),
+            createdBy: actor.name,
+            description: `نسخة أمان تلقائية قبل استعادة SQL ${filename}`,
+            data: structuredClone(db),
+          }, null, 2),
+          'utf-8'
+        );
+      } catch (error) {
+        console.warn('Could not write pre-SQL-restore snapshot:', error);
+      }
+
+      const pool = createPool();
+      const client = await pool.connect();
+      try {
+        await client.query({ text: 'BEGIN', query_timeout: 10_000 });
+        await client.query({ text: sqlText, query_timeout: 60_000 });
+        await client.query({ text: 'COMMIT', query_timeout: 10_000 });
+
+        const restoredState = await loadPlatformStateFromSql();
+        if (restoredState) {
+          const merged = migrateAndSanitizeDb({
+            ...createInitialDb(),
+            ...restoredState,
+          } as PlatformDatabase);
+          Object.keys(db).forEach((key) => delete (db as any)[key]);
+          Object.assign(db, merged);
+          stateRevision += 1;
+          saveDb();
+        }
+
+        appendAudit(
+          actor.name,
+          actor.role,
+          `استعادة قاعدة بيانات PostgreSQL من ملف SQL (${filename})`,
+          'قاعدة البيانات',
+          'warning'
+        );
+        saveDb();
+
+        res.json({
+          ok: true,
+          message: 'تمت استعادة قاعدة بيانات SQL بنجاح.',
+          filename,
+          safetySnapshot: preRestoreFile,
+        });
+      } catch (error: any) {
+        await client.query('ROLLBACK').catch(() => {});
+        res.status(400).json({
+          error: `تعذر تنفيذ ملف SQL؛ تم التراجع عن التغييرات: ${error?.message || 'خطأ غير معروف'}`,
+        });
+      } finally {
+        client.release();
+      }
+    });
+  });
+
   app.post('/api/admin/database/import', async (req, res) => {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
@@ -4442,6 +4607,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (configRecord.password) {
         process.env.SQL_PASSWORD = configRecord.password;
       }
+      await resetPostgresPool();
 
       appendAudit(
         actor.name,
@@ -8801,7 +8967,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       return;
     }
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       const { name, parentId, description, imageUrl, vendorType, sortOrder, active } =
         req.body as Partial<PlatformCategory>;
 
@@ -8854,7 +9020,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         newCategory.id,
         'info'
       );
-      saveDb();
+      await saveDb();
       res.status(201).json({
         category: newCategory,
         categories: sortCategories(db.categories),
@@ -8866,7 +9032,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const actor = enforcePermission(req, res, 'manage_catalog');
     if (!actor) return;
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       const existing = db.categories.find((c) => c.id === req.params.id);
       if (!existing) {
         res.status(404).json({ error: 'القسم المطلوب غير موجود.' });
@@ -8938,7 +9104,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         existing.id,
         'info'
       );
-      saveDb();
+      await saveDb();
       res.json({
         category: existing,
         categories: sortCategories(db.categories),
@@ -8953,7 +9119,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const actor = enforcePermission(req, res, 'manage_catalog');
     if (!actor) return;
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       const target = db.categories.find((c) => c.id === req.params.id);
       if (!target) {
         res.status(404).json({ error: 'القسم المطلوب غير موجود.' });
@@ -8995,7 +9161,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         target.id,
         'warning'
       );
-      saveDb();
+      await saveDb();
       res.json({
         deleted: true,
         deletedIds: Array.from(deletedSet),
@@ -11697,6 +11863,30 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     requireActiveActor,
     appendAudit,
     dispatchNotification: dispatchPlatformNotification,
+  });
+
+  registerGrowthRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    appendAudit,
+  });
+
+  registerReconciliationRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    appendAudit,
+  });
+
+  registerAiIntelligenceRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    checkRateLimit,
   });
 
   return { app, db, sessionManager, saveDb, handleLiveAiUpgrade };

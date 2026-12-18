@@ -12,7 +12,12 @@ import {
   calculateOrderFinancials,
 } from './commissionEngine';
 
-export type StoreSortMode = 'default' | 'rating' | 'fastest';
+export type StoreSortMode =
+  | 'default'
+  | 'rating'
+  | 'fast_delivery'
+  | 'fastest'
+  | 'verified';
 
 export interface CraftQuoteInput {
   storeId: string;
@@ -88,11 +93,16 @@ export function sortStoresByPreference(
       if (b.rating !== a.rating) return b.rating - a.rating;
       return a.deliveryMinutes - b.deliveryMinutes;
     }
-    if (mode === 'fastest') {
+    if (mode === 'fast_delivery' || mode === 'fastest') {
       if (a.deliveryMinutes !== b.deliveryMinutes) {
         return a.deliveryMinutes - b.deliveryMinutes;
       }
       return b.rating - a.rating;
+    }
+    if (mode === 'verified') {
+      if (a.verified !== b.verified) return a.verified ? -1 : 1;
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      return a.deliveryMinutes - b.deliveryMinutes;
     }
     const aFav = favoriteStoreIds?.has(a.id) ? 1 : 0;
     const bFav = favoriteStoreIds?.has(b.id) ? 1 : 0;

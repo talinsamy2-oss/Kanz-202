@@ -1143,6 +1143,7 @@ export interface BusinessInvoiceItem {
 
 export interface BusinessInvoicePayment {
   id: string;
+  operationId?: string;
   amount: number;
   paymentMethod: WalletProvider;
   referenceCode?: string;

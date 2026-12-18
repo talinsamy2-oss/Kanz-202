@@ -138,42 +138,111 @@ async function fetchGitHubJson<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+function readFileFromGitMirror(
+  gitMirrorDir: string | undefined,
+  refSha: string,
+  relPath: string
+): Buffer | null {
+  if (!gitMirrorDir || !fs.existsSync(gitMirrorDir)) return null;
+  const gitShow = spawnSync(
+    'git',
+    ['-C', gitMirrorDir, 'show', `${refSha}:${relPath}`],
+    {
+      encoding: null,
+      maxBuffer: 25 * 1024 * 1024,
+      shell: false,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    }
+  );
+  if (gitShow.status === 0 && Buffer.isBuffer(gitShow.stdout)) {
+    return gitShow.stdout;
+  }
+  return null;
+}
+
+interface FetchGitHubRawOptions {
+  gitMirrorDir?: string;
+  skipApi?: boolean;
+  onRateLimit?: () => void;
+  ensureGitMirror?: () => string | undefined;
+}
+
 async function fetchGitHubRawFile(
   owner: string,
   repo: string,
   relPath: string,
   refSha: string,
-  gitMirrorDir?: string
+  options: FetchGitHubRawOptions = {}
 ): Promise<Buffer> {
+  // 1. Prefer already-synced local bare git mirror (0 HTTP requests, immune to API rate limits)
+  const mirrored = readFileFromGitMirror(options.gitMirrorDir, refSha, relPath);
+  if (mirrored) return mirrored;
+
   const safeOwner = encodeURIComponent(owner);
   const safeRepo = encodeURIComponent(repo);
   const safeRef = encodeURIComponent(refSha);
   const encodedPath = encodeGitHubFilePath(relPath);
-  const url = `https://api.github.com/repos/${safeOwner}/${safeRepo}/contents/${encodedPath}?ref=${safeRef}`;
-  const res = await fetch(url, {
-    headers: buildGitHubHeaders('application/vnd.github.raw'),
-    signal: AbortSignal.timeout(15000),
-  });
-  if (res.ok) {
-    const arr = await res.arrayBuffer();
-    return Buffer.from(arr);
-  }
-  if (gitMirrorDir && fs.existsSync(gitMirrorDir)) {
-    const gitShow = spawnSync(
-      'git',
-      ['-C', gitMirrorDir, 'show', `${refSha}:${relPath}`],
-      {
-        encoding: null,
-        maxBuffer: 25 * 1024 * 1024,
-        shell: false,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-      }
+  let lastStatus = 0;
+
+  // 2. Try GitHub REST contents API when not rate-limited / not in bulk-raw mode
+  if (!options.skipApi) {
+    const apiUrl = new URL(
+      `https://api.github.com/repos/${safeOwner}/${safeRepo}/contents/${encodedPath}?ref=${safeRef}`
     );
-    if (gitShow.status === 0 && Buffer.isBuffer(gitShow.stdout)) {
-      return gitShow.stdout;
+    if (apiUrl.protocol === 'https:' && apiUrl.hostname === 'api.github.com') {
+      const res = await fetch(apiUrl.toString(), {
+        headers: buildGitHubHeaders('application/vnd.github.raw'),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok) {
+        const arr = await res.arrayBuffer();
+        return Buffer.from(arr);
+      }
+      lastStatus = res.status;
+      if (res.status === 403 || res.status === 429) {
+        options.onRateLimit?.();
+      }
     }
   }
-  throw new Error(`تعذر تنزيل الملف ${relPath} من المستودع (${res.status}).`);
+
+  // 3. Fallback to raw.githubusercontent.com (not bound by api.github.com 60/hr unauthenticated limit)
+  const rawUrl = new URL(
+    `https://raw.githubusercontent.com/${safeOwner}/${safeRepo}/${safeRef}/${encodedPath}`
+  );
+  if (rawUrl.protocol === 'https:' && rawUrl.hostname === 'raw.githubusercontent.com') {
+    const rawHeaders: Record<string, string> = {
+      'User-Agent': 'KanzAlYemen-VsCodroid-Sync/1.0',
+    };
+    const token = String(process.env.GITHUB_TOKEN || process.env.GH_TOKEN || '').trim();
+    if (token) {
+      rawHeaders.Authorization = `Bearer ${token}`;
+    }
+    const rawRes = await fetch(rawUrl.toString(), {
+      headers: rawHeaders,
+      signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    if (rawRes?.ok) {
+      const arr = await rawRes.arrayBuffer();
+      return Buffer.from(arr);
+    }
+    if (rawRes && !lastStatus) {
+      lastStatus = rawRes.status;
+    }
+  }
+
+  // 4. Lazy fallback: sync bare git mirror once and read directly via git show
+  const ensuredMirror = options.ensureGitMirror?.();
+  const lateMirrored = readFileFromGitMirror(ensuredMirror, refSha, relPath);
+  if (lateMirrored) return lateMirrored;
+
+  if (lastStatus === 403 || lastStatus === 429) {
+    throw new Error(
+      `تعذر تنزيل الملف ${relPath} من المستودع (${lastStatus}) بسبب حد طلبات GitHub أو صلاحيات الوصول. أضف GITHUB_TOKEN في إعدادات الربط أو انتظر إعادة تعيين الحد وأعد المحاولة.`
+    );
+  }
+  throw new Error(
+    `تعذر تنزيل الملف ${relPath} من المستودع${lastStatus ? ` (${lastStatus})` : ''}.`
+  );
 }
 
 function getAuthGitRemoteUrl(gitUrl: string): string {
@@ -542,6 +611,8 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
         remoteError =
           apiErr instanceof Error && apiErr.message.includes('404')
             ? 'المستودع أو الفرع غير موجود أو خاص (تأكد من الرابط وصلاحيات الوصول).'
+            : apiErr instanceof Error && (apiErr.message.includes('403') || apiErr.message.includes('429'))
+            ? 'تم الوصول إلى حد طلبات GitHub مؤقتاً أو تنقص صلاحية الوصول (403). أضف GITHUB_TOKEN ثم أعد المحاولة.'
             : gitErr instanceof Error
             ? gitErr.message
             : 'تعذر الوصول إلى مستودع GitHub حالياً.';
@@ -694,9 +765,10 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
     const actor = requireAdminSyncActor(requireActiveActor, req, res);
     if (!actor) return;
 
-    const { repoUrl, branch } = (req.body || {}) as {
+    const { repoUrl, branch, githubToken } = (req.body || {}) as {
       repoUrl?: string;
       branch?: string;
+      githubToken?: string;
     };
     const normalizedRepo = normalizeRepoInput(
       repoUrl || getEffectiveSyncConfig(db).repoUrl
@@ -715,6 +787,20 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
     if (cleanBranch !== rawBranch) {
       res.status(400).json({ error: 'اسم الفرع (Branch) غير صالح.' });
       return;
+    }
+
+    const cleanGithubToken = typeof githubToken === 'string' ? githubToken.trim() : '';
+    if (cleanGithubToken) {
+      process.env.GITHUB_TOKEN = cleanGithubToken;
+      const envPath = path.join(workspaceRoot || process.cwd(), '.env');
+      let envText = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+      const escapedLines = envText
+        .split(/\r?\n/)
+        .filter((line) => !/^\s*(GITHUB_TOKEN|GH_TOKEN)\s*=/.test(line));
+      escapedLines.push(`GITHUB_TOKEN=${JSON.stringify(cleanGithubToken)}`);
+      const tmpPath = `${envPath}.vscodroid-tmp-${process.pid}`;
+      fs.writeFileSync(tmpPath, escapedLines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n', 'utf8');
+      fs.renameSync(tmpPath, envPath);
     }
 
     await withDbLock(() => {
@@ -884,24 +970,34 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
       const appliedFiles: Array<{ filename: string; status: string }> = [];
       const skippedFiles: Array<{ filename: string; reason: string }> = [];
       let backupCreated = false;
+      let gitMirrorAttempted = Boolean(gitMirrorDir);
+      let apiRateLimited = false;
 
-      const backupExisting = (relPath: string, absFile: string) => {
-        if (!fs.existsSync(absFile)) return;
-        const absBackup = path.resolve(backupDir, relPath);
-        if (!absBackup.startsWith(backupDir + path.sep)) return;
-        fs.mkdirSync(path.dirname(absBackup), { recursive: true });
-        fs.copyFileSync(absFile, absBackup);
-        backupCreated = true;
+      const ensureGitMirror = (): string | undefined => {
+        if (gitMirrorDir && fs.existsSync(gitMirrorDir)) return gitMirrorDir;
+        if (gitMirrorAttempted) return undefined;
+        gitMirrorAttempted = true;
+        try {
+          gitMirrorDir = syncBareGitMirror({
+            owner,
+            repo,
+            gitUrl,
+            branch: syncCfg.branch,
+          });
+          return gitMirrorDir;
+        } catch {
+          return undefined;
+        }
       };
 
-      for (const fileEntry of rawFiles) {
+      const safeFileEntries = rawFiles.filter((fileEntry) => {
         const relPath = String(fileEntry.filename || '').trim();
         if (!isSafeWorkspaceSyncPath(relPath)) {
           skippedFiles.push({
             filename: relPath,
             reason: 'مسار محمي مستبعد من الاستبدال التلقائي',
           });
-          continue;
+          return false;
         }
         const absTarget = path.resolve(resolvedRoot, relPath);
         if (
@@ -909,14 +1005,40 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
           !absTarget.startsWith(resolvedRoot + path.sep)
         ) {
           skippedFiles.push({ filename: relPath, reason: 'خارج نطاق مساحة العمل' });
-          continue;
+          return false;
         }
+        return true;
+      });
+
+      const downloadCount = safeFileEntries.filter((f) => f.status !== 'removed').length;
+      const isBulkPull = downloadCount > 5;
+      if (isBulkPull) {
+        // Avoid exhausting GitHub's 60/hr unauthenticated REST API quota on bulk pulls
+        ensureGitMirror();
+      }
+
+      type StagedOp =
+        | { kind: 'remove'; relPath: string; absTarget: string }
+        | {
+            kind: 'write';
+            relPath: string;
+            absTarget: string;
+            contentBuf: Buffer;
+            status: string;
+            previousRel?: string;
+            previousAbs?: string;
+          };
+
+      const stagedOps: StagedOp[] = [];
+
+      // Phase 1: Download & validate ALL files before mutating the workspace
+      for (const fileEntry of safeFileEntries) {
+        const relPath = String(fileEntry.filename || '').trim();
+        const absTarget = path.resolve(resolvedRoot, relPath);
 
         if (fileEntry.status === 'removed') {
           if (fs.existsSync(absTarget) && fs.statSync(absTarget).isFile()) {
-            backupExisting(relPath, absTarget);
-            fs.unlinkSync(absTarget);
-            appliedFiles.push({ filename: relPath, status: 'removed' });
+            stagedOps.push({ kind: 'remove', relPath, absTarget });
           }
           continue;
         }
@@ -926,7 +1048,14 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
           repo,
           relPath,
           latestSha,
-          gitMirrorDir
+          {
+            gitMirrorDir,
+            skipApi: isBulkPull || apiRateLimited,
+            onRateLimit: () => {
+              apiRateLimited = true;
+            },
+            ensureGitMirror,
+          }
         );
         if (isLikelyTextFile(relPath, contentBuf)) {
           const leak = detectSensitiveSyncText(contentBuf.toString('utf8'));
@@ -939,13 +1068,8 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
           }
         }
 
-        backupExisting(relPath, absTarget);
-        fs.mkdirSync(path.dirname(absTarget), { recursive: true });
-        const tmpFile = `${absTarget}.vscodroid-tmp-${process.pid}`;
-        fs.writeFileSync(tmpFile, contentBuf);
-        fs.renameSync(tmpFile, absTarget);
-        appliedFiles.push({ filename: relPath, status: fileEntry.status || 'modified' });
-
+        let previousRel: string | undefined;
+        let previousAbs: string | undefined;
         if (fileEntry.status === 'renamed' && fileEntry.previous_filename) {
           const prevRel = String(fileEntry.previous_filename).trim();
           if (isSafeWorkspaceSyncPath(prevRel)) {
@@ -955,10 +1079,50 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
               fs.existsSync(absPrev) &&
               fs.statSync(absPrev).isFile()
             ) {
-              backupExisting(prevRel, absPrev);
-              fs.unlinkSync(absPrev);
+              previousRel = prevRel;
+              previousAbs = absPrev;
             }
           }
+        }
+
+        stagedOps.push({
+          kind: 'write',
+          relPath,
+          absTarget,
+          contentBuf,
+          status: fileEntry.status || 'modified',
+          previousRel,
+          previousAbs,
+        });
+      }
+
+      const backupExisting = (relPath: string, absFile: string) => {
+        if (!fs.existsSync(absFile)) return;
+        const absBackup = path.resolve(backupDir, relPath);
+        if (!absBackup.startsWith(backupDir + path.sep)) return;
+        fs.mkdirSync(path.dirname(absBackup), { recursive: true });
+        fs.copyFileSync(absFile, absBackup);
+        backupCreated = true;
+      };
+
+      // Phase 2: Commit backups & apply all validated files atomically
+      for (const op of stagedOps) {
+        if (op.kind === 'remove') {
+          backupExisting(op.relPath, op.absTarget);
+          fs.unlinkSync(op.absTarget);
+          appliedFiles.push({ filename: op.relPath, status: 'removed' });
+          continue;
+        }
+        backupExisting(op.relPath, op.absTarget);
+        fs.mkdirSync(path.dirname(op.absTarget), { recursive: true });
+        const tmpFile = `${op.absTarget}.vscodroid-tmp-${process.pid}`;
+        fs.writeFileSync(tmpFile, op.contentBuf);
+        fs.renameSync(tmpFile, op.absTarget);
+        appliedFiles.push({ filename: op.relPath, status: op.status });
+
+        if (op.previousRel && op.previousAbs) {
+          backupExisting(op.previousRel, op.previousAbs);
+          fs.unlinkSync(op.previousAbs);
         }
       }
 
@@ -1060,6 +1224,19 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
       );
 
       if (cloneRes.status !== 0) {
+        const cloneErr = redactGitSecret(
+          `${cloneRes.stderr || ''}\n${cloneRes.stdout || ''}`,
+          token
+        );
+        if (
+          /authentication failed|invalid username or password|permission to .+ denied|403|401|could not read password/i.test(
+            cloneErr
+          )
+        ) {
+          throw new Error(
+            'فشل التحقق من صلاحية GITHUB_TOKEN على المستودع (401/403). تأكد أن التوكن صالح ويمتلك صلاحية الكتابة (Contents: Read & Write / repo).'
+          );
+        }
         // Initialize fresh branch when remote repo/branch does not exist yet
         const initRes = spawnSync('git', ['init', '-b', syncCfg.branch], {
           cwd: stageDir,
@@ -1163,8 +1340,7 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
       });
       const changedLines = (statusRes.stdout || '')
         .split('\n')
-        .map((l) => l.trim())
-        .filter(Boolean);
+        .filter((l) => l.trim().length > 0);
 
       if (changedLines.length === 0) {
         const headRes = spawnSync('git', ['-C', stageDir, 'rev-parse', 'HEAD'], {
@@ -1209,10 +1385,44 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
         ['-C', stageDir, 'push', '-u', 'origin', `HEAD:refs/heads/${syncCfg.branch}`],
         { encoding: 'utf8', shell: false, timeout: 45000, env }
       );
-      if (pushRes.status !== 0) {
+      let finalPushRes = pushRes;
+      const pushError = `${pushRes.stderr || ''}\n${pushRes.stdout || ''}`;
+      if (
+        pushRes.status !== 0 &&
+        /fetch first|non-fast-forward|rejected/i.test(pushError)
+      ) {
+        const fetchRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'fetch', '--depth=50', 'origin', `refs/heads/${syncCfg.branch}`],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+        if (fetchRes.status !== 0) {
+          throw new Error(
+            redactGitSecret(fetchRes.stderr || 'تعذر جلب آخر تحديثات المستودع.', token)
+          );
+        }
+
+        const mergeRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'merge', '--no-edit', 'FETCH_HEAD'],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+        if (mergeRes.status !== 0) {
+          throw new Error(
+            `تقدّم المستودع بالتزامن مع الرفع وتعذر الدمج تلقائياً. اسحب آخر التحديثات وحل التعارضات ثم أعد الرفع. ${redactGitSecret(mergeRes.stderr || '', token)}`
+          );
+        }
+
+        finalPushRes = spawnSync(
+          'git',
+          ['-C', stageDir, 'push', '-u', 'origin', `HEAD:refs/heads/${syncCfg.branch}`],
+          { encoding: 'utf8', shell: false, timeout: 45000, env }
+        );
+      }
+      if (finalPushRes.status !== 0) {
         throw new Error(
           redactGitSecret(
-            pushRes.stderr ||
+            finalPushRes.stderr ||
               'فشل رفع التحديثات إلى المستودع على GitHub — تأكد من صلاحية GITHUB_TOKEN على المستودع.',
             token
           )
@@ -1226,13 +1436,18 @@ export function registerVsCodroidSyncRoutes(deps: VsCodroidSyncRoutesDeps) {
       });
       const pushedSha = newShaRes.status === 0 ? (newShaRes.stdout || '').trim() : '';
 
-      const appliedFiles = changedLines.slice(0, 80).map((line) => {
-        const code = line.slice(0, 2).trim();
-        const filename = line.slice(2).trim();
+      const appliedFiles = changedLines.slice(0, 80).map((rawLine) => {
+        const code = rawLine.slice(0, 2).trim();
+        const rest = rawLine.slice(3).trim();
+        const filename = code.startsWith('R') && rest.includes(' -> ')
+          ? rest.split(' -> ').pop()!.trim()
+          : rest.replace(/^"|"$/g, '');
         const status = code.startsWith('D')
           ? 'removed'
           : code.startsWith('A') || code === '??'
           ? 'added'
+          : code.startsWith('R')
+          ? 'renamed'
           : 'modified';
         return { filename, status };
       });

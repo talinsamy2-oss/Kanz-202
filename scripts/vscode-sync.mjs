@@ -184,8 +184,8 @@ function getRepoStatusSummary(cwd, opts) {
   let incoming = [];
   let outgoing = [];
   if (fetchOk && headCheck.status === 0) {
-    const inLog = runGit(['log', '--oneline', `HEAD..origin/${branch}`], cwd, true).stdout;
-    const outLog = runGit(['log', '--oneline', `origin/${branch}..HEAD`], cwd, true).stdout;
+    const inLog = runGit(['log', '--oneline', `HEAD..origin/${opts.branch}`], cwd, true).stdout;
+    const outLog = runGit(['log', '--oneline', `origin/${opts.branch}..HEAD`], cwd, true).stdout;
     incoming = inLog ? inLog.split('\n').filter(Boolean) : [];
     outgoing = outLog ? outLog.split('\n').filter(Boolean) : [];
   }

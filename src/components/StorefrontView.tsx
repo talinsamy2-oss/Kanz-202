@@ -33,8 +33,44 @@ import {
   ChevronRight,
   Layers,
   Sparkles,
+  RotateCcw,
 } from 'lucide-react';
 const HERO_IMAGE_URL = '/src/assets/images/hero_yemen_commerce_1794956798825.jpg';
+
+const normalizeSearchText = (value: string) =>
+  value
+    .toLowerCase()
+    .replace(/[أإآا]/g, 'ا')
+    .replace(/[ىي]/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[_\-،,.؛:()[\]{}!؟]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const isCloseSearchMatch = (query: string, text: string) => {
+  const normalizedQuery = normalizeSearchText(query);
+  const normalizedText = normalizeSearchText(text);
+  if (!normalizedQuery || normalizedText.includes(normalizedQuery)) return Boolean(normalizedQuery);
+
+  const queryParts = normalizedQuery.split(' ').filter((part) => part.length >= 3);
+  if (queryParts.length === 0) return false;
+
+  return queryParts.every((part) =>
+    normalizedText
+      .split(' ')
+      .some((word) => {
+        if (word.includes(part) || part.includes(word)) return true;
+        if (Math.abs(word.length - part.length) > 2) return false;
+        let differences = 0;
+        const length = Math.max(word.length, part.length);
+        for (let index = 0; index < length; index += 1) {
+          if (word[index] !== part[index]) differences += 1;
+          if (differences > 1) return false;
+        }
+        return differences <= 1;
+      })
+  );
+};
 import type {
   BusinessOffer,
   CommissionConfig,
@@ -87,6 +123,7 @@ import {
   type StoreSortMode,
 } from '../utils/craftEngine';
 import { extractYouTubeEmbedUrl } from '../utils/imageHelpers';
+import { GrowthOffersAndLoyaltyBar } from './growth/GrowthOffersAndLoyaltyBar';
 import {
   buildCraftQuotePdfSpec,
   buildCustomerOrdersSummaryPdfSpec,
@@ -105,6 +142,8 @@ import { InterfacePromoBanners } from './SiteChromeBanners';
 import { QuickReviewsModal } from './QuickReviewsModal';
 import { StorefrontHiddenOptionsDrawer } from './StorefrontHiddenOptionsDrawer';
 import type { AppSection } from './TopNavbar';
+import { notifySystem } from '../utils/systemNotifications';
+import { trackStorefrontEvent } from '../utils/storefrontAnalytics';
 
 interface CartEntry {
   product: ProductItem;
@@ -255,6 +294,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [onlyOpenNow, setOnlyOpenNow] = useState(false);
   const [sortMode, setSortMode] = useState<StoreSortMode>('default');
+  const [productSortMode, setProductSortMode] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
   const [optionsDrawerOpen, setOptionsDrawerOpen] = useState(false);
   const [storeMoreMenuOpen, setStoreMoreMenuOpen] = useState(false);
   const [craftQuotesDrawerOpen, setCraftQuotesDrawerOpen] = useState(false);
@@ -274,6 +314,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [selectedSubCategoryId, setSelectedSubCategoryId] =
     useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    trackStorefrontEvent('storefront_visit', {
+      storeId: initialStoreId || undefined,
+    });
+  }, []);
+
   const [activeStoreId, setActiveStoreId] = useState<string | null>(
     initialStoreId || null
   );
@@ -297,6 +344,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   const openDedicatedStore = (storeId: string) => {
     setActiveStoreId(storeId);
+    setStoreInnerSearch('');
+    setStoreInnerCatId('all');
+    setSelectedMainCategoryId('all');
+    setSelectedSubCategoryId('all');
+    setSelectedGov('all');
+    setSelectedDistrict('all');
+    setVendorFilter('all');
+    setOnlyFavorites(false);
+    setOnlyOpenNow(false);
+    setSearchQuery('');
     setStoreMoreMenuOpen(false);
     setOptionsDrawerOpen(false);
     if (typeof window !== 'undefined') {
@@ -349,6 +406,14 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [quickViewProduct, setQuickViewProduct] = useState<ProductItem | null>(null);
 
   useEffect(() => {
+    if (!quickViewProduct) return;
+    trackStorefrontEvent('product_view', {
+      storeId: quickViewProduct.storeId,
+      productId: quickViewProduct.id,
+    });
+  }, [quickViewProduct]);
+
+  useEffect(() => {
     if (quickViewProduct) {
       if (
         typeof window !== 'undefined' &&
@@ -382,6 +447,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   }, [quickViewProduct]);
 
   const [shareNote, setShareNote] = useState('');
+  const [orderConfirmation, setOrderConfirmation] = useState<PlatformOrder | null>(null);
+  const [policyModalOpen, setPolicyModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (shareNote) notifySystem(shareNote, 'success');
+  }, [shareNote]);
   const cartStorageKey = currentUser
     ? `kanz_cart_draft_${currentUser.id}`
     : 'kanz_cart_draft_guest';
@@ -407,6 +478,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   // Quick View (العرض السريع) Modal State
   const [categoryModalMainId, setCategoryModalMainId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!categoryModalMainId) return;
+    trackStorefrontEvent('category_view', { categoryId: categoryModalMainId });
+  }, [categoryModalMainId]);
+
   const [categoryModalSubId, setCategoryModalSubId] = useState<string>('all');
   const [categoryModalSearch, setCategoryModalSearch] = useState<string>('');
   const [categoryModalStoreId, setCategoryModalStoreId] = useState<string>('all');
@@ -523,6 +600,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   useEffect(() => {
     if (initialStoreId) {
       setActiveStoreId(initialStoreId);
+      setStoreInnerSearch('');
+      setStoreInnerCatId('all');
+      setSelectedMainCategoryId('all');
+      setSelectedSubCategoryId('all');
+      setSelectedGov('all');
+      setSelectedDistrict('all');
+      setVendorFilter('all');
+      setOnlyFavorites(false);
+      setOnlyOpenNow(false);
+      setSearchQuery('');
     }
   }, [initialStoreId]);
 
@@ -710,9 +797,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     [activeMainCategories, selectedMainCategoryId]
   );
 
-  // Top Categories Carousel Banner State & Auto-Scroll
+  // Top Categories Carousel Banner State
   const categoriesScrollRef = useRef<HTMLDivElement>(null);
-  const [isHoveringCategories, setIsHoveringCategories] = useState(false);
 
   const scrollCategories = (direction: 'left' | 'right') => {
     if (!categoriesScrollRef.current) return;
@@ -720,28 +806,6 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     const delta = direction === 'left' ? -scrollAmount : scrollAmount;
     categoriesScrollRef.current.scrollBy({ left: delta, behavior: 'smooth' });
   };
-
-  useEffect(() => {
-    if (isHoveringCategories) return;
-    const container = categoriesScrollRef.current;
-    if (!container) return;
-
-    const interval = setInterval(() => {
-      const el = categoriesScrollRef.current;
-      if (!el) return;
-      const maxScroll = el.scrollWidth - el.clientWidth;
-      if (maxScroll <= 15) return;
-
-      const currentScroll = Math.abs(el.scrollLeft);
-      if (currentScroll >= maxScroll - 25) {
-        el.scrollTo({ left: 0, behavior: 'smooth' });
-      } else {
-        el.scrollBy({ left: -250, behavior: 'smooth' });
-      }
-    }, 4200);
-
-    return () => clearInterval(interval);
-  }, [isHoveringCategories, activeMainCategories.length]);
 
   const categoryStatsMap = useMemo(() => {
     const map = new Map<string, { stores: number; products: number }>();
@@ -776,6 +840,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const handleSelectMainCategory = (catId: string) => {
     setSelectedMainCategoryId(catId);
     setSelectedSubCategoryId('all');
+    window.requestAnimationFrame(() => {
+      document.getElementById('storefront-stores-section')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
     if (activeStoreId) {
       const activeSt = storeById.get(activeStoreId);
       if (
@@ -872,14 +942,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         return false;
       }
       if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        return (
-          s.name.toLowerCase().includes(q) ||
-          s.category.toLowerCase().includes(q) ||
-          (s.subCategory || '').toLowerCase().includes(q) ||
-          (s.craftSpecialty || '').toLowerCase().includes(q) ||
-          s.description.toLowerCase().includes(q)
-        );
+        const searchableStoreText = [
+          s.name,
+          s.category,
+          s.subCategory || '',
+          s.craftSpecialty || '',
+          s.description,
+          s.governorate,
+          s.district,
+        ].join(' ');
+        return isCloseSearchMatch(searchQuery, searchableStoreText);
       }
       return true;
     });
@@ -923,7 +995,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   };
 
   const displayedProducts = useMemo(() => {
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       const parentStore = storeById.get(p.storeId);
       if (vendorFilter !== 'all' && parentStore && parentStore.vendorType !== vendorFilter) {
         return false;
@@ -945,6 +1017,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         return false;
       }
       if (
+        !activeStoreId &&
         !matchesCategorySelection(
           p,
           categories,
@@ -962,14 +1035,26 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         .trim()
         .toLowerCase();
       if (q) {
-        return (
-          p.title.toLowerCase().includes(q) ||
-          p.category.toLowerCase().includes(q) ||
-          (p.subCategory || '').toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q)
-        );
+        const searchableProductText = [
+          p.title,
+          p.category,
+          p.subCategory || '',
+          p.description,
+          p.unitLabel || '',
+        ].join(' ');
+        return isCloseSearchMatch(q, searchableProductText);
       }
       return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (productSortMode === 'priceAsc') return a.price - b.price;
+      if (productSortMode === 'priceDesc') return b.price - a.price;
+      if (productSortMode === 'inStock') {
+        if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
+        return a.title.localeCompare(b.title, 'ar');
+      }
+      return 0;
     });
   }, [
     products,
@@ -984,7 +1069,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     storeInnerCatId,
     storeInnerSearch,
     searchQuery,
+    productSortMode,
   ]);
+
+  useEffect(() => {
+    const query = searchQuery.trim();
+    if (!query) return;
+    const timeout = window.setTimeout(() => {
+      trackStorefrontEvent('search_submit', {
+        searchQuery: query,
+        resultCount: activeStoreId ? displayedProducts.length : filteredStores.length,
+        storeId: activeStoreId || undefined,
+      });
+    }, 700);
+    return () => window.clearTimeout(timeout);
+  }, [searchQuery, activeStoreId, displayedProducts.length, filteredStores.length]);
 
   const productById = useMemo(
     () => new Map(products.map((p) => [p.id, p])),
@@ -1175,6 +1274,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   ) => {
     if (!product.inStock) return;
     setCheckoutError('');
+    trackStorefrontEvent('add_to_cart', {
+      storeId: product.storeId,
+      productId: product.id,
+      qty: qty,
+      value: (offer ? offer.offerPrice : product.price) * qty,
+    });
     const unitPrice = offer ? offer.offerPrice : product.price;
     const offerId = offer?.id;
     setCart((prev) => {
@@ -1332,7 +1437,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const modalFilteredProducts = useMemo(() => {
     if (!categoryModalMainId) return [];
     const q = categoryModalSearch.trim().toLowerCase();
-    return modalAllCategoryProducts.filter((p) => {
+    const filtered = modalAllCategoryProducts.filter((p) => {
       const parentStore = storeById.get(p.storeId);
       if (
         categoryModalSubId !== 'all' &&
@@ -1350,14 +1455,26 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         return false;
       }
       if (q) {
-        return (
-          p.title.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q) ||
-          (p.subCategory || '').toLowerCase().includes(q) ||
-          (parentStore?.name || '').toLowerCase().includes(q)
-        );
+        return isCloseSearchMatch(q, [
+          p.title,
+          p.description,
+          p.category,
+          p.subCategory || '',
+          p.unitLabel || '',
+          parentStore?.name || '',
+        ].join(' '));
       }
       return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (productSortMode === 'priceAsc') return a.price - b.price;
+      if (productSortMode === 'priceDesc') return b.price - a.price;
+      if (productSortMode === 'inStock') {
+        if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
+        return a.title.localeCompare(b.title, 'ar');
+      }
+      return 0;
     });
   }, [
     categoryModalMainId,
@@ -1367,6 +1484,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     categoryModalSearch,
     categories,
     storeById,
+    productSortMode,
   ]);
   const quickViewOffer = useMemo(() => {
     if (!quickViewProduct) return null;
@@ -1427,10 +1545,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     e.preventDefault();
     setCheckoutError('');
     if (!cartStore || cart.length === 0) {
+      trackStorefrontEvent('checkout_error', { reason: 'empty_cart' });
       setCheckoutError('سلة الطلب فارغة.');
       return;
     }
     if (!dropoffAddress.trim()) {
+      trackStorefrontEvent('checkout_error', { reason: 'missing_address' });
       setCheckoutError('يرجى تحديد عنوان الاستلام (الشارع والمعلم الأقرب).');
       return;
     }
@@ -1469,7 +1589,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
     setSubmitting(true);
     try {
-      await onPlaceOrder({
+      const createdOrder = await onPlaceOrder({
         customerName: customerName.trim() || currentUser?.name || 'عميل كنز اليمن',
         customerPhone: customerPhone.trim() || currentUser?.phone || '',
         storeId: cartStore.id,
@@ -1497,6 +1617,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         scheduledSlot: scheduledSlot || undefined,
         currencyCode: currentCurrency,
       });
+      setOrderConfirmation(createdOrder);
+      trackStorefrontEvent('order_created', {
+        storeId: createdOrder.storeId,
+        qty: createdOrder.items.reduce((sum, item) => sum + item.qty, 0),
+        value: createdOrder.financials.totalCustomerPayable,
+      });
       setCart([]);
       setCartOpen(false);
       setPaymentRef('');
@@ -1520,6 +1646,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   };
 
   const totalItemsInCart = cart.reduce((sum, item) => sum + item.qty, 0);
+
+  useEffect(() => {
+    if (!cartOpen) return;
+    trackStorefrontEvent('cart_open', {
+      storeId: cartStore?.id,
+      qty: totalItemsInCart,
+      value: cartSubtotal,
+    });
+    if (cart.length > 0) {
+      trackStorefrontEvent('checkout_open', {
+        storeId: cartStore?.id,
+        qty: totalItemsInCart,
+        value: cartSubtotal,
+      });
+    }
+  }, [cartOpen]);
   const hasActiveStoreFilters =
     Boolean(searchQuery.trim()) ||
     selectedGov !== 'all' ||
@@ -1531,151 +1673,102 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     selectedMainCategoryId !== 'all' ||
     selectedSubCategoryId !== 'all';
 
-  const storesSectionContent = (
-    <div className="space-y-5">
-      {/* Animated Top Categories Carousel Banner */}
-      <section
-        data-testid="categories-carousel-banner"
-        aria-label="شريط الأقسام والأنشطة الرئيسية المتحرك"
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] border border-slate-700/80 shadow-lg text-white p-4 sm:p-5"
-        onMouseEnter={() => setIsHoveringCategories(true)}
-        onMouseLeave={() => setIsHoveringCategories(false)}
-        onTouchStart={() => setIsHoveringCategories(true)}
-        onTouchEnd={() => setIsHoveringCategories(false)}
-      >
-        {/* Banner Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-inner">
-              <Layers className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-white tracking-wide">
-                  الأقسام والأنشطة الرئيسية
-                </h3>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  متحرك مباشر
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5 font-mono-num">
-                {activeMainCategories.length} قسم معتمد · اضغط للتصفية السريعة أو استعراض منتجات القسم
-              </p>
-            </div>
-          </div>
-
-          {/* Navigation and Reset Controls */}
-          <div className="flex items-center gap-1.5">
-            {selectedMainCategoryId !== 'all' && (
-              <button
-                type="button"
-                onClick={() => handleSelectMainCategory('all')}
-                className="px-2.5 py-1 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/30 rounded-lg transition-colors cursor-pointer mr-1"
-              >
-                إلغاء التصفية
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => scrollCategories('right')}
-              aria-label="التمرير إلى السابق"
-              className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollCategories('left')}
-              aria-label="التمرير إلى التالي"
-              className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Categories Carousel Track */}
-        <div
-          ref={categoriesScrollRef}
-          className="flex items-stretch gap-3 overflow-x-auto pb-2 scroll-smooth [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          style={{ WebkitOverflowScrolling: 'touch' }}
-        >
-          {/* "All Categories" Card */}
-          <div
-            data-testid="carousel-cat-all"
-            onClick={() => handleSelectMainCategory('all')}
-            className={`group relative flex-shrink-0 w-44 sm:w-52 h-32 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
-              selectedMainCategoryId === 'all'
-                ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
-                : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
-            }`}
+  const categoriesCarouselBanner = (
+    <section
+      id="categories-carousel-banner"
+      data-testid="categories-carousel-banner"
+      aria-label="شريط الأقسام والأنشطة الرئيسية"
+      className="relative overflow-hidden rounded-xl bg-white border border-slate-200 shadow-sm px-2 py-2 sm:px-3 sm:py-3"
+    >
+      <div className="mb-1 flex items-center justify-between" dir="rtl">
+        <h3 className="text-xs font-bold text-slate-700">الأقسام والأنشطة الرئيسية</h3>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => scrollCategories('right')}
+            aria-label="التمرير إلى السابق"
+            className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 text-slate-600 flex items-center justify-center hover:bg-slate-100 cursor-pointer"
           >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollCategories('left')}
+            aria-label="التمرير إلى التالي"
+            className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 text-slate-600 flex items-center justify-center hover:bg-slate-100 cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Categories and Main Activities Grid */}
+      <div
+        ref={categoriesScrollRef}
+        dir="rtl"
+        className="grid grid-flow-col grid-rows-1 auto-cols-[20%] sm:auto-cols-[20%] lg:auto-cols-[20%] gap-x-1 overflow-x-auto overscroll-x-contain snap-x snap-mandatory pb-1 no-scrollbar"
+      >
+        {/* "All Categories" Card */}
+        <button
+          type="button"
+          data-testid="carousel-cat-all"
+          onClick={() => handleSelectMainCategory('all')}
+          aria-pressed={selectedMainCategoryId === 'all'}
+          className={`group min-w-0 h-[92px] sm:h-[104px] rounded-md overflow-hidden snap-start cursor-pointer transition-colors select-none flex flex-col items-center justify-start pt-1 pb-1 ${
+            selectedMainCategoryId === 'all'
+              ? 'bg-emerald-50 ring-2 ring-emerald-500'
+              : 'bg-white hover:bg-slate-50 border border-transparent hover:border-slate-200'
+          }`}
+        >
+          <div className="h-[68px] sm:h-[80px] w-full flex items-center justify-center">
             <img
               src={HERO_IMAGE_URL}
-              alt="كافة الأقسام"
-              className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              loading="lazy"
+              alt=""
+              className="h-[64px] sm:h-[76px] w-[86%] max-w-[132px] object-contain drop-shadow-sm group-hover:scale-[1.04] transition-transform duration-300"
+              loading="eager"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/20" />
-            <div className="relative z-10 h-full p-3 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span
-                  className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                    selectedMainCategoryId === 'all'
-                      ? 'bg-amber-400 text-slate-950 font-black'
-                      : 'bg-black/50 text-slate-200 backdrop-blur-sm'
-                  }`}
-                >
-                  الكل
-                </span>
-                <span className="text-[10px] text-slate-300 font-mono-num bg-slate-900/70 px-1.5 py-0.5 rounded">
-                  {stores.length} متجر
-                </span>
-              </div>
-              <div>
-                <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors">
-                  كافة الأقسام
-                </h4>
-                <p className="text-[11px] text-slate-300 font-mono-num mt-0.5">
-                  {products.length} منتج معتمد
-                </p>
-              </div>
-            </div>
           </div>
+          <span className="w-full px-1 text-[12px] sm:text-[14px] font-bold text-slate-900 leading-tight truncate">
+            كافة الأقسام
+          </span>
+        </button>
 
-          {/* Active Main Categories Cards */}
-          {activeMainCategories.map((cat) => {
-            const stats = categoryStatsMap.get(cat.id);
-            const storesCount = stats?.stores ?? 0;
-            const prodsCount = stats?.products ?? 0;
-            const isSelected = selectedMainCategoryId === cat.id;
-            const liveImg =
-              resolveCategoryLiveImage(
-                cat,
-                stores,
-                products,
-                categories
-              ) || DEFAULT_CATEGORY_FALLBACK_IMAGE;
+        {/* Active Main Categories Cards */}
+        {activeMainCategories.map((cat) => {
+          const stats = categoryStatsMap.get(cat.id);
+          const storesCount = stats?.stores ?? 0;
+          const prodsCount = stats?.products ?? 0;
+          const isSelected = selectedMainCategoryId === cat.id;
+          const liveImg =
+            resolveCategoryLiveImage(
+              cat,
+              stores,
+              products,
+              categories
+            ) || DEFAULT_CATEGORY_FALLBACK_IMAGE;
 
-            return (
-              <div
-                key={cat.id}
-                data-testid={`carousel-cat-${cat.id}`}
-                className={`group relative flex-shrink-0 w-44 sm:w-52 h-32 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
-                  isSelected
-                    ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
-                    : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
-                }`}
-                onClick={() =>
-                  handleSelectMainCategory(isSelected ? 'all' : cat.id)
-                }
-              >
+          return (
+            <button
+              type="button"
+              key={cat.id}
+              data-testid={`carousel-cat-${cat.id}`}
+              aria-pressed={isSelected}
+              title={`${cat.name} - ${storesCount} متجر و${prodsCount} منتج`}
+              className={`group min-w-0 h-[92px] sm:h-[104px] rounded-md overflow-hidden snap-start cursor-pointer transition-colors select-none flex flex-col items-center justify-start pt-1 pb-1 ${
+                isSelected
+                  ? 'bg-emerald-50 ring-2 ring-emerald-500'
+                  : 'bg-white hover:bg-slate-50 border border-transparent hover:border-slate-200'
+              }`}
+              onClick={() =>
+                handleSelectMainCategory(isSelected ? 'all' : cat.id)
+              }
+            >
+              <div className="relative h-[68px] sm:h-[80px] w-full flex items-center justify-center">
                 <img
                   src={liveImg}
-                  alt={cat.name}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
+                  alt=""
+                  className="h-[64px] sm:h-[76px] w-[86%] max-w-[132px] object-contain drop-shadow-sm group-hover:scale-[1.04] transition-transform duration-300"
+                  loading="eager"
                   onError={(e) => {
                     const target = e.currentTarget;
                     if (target.src !== DEFAULT_CATEGORY_FALLBACK_IMAGE) {
@@ -1683,50 +1776,56 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     }
                   }}
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-slate-950/20" />
-                <div className="relative z-10 h-full p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md truncate max-w-[110px] ${
-                        isSelected
-                          ? 'bg-amber-400 text-slate-950 font-black'
-                          : 'bg-black/50 text-slate-200 backdrop-blur-sm'
-                      }`}
-                    >
-                      {cat.vendorType === 'craftsman'
-                        ? 'خدمات ومهن'
-                        : 'متاجر تجارية'}
-                    </span>
-                    <button
-                      type="button"
-                      title="استعراض سريع لمنتجات القسم"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCategoryModalMainId(cat.id);
-                      }}
-                      className="p-1 rounded-md bg-white/20 hover:bg-amber-400 hover:text-slate-950 text-white transition-colors cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors truncate">
-                      {cat.name}
-                    </h4>
-                    <div className="flex items-center justify-between text-[11px] text-slate-300 font-mono-num mt-1">
-                      <span>{storesCount} متجر</span>
-                      <span>·</span>
-                      <span>{prodsCount} منتج</span>
-                    </div>
-                  </div>
-                </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <span className="w-full px-1 text-[12px] sm:text-[14px] font-bold text-slate-900 leading-tight truncate">
+                {cat.name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
+      {selectedMainCategoryId !== 'all' && activeSubCategories.length > 0 && (
+        <div className="mt-3 pt-3 border-t border-slate-700/70">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            <button
+              type="button"
+              onClick={() => handleSelectSubCategory('all')}
+              aria-pressed={selectedSubCategoryId === 'all'}
+              className={`h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                selectedSubCategoryId === 'all'
+                  ? 'bg-amber-400 text-slate-950 border-amber-300'
+                  : 'bg-slate-800/80 text-slate-200 border-slate-600/70 hover:bg-slate-700'
+              }`}
+            >
+              كل تصنيفات {selectedMainCategoryObj?.name || 'القسم'}
+            </button>
+            {activeSubCategories.map((subCategory) => {
+              const isSelected = selectedSubCategoryId === subCategory.id;
+              return (
+                <button
+                  key={subCategory.id}
+                  type="button"
+                  onClick={() => handleSelectSubCategory(subCategory.id)}
+                  aria-pressed={isSelected}
+                  className={`h-9 px-3 rounded-lg border text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isSelected
+                      ? 'bg-amber-400 text-slate-950 border-amber-300'
+                      : 'bg-slate-800/80 text-slate-200 border-slate-600/70 hover:bg-slate-700'
+                  }`}
+                >
+                  {subCategory.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+
+  const storesSectionContent = (
+    <div id="storefront-stores-section" className="space-y-5 scroll-mt-36">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-[#121619]">
@@ -1781,7 +1880,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               stats && stats.totalCount > 0 ? stats.averageRating : store.rating;
             const reviewsCount = stats?.totalCount || 0;
             const roleLabel =
-              store.vendorType === 'craftsman' ? 'خدمات عامة وصيانة' : 'متجر';
+              store.vendorType === 'craftsman' ? 'خدمات مهنية' : 'متجر';
             return (
               <article
                 key={store.id}
@@ -1854,7 +1953,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
                   <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between gap-2 text-[11px] sm:text-xs font-mono-num text-[#4B5563]">
                     <span className="font-semibold text-[#121619]">
-                      ★ {effectiveRating.toFixed(1)}
+                      ★ {Number(effectiveRating ?? 0).toFixed(1)}
                       {reviewsCount > 0 ? ` (${reviewsCount})` : ''}
                     </span>
                     <span className="text-[#0E7C5B] font-semibold">
@@ -1877,6 +1976,78 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   return (
     <div className="pb-16">
+      {orderConfirmation && (
+        <section
+          aria-label="تأكيد إنشاء الطلب"
+          className="mx-3 sm:mx-6 mt-3 sm:mt-4 max-w-[1320px] xl:mx-auto bg-emerald-50 border border-emerald-300 rounded-2xl p-4 sm:p-5 text-[#121619]"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-2">
+              <div className="text-sm sm:text-base font-extrabold text-[#0B6449]">
+                تم تأكيد طلبك بنجاح
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5563]">
+                <span>رقم الطلب: <strong className="font-mono-num text-[#121619]">{orderConfirmation.trackingCode}</strong></span>
+                <span>المتجر: <strong>{orderConfirmation.storeName}</strong></span>
+                <span>الإجمالي: <strong className="font-mono-num text-[#0B6449]">{fmtPrice(orderConfirmation.financials.totalCustomerPayable)}</strong></span>
+              </div>
+              <p className="text-xs leading-relaxed text-[#4B5563]">
+                الوجهة: {orderConfirmation.dropoffGovernorate}، {orderConfirmation.dropoffDistrict} — {orderConfirmation.dropoffAddress}
+              </p>
+              {orderConfirmation.items.length > 0 && (
+                <div className="rounded-lg border border-emerald-200 bg-white/70 p-2.5">
+                  <div className="mb-1 text-[11px] font-bold text-[#4B5563]">المنتجات المطلوبة</div>
+                  <div className="space-y-1 text-xs">
+                    {orderConfirmation.items.map((item) => (
+                      <div key={item.productId} className="flex items-center justify-between gap-3">
+                        <span className="min-w-0 truncate">{item.title} × {item.qty}</span>
+                        <span className="shrink-0 font-mono-num font-bold text-[#0B6449]">
+                          {fmtPrice(item.unitPrice * item.qty)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="text-xs leading-relaxed text-[#4B5563]">
+                الخطوة التالية: تابع حالة الطلب والتجار والموعد المتوقع من صفحة تتبع الطلبات.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOrderConfirmation(null)}
+              aria-label="إغلاق تأكيد الطلب"
+              className="w-9 h-9 shrink-0 flex items-center justify-center rounded-lg border border-emerald-300 bg-white text-[#4B5563] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {onNavigateSection && (
+            <button
+              type="button"
+              onClick={() => onNavigateSection('tracking')}
+              className="mt-3 h-10 px-4 rounded-lg bg-[#0E7C5B] text-white text-xs font-bold cursor-pointer"
+            >
+              تتبع الطلب الآن
+            </button>
+          )}
+        </section>
+      )}
+      {/* Top Animated Categories & Activities Image Carousel */}
+      {!activeStoreId && (
+        <div
+          className="border-b"
+          style={{
+            backgroundColor: marketPalette.heroBg,
+            borderColor: marketPalette.borderColor,
+          }}
+        >
+          <div className="max-w-[1320px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-3 sm:pb-4">
+            {categoriesCarouselBanner}
+          </div>
+        </div>
+      )}
+
       {/* Clean Sticky Utility Bar: Search, Currency Switcher, Hidden Options Menu & Cart */}
       <section
         aria-label="شريط البحث والعملة والخيارات"
@@ -1887,11 +2058,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           borderColor: marketPalette.borderColor,
         }}
       >
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 flex items-center gap-2">
-          <div className="relative flex-1 min-w-[140px]">
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-6 flex flex-wrap sm:flex-nowrap items-center gap-2">
+          <div className="relative basis-full sm:basis-auto sm:flex-1 min-w-0 sm:min-w-[220px]">
             <Search
-              className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none opacity-75"
-              style={{ color: marketPalette.heroSubtext }}
+              className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: marketPalette.ctaBg }}
             />
             <label htmlFor="store-search" className="sr-only">
               ابحث عن متجر أو خدمة أو منتج
@@ -1901,14 +2072,33 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث عن متجر أو خدمة..."
-              className="w-full h-9 pr-9 pl-7 text-xs sm:text-[13px] rounded-lg border focus:outline-none"
+              placeholder="ابحث عن منتج أو متجر أو خدمة"
+              aria-describedby="store-search-scope"
+              className="w-full h-11 pr-10 pl-20 text-sm sm:text-[15px] rounded-xl border-2 font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-400/60"
               style={{
-                backgroundColor: marketPalette.secondaryBtnBg,
-                color: marketPalette.heroText,
-                borderColor: marketPalette.secondaryBtnBorder,
+                backgroundColor: '#FFFFFF',
+                color: '#121619',
+                borderColor: searchQuery ? marketPalette.ctaBg : '#D1CEC5',
               }}
             />
+            {searchQuery && (
+              <span
+                id="store-search-scope"
+                className="absolute left-9 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#0E7C5B] whitespace-nowrap"
+              >
+                {activeStoreId
+                  ? `${displayedProducts.length} نتيجة`
+                  : `${filteredStores.length} متجر`}
+              </span>
+            )}
+            {!searchQuery && (
+              <span
+                id="store-search-scope"
+                className="sr-only"
+              >
+                البحث يشمل أسماء المنتجات والمتاجر والفئات والوصف
+              </span>
+            )}
             {searchQuery && (
               <button
                 type="button"
@@ -1922,7 +2112,30 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             )}
           </div>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex-1 sm:flex-none">
+            <label htmlFor="product-sort" className="sr-only">
+              ترتيب نتائج المنتجات
+            </label>
+            <select
+              id="product-sort"
+              aria-label="ترتيب نتائج المنتجات"
+              value={productSortMode}
+              onChange={(e) => setProductSortMode(e.target.value as 'default' | 'priceAsc' | 'priceDesc' | 'inStock')}
+              className="h-9 w-full sm:w-auto px-2.5 text-xs font-bold rounded-lg border cursor-pointer"
+              style={{
+                backgroundColor: marketPalette.secondaryBtnBg,
+                color: marketPalette.heroText,
+                borderColor: marketPalette.secondaryBtnBorder,
+              }}
+            >
+              <option value="default" className="text-[#121619] bg-white">ترتيب افتراضي</option>
+              <option value="priceAsc" className="text-[#121619] bg-white">السعر: الأقل أولاً</option>
+              <option value="priceDesc" className="text-[#121619] bg-white">السعر: الأعلى أولاً</option>
+              <option value="inStock" className="text-[#121619] bg-white">المتوفر أولاً</option>
+            </select>
+          </div>
+
+          <div className="shrink-0 flex-1 sm:flex-none">
             <label htmlFor="currency-switcher" className="sr-only">
               اختيار العملة
             </label>
@@ -1959,12 +2172,30 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </div>
           </div>
 
+          {sortMode !== 'default' && (
+            <button
+              type="button"
+              data-testid="reset-active-sort"
+              onClick={() => setSortMode('default')}
+              aria-label="إعادة ضبط الفرز"
+              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+              style={{
+                backgroundColor: marketPalette.secondaryBtnBg,
+                color: marketPalette.ctaBg,
+                borderColor: marketPalette.ctaBg,
+              }}
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">إعادة ضبط الفرز</span>
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="hidden-options-toggle"
             onClick={() => setOptionsDrawerOpen(true)}
             aria-label="القائمة والخيارات المخفية"
-            className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-3 h-9 flex-1 sm:flex-none rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
             style={
               activeStoreFilterCount > 0
                 ? {
@@ -1989,6 +2220,34 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           </button>
 
         </div>
+
+        {sortMode !== 'default' && (
+          <div className="max-w-[1320px] mx-auto px-3 sm:px-6 pt-2 flex items-center gap-2 justify-start">
+            <button
+              type="button"
+              data-testid="active-sort-filter"
+              onClick={() => setOptionsDrawerOpen(true)}
+              className="inline-flex items-center gap-2 h-8 px-3 rounded-full border text-xs font-bold cursor-pointer transition-colors"
+              style={{
+                backgroundColor: marketPalette.ctaBg,
+                color: marketPalette.ctaText,
+                borderColor: marketPalette.ctaBg,
+              }}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>فرز مفعل:</span>
+              <span>
+                {sortMode === 'rating'
+                  ? 'الأعلى تقييماً'
+                  : sortMode === 'fast_delivery'
+                    ? 'الأسرع توصيلاً'
+                    : sortMode === 'verified'
+                      ? 'المتاجر الموثقة'
+                      : 'الافتراضي'}
+              </span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Section 1: Dynamic Admin-Configured Storefront Hero (General Market only) */}
@@ -2028,6 +2287,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       · {stat.label}
                     </span>
                   ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('categories-carousel-banner')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="h-11 px-4 rounded-xl text-xs font-bold text-white cursor-pointer"
+                    style={{ backgroundColor: marketPalette.ctaBg }}
+                  >
+                    تصفح التصنيفات
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('store-search')?.focus()}
+                    className="h-11 px-4 rounded-xl text-xs font-bold border cursor-pointer"
+                    style={{ backgroundColor: marketPalette.secondaryBtnBg, color: marketPalette.heroText, borderColor: marketPalette.secondaryBtnBorder }}
+                  >
+                    ابحث عن منتج
+                  </button>
                 </div>
               </div>
               {!brokenImages['hero'] && (
@@ -2106,6 +2383,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       </div>
                     ))}
                   </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('categories-carousel-banner')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                      className="h-11 px-4 rounded-xl text-xs sm:text-sm font-bold text-white cursor-pointer"
+                      style={{ backgroundColor: marketPalette.ctaBg }}
+                    >
+                      تصفح التصنيفات
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('store-search')?.focus()}
+                      className="h-11 px-4 rounded-xl text-xs sm:text-sm font-bold border cursor-pointer"
+                      style={{ backgroundColor: marketPalette.secondaryBtnBg, color: marketPalette.heroText, borderColor: marketPalette.secondaryBtnBorder }}
+                    >
+                      ابحث عن منتج
+                    </button>
+                  </div>
                 </div>
 
                 <div
@@ -2157,22 +2452,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       )}
 
       <div className="space-y-6 sm:space-y-8 pt-6 sm:pt-8">
+        <GrowthOffersAndLoyaltyBar
+          isAuthenticated={Boolean(currentUser)}
+          governorate={selectedGov !== 'all' ? selectedGov : currentUser?.governorate}
+          onSelectSearchQuery={(q) => {
+            setSearchQuery(q);
+            document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onApplyCouponCode={(code) => {
+            setShareNote(`تم نسخ كود الخصم ${code} بنجاح — يمكنك استخدامه عند إتمام الطلب.`);
+            window.setTimeout(() => setShareNote(''), 4000);
+          }}
+        />
         <InterfacePromoBanners
           config={config}
           placement="storefront"
           onNavigateSection={onNavigateSection}
+          compact
         />
-
-        {shareNote && (
-          <div className="max-w-[1320px] mx-auto px-4 sm:px-6">
-            <div
-              role="status"
-              className="p-3 bg-[#E6F4EF] border border-[#0E7C5B]/30 text-[#0B6449] text-xs sm:text-sm font-semibold rounded-xl"
-            >
-              {shareNote}
-            </div>
-          </div>
-        )}
 
         {/* Section 2: General Marketplace OR Dedicated Upscale Store */}
         <section
@@ -2277,7 +2574,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           >
                             <span>
                               {activeSelectedStore.vendorType === 'craftsman'
-                                ? 'خدمات عامة وصيانة'
+                                ? 'خدمات مهنية'
                                 : 'متجر معتمد'}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -2286,7 +2583,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono-num">
-                              ★ {effectiveRating.toFixed(1)}
+                              ★ {Number(effectiveRating ?? 0).toFixed(1)}
                               {reviewsCount > 0 ? ` (${reviewsCount})` : ''} · تجهيز {activeSelectedStore.deliveryMinutes} د
                             </span>
                             <span aria-hidden="true">·</span>
@@ -2623,8 +2920,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
                 {displayedProducts.length === 0 ? (
                   <div className="bg-white border border-[#E2DFD7] rounded-2xl p-10 text-center space-y-3">
-                    <p className="text-sm font-medium text-[#121619]">
-                      لا توجد منتجات مطابقة في هذا القسم حالياً.
+                    <p className="text-sm font-bold text-[#121619]">
+                      لم نجد تطابقاً قريباً لهذا البحث.
+                    </p>
+                    <p className="text-xs text-[#4B5563]">
+                      جرّب اسمًا أقصر، تصفح التصنيف، أو امسح نص البحث.
                     </p>
                     <button
                       type="button"
@@ -2634,13 +2934,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       }}
                       className="px-4 py-2 text-xs font-semibold bg-[#0E7C5B] text-white rounded-lg cursor-pointer"
                     >
-                      عرض كل منتجات المتجر
+                      مسح البحث وعرض كل منتجات المتجر
                     </button>
                   </div>
                 ) : (
                   <div
                     data-testid="store-products-grid"
-                    className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
+                    className="grid grid-cols-1 min-[380px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4"
                   >
                     {displayedProducts.map((product) => {
                       const storeClosed = !activeSelectedStore.isOpen;
@@ -2735,7 +3035,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                               <h3 className="text-sm sm:text-[15px] font-bold text-[#121619] line-clamp-1">
                                 {product.title}
                               </h3>
-                              <p className="text-xs text-[#4B5563] line-clamp-2 leading-relaxed">
+                              <p className="hidden sm:line-clamp-2 text-xs text-[#4B5563] leading-relaxed">
                                 {product.description}
                               </p>
                             </div>
@@ -2754,7 +3054,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             </div>
                             {renderProductCartControl(product, storeClosed, ctaBg, {
                               closedLabel: 'المتجر مغلق',
-                              sizeClass: 'px-3.5 py-2 min-h-[38px]',
+                              sizeClass: 'px-3.5 py-2 min-h-[44px]',
                               fullWidthOnMobile: true,
                             })}
                           </div>
@@ -3009,6 +3309,54 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         </div>
       )}
 
+      {policyModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="سياسات الشحن والاسترجاع والخصوصية"
+          onClick={(event) => event.target === event.currentTarget && setPolicyModalOpen(false)}
+          className="fixed inset-0 z-[78] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-xl max-h-[88dvh] overflow-y-auto rounded-2xl border border-[#E2DFD7] bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#E2DFD7] bg-white px-5 py-4">
+              <div>
+                <h2 className="text-base font-extrabold text-[#121619]">الشحن والاسترجاع والخصوصية</h2>
+                <p className="mt-0.5 text-xs text-[#66736C]">راجع حقوقك ووسائل المساعدة قبل التأكيد</p>
+              </div>
+              <button type="button" onClick={() => setPolicyModalOpen(false)} aria-label="إغلاق السياسات" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2DFD7] text-[#121619] cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 p-5 text-sm">
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold text-[#121619]">الشحن والاستلام</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">تظهر رسوم التوصيل والوجهة والموعد المفضل قبل تأكيد الطلب. تأكد من المحافظة والمديرية والعنوان ونقطة المعلم الأقرب.</p>
+              </section>
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold text-[#121619]">فحص الصندوق والاستبدال والاسترجاع</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">افحص الشحنة عند التسليم ولا تسلم رمز الاستلام إلا بعد التأكد من المواصفات والحالة. لطلب الاستبدال أو الاسترجاع، تواصل مع الدعم واربط الطلب برقم تتبع واضح وسبب الطلب.</p>
+              </section>
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold text-[#121619]">الخصوصية وشروط الاستخدام</h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#4B5563]">تستخدم بياناتك لتنفيذ الطلب والتوصيل والتتبع والدعم فقط. لا تشارك رمز الأمان أو رقم الحوالة مع أي جهة غير الرسمية.</p>
+              </section>
+              <section className="rounded-xl border border-[#0E7C5B]/30 bg-[#ECFDF5] p-4">
+                <h3 className="font-bold text-[#0B6449]">خدمة العملاء</h3>
+                <p className="mt-1 text-xs text-[#4B5563]">المساعدة متاحة يوميًا من 8 صباحًا حتى 10 مساءً بحسب جاهزية الفريق.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {config.supportWhatsappNumber && (
+                    <a href={`https://wa.me/${config.supportWhatsappNumber}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0E7C5B] px-3 py-2 text-xs font-bold text-white">محادثة واتساب</a>
+                  )}
+                  {currentUser?.phone && (
+                    <span className="rounded-lg border border-[#0E7C5B] px-3 py-2 text-xs font-bold text-[#0B6449]">رقمك المسجل: {currentUser.phone}</span>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Cart & Enhanced Yemeni Payment Checkout Drawer */}
       {cartOpen && (
         <div
@@ -3018,93 +3366,123 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           onClick={(e) => {
             if (e.target === e.currentTarget) setCartOpen(false);
           }}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex justify-end"
+          className="fixed inset-0 z-50 bg-[#101816]/60 backdrop-blur-sm flex justify-end"
         >
-          <div className="bg-white w-full max-w-lg h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden border-r border-[#E2DFD7] shadow-2xl">
-            <div className="px-5 sm:px-6 py-4 border-b border-[#E2DFD7] flex items-center justify-between gap-3 shrink-0 bg-white">
+          <div className="bg-[#FCFCFA] w-full max-w-xl h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden border-l border-[#D8E3DD] shadow-2xl">
+            <div className="px-5 sm:px-6 py-4 border-b border-[#D8E3DD] flex items-center justify-between gap-3 shrink-0 bg-[#0B6449] text-white">
               <div className="min-w-0">
-                <h2 id="cart-drawer-title" className="text-base sm:text-lg font-bold text-[#121619] truncate">
-                  سلة الطلب وإتمام الدفع الآمن
+                <div className="flex items-center gap-2 mb-1">
+                  <ShoppingBag className="w-4 h-4 text-emerald-200 shrink-0" />
+                  <span className="text-[10px] font-bold text-emerald-100">مراجعة الطلب والدفع</span>
+                </div>
+                <h2 id="cart-drawer-title" className="text-lg sm:text-xl font-extrabold truncate">
+                  سلة الطلب
                 </h2>
                 {cartStore && (
-                  <p className="text-xs text-[#4B5563] mt-0.5 truncate">
-                    الطلب من: {cartStore.name} ({cartStore.governorate} -{' '}
-                    {cartStore.district})
+                  <p className="text-[11px] text-emerald-50/90 mt-1 truncate">
+                    {cartStore.name} · {cartStore.governorate}،{' '}
+                    {cartStore.district}
                   </p>
                 )}
               </div>
+              {cart.length > 0 && (
+                <span className="px-3 py-1.5 rounded-full bg-white/15 border border-white/20 text-xs font-bold whitespace-nowrap">
+                  {totalItemsInCart} {totalItemsInCart === 1 ? 'صنف' : 'أصناف'}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => setCartOpen(false)}
                 aria-label="إغلاق السلة"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#4B5563] hover:bg-[#F7F6F2] shrink-0 cursor-pointer"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-white hover:bg-white/15 shrink-0 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 sm:p-6 space-y-6">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
               {cart.length === 0 ? (
-                <div className="py-12 text-center space-y-3">
-                  <ShoppingBag className="w-10 h-10 text-[#9CA3AF] mx-auto" />
-                  <p className="text-sm font-medium text-[#121619]">
+                <div className="my-8 p-8 text-center space-y-3 bg-white border border-[#E2E9E4] rounded-2xl">
+                  <div className="w-16 h-16 rounded-full bg-[#EAF4EF] flex items-center justify-center mx-auto">
+                    <ShoppingBag className="w-7 h-7 text-[#0E7C5B]" />
+                  </div>
+                  <p className="text-base font-bold text-[#121619]">
                     سلة الطلبات فارغة حالياً
                   </p>
-                  <p className="text-xs text-[#4B5563]">
+                  <p className="text-xs text-[#66736C] leading-relaxed max-w-xs mx-auto">
                     اختر منتجات أو خدمات من المتاجر لإضافتها وحساب رسوم التوصيل تلقائياً.
                   </p>
                 </div>
               ) : (
                 <>
-                  <div className="space-y-3">
+                  <section aria-label="محتويات السلة" className="space-y-2.5">
+                    <div className="flex items-center justify-between pb-1">
+                      <h3 className="text-sm font-extrabold text-[#18231D]">محتويات الطلب</h3>
+                      <span className="text-[11px] text-[#66736C]">عدّل الكمية قبل المتابعة</span>
+                    </div>
                     {cart.map((entry) => (
                       <div
                         key={entry.product.id}
-                        className="flex items-center justify-between gap-3 p-3 bg-[#F7F6F2] border border-[#E2DFD7] rounded-lg"
+                        className="flex items-center gap-3 p-3 bg-white border border-[#E2E9E4] rounded-xl shadow-[0_2px_8px_rgba(16,40,28,0.04)]"
                       >
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-[#121619] truncate">
+                        <img
+                          src={entry.product.image || DEFAULT_CATEGORY_FALLBACK_IMAGE}
+                          alt=""
+                          loading="lazy"
+                          onError={(event) => {
+                            event.currentTarget.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                          }}
+                          className="w-16 h-16 rounded-lg object-cover bg-[#F1F4F1] border border-[#E7ECE8] shrink-0"
+                        />
+                        <div className="flex-1 min-w-0 self-stretch flex flex-col justify-center gap-1">
+                          <div className="text-[13px] font-bold text-[#18231D] leading-snug line-clamp-2">
                             {entry.product.title}
-                            {entry.offerId ? ' (بسعر العرض)' : ''}
                           </div>
-                          <div className="text-xs text-[#4B5563] font-mono-num mt-0.5">
-                            {fmtPrice(entry.effectiveUnitPrice)} × {entry.qty}
+                          <div className="text-[11px] text-[#66736C]">
+                            {entry.offerId && <span className="text-[#0E7C5B] font-semibold">سعر عرض · </span>}
+                            {fmtPrice(entry.effectiveUnitPrice)} / {entry.product.unitLabel || 'وحدة'}
+                          </div>
+                          <div className="text-sm font-extrabold text-[#0B6449] font-mono-num">
+                            {fmtPrice(entry.effectiveUnitPrice * entry.qty)}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex flex-col items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 rounded-lg bg-[#F4F7F4] p-1 border border-[#E7ECE8]">
                           <button
                             type="button"
                             onClick={() => updateCartQty(entry.product.id, -1)}
                             aria-label={`إنقاص كمية ${entry.product.title}`}
-                            className="p-1.5 bg-white border border-[#E2DFD7] rounded hover:bg-[#ECEAE3] cursor-pointer"
+                            className="w-8 h-8 flex items-center justify-center bg-white border border-[#DFE7E1] rounded-md hover:bg-[#EAF4EF] cursor-pointer"
                           >
-                            <Minus className="w-3.5 h-3.5" />
+                            <Minus className="w-3.5 h-3.5 text-[#34443A]" />
                           </button>
-                          <span className="w-6 text-center text-xs font-bold font-mono-num">
+                          <span className="w-7 text-center text-sm font-bold font-mono-num text-[#18231D]">
                             {entry.qty}
                           </span>
                           <button
                             type="button"
                             onClick={() => updateCartQty(entry.product.id, 1)}
                             aria-label={`زيادة كمية ${entry.product.title}`}
-                            className="p-1.5 bg-white border border-[#E2DFD7] rounded hover:bg-[#ECEAE3] cursor-pointer"
+                            className="w-8 h-8 flex items-center justify-center bg-white border border-[#DFE7E1] rounded-md hover:bg-[#EAF4EF] cursor-pointer"
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            <Plus className="w-3.5 h-3.5 text-[#0E7C5B]" />
                           </button>
+                          </div>
                           <button
                             type="button"
                             onClick={() =>
                               updateCartQty(entry.product.id, -entry.qty)
                             }
                             aria-label={`حذف ${entry.product.title}`}
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-[#A13D32] hover:bg-red-50 rounded-md cursor-pointer"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3 h-3" />
+                            <span>حذف</span>
                           </button>
                         </div>
                       </div>
                     ))}
-                  </div>
+                  </section>
 
                   <form
                     id="checkout-form"
@@ -3405,6 +3783,29 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       </label>
                     )}
 
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#E2DFD7] bg-[#F7F6F2] px-3 py-2 text-[11px] text-[#4B5563]">
+                      <span>قبل التأكيد:</span>
+                      {onNavigateSection && (
+                        <button type="button" onClick={() => onNavigateSection('tracking')} className="font-bold text-[#0E7C5B] underline cursor-pointer">
+                          الشحن والاستلام والتتبع
+                        </button>
+                      )}
+                      <span className="text-[#9CA3AF]">·</span>
+                      <button type="button" onClick={() => setPolicyModalOpen(true)} className="font-bold text-[#0E7C5B] underline cursor-pointer">
+                        السياسات والاسترجاع
+                      </button>
+                      <span className="text-[#9CA3AF]">·</span>
+                      {config.supportWhatsappNumber ? (
+                        <a href={`https://wa.me/${config.supportWhatsappNumber}`} target="_blank" rel="noopener noreferrer" className="font-bold text-[#0E7C5B] underline">
+                          التواصل والدعم
+                        </a>
+                      ) : (
+                        <button type="button" onClick={() => setPolicyModalOpen(true)} className="font-bold text-[#0E7C5B] underline cursor-pointer">
+                          التواصل والدعم
+                        </button>
+                      )}
+                    </div>
+
                     {!payFromWallet && paymentMethod !== 'cod' && (
                       <div className="p-3 bg-[#F7F6F2] border border-[#E2DFD7] rounded-lg space-y-2">
                         {(() => {
@@ -3526,12 +3927,24 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </div>
 
             {cart.length > 0 && (
-              <div className="px-5 sm:px-6 py-4 border-t border-[#E2DFD7] bg-white shrink-0">
+              <div className="px-4 sm:px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-[#D8E3DD] bg-white shrink-0 shadow-[0_-8px_24px_rgba(16,40,28,0.06)]">
+                <div className="flex items-center justify-between gap-3 mb-3">
+                  <div>
+                    <div className="text-[11px] text-[#66736C]">الإجمالي مع التوصيل</div>
+                    <div className="text-xl font-black text-[#0B6449] font-mono-num">
+                      {fmtPrice(financialsPreview.totalCustomerPayable)}
+                    </div>
+                  </div>
+                  <div className="text-left text-[10px] text-[#66736C]">
+                    <div>{totalItemsInCart} قطعة</div>
+                    <div>الدفع الآمن عبر كنز اليمن</div>
+                  </div>
+                </div>
                 <button
                   type="submit"
                   form="checkout-form"
                   disabled={submitting}
-                  className="w-full py-3 bg-[#0E7C5B] text-white text-sm font-bold rounded-lg hover:bg-[#0B6449] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full min-h-12 py-3 bg-[#0B6449] text-white text-sm font-bold rounded-xl hover:bg-[#084E39] transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-sm"
                 >
                   <Wallet className="w-4 h-4" />
                   <span>
@@ -3927,6 +4340,17 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     className="w-full pr-9 pl-3 py-2 text-xs sm:text-sm bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl"
                   />
                 </div>
+                <select
+                  aria-label="ترتيب منتجات القسم"
+                  value={productSortMode}
+                  onChange={(e) => setProductSortMode(e.target.value as 'default' | 'priceAsc' | 'priceDesc' | 'inStock')}
+                  className="px-3 py-2 text-xs font-semibold bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl"
+                >
+                  <option value="default">ترتيب افتراضي</option>
+                  <option value="priceAsc">السعر: الأقل أولاً</option>
+                  <option value="priceDesc">السعر: الأعلى أولاً</option>
+                  <option value="inStock">المتوفر أولاً</option>
+                </select>
                 {modalAvailableStores.length > 1 && (
                   <select
                     aria-label="تصفية حسب المتجر داخل القسم"
@@ -4385,6 +4809,32 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     {quickViewProduct.description || 'لا يوجد وصف تفصيلي إضافي لهذا الصنف.'}
                   </div>
 
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-lg border border-[#E2DFD7] bg-white">
+                      <span className="block text-[#6B7280] mb-0.5">التوفر</span>
+                      <strong className={quickViewProduct.inStock ? 'text-[#0E7C5B]' : 'text-red-700'}>
+                        {quickViewProduct.inStock
+                          ? quickViewProduct.stockQty != null
+                            ? `${quickViewProduct.stockQty} متوفرة حالياً`
+                            : 'متوفر للطلب'
+                          : 'غير متوفر حالياً'}
+                      </strong>
+                    </div>
+                    <div className="p-2.5 rounded-lg border border-[#E2DFD7] bg-white">
+                      <span className="block text-[#6B7280] mb-0.5">الضمان والإرجاع</span>
+                      <strong className="text-[#121619]">
+                        {quickViewProduct.warrantyIncluded ? 'ضمان مشمول' : 'راجع سياسة المتجر'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {quickViewProduct.estimatedDurationMinutes != null && (
+                    <div className="text-[11px] text-[#4B5563] flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                      <span>المدة المتوقعة: {quickViewProduct.estimatedDurationMinutes} دقيقة</span>
+                    </div>
+                  )}
+
                   {/* Cart Controls inside Quick View */}
                   <div className="pt-2 border-t border-[#E2DFD7] space-y-3">
                     <div className="flex items-center justify-between gap-3">
@@ -4575,22 +5025,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         }}
         onClose={() => setQuickReviewTarget(null)}
       />
-      {/* Floating Small Animated Cart Button at Bottom Right */}
-      <div className="fixed bottom-20 right-4 sm:right-6 z-40 flex items-center">
+      {/* Floating Cart Button anchored inside the main viewport (never covers right sidebar) */}
+      <div className="fixed bottom-[78px] lg:bottom-5 right-3 sm:right-5 lg:right-[276px] z-30 flex items-center">
         <button
           type="button"
           onClick={() => setCartOpen(true)}
           aria-label="سلة الطلبات العائمة"
           data-testid="floating-cart-btn"
-          className="group relative inline-flex items-center gap-1.5 px-3 py-2 bg-[#121619] hover:bg-[#1E252A] text-white rounded-full shadow-xl border border-[#D4A459] transition-all duration-300 hover:scale-105 cursor-pointer backdrop-blur-md"
+          className="group relative inline-flex items-center gap-2 px-4 min-h-[44px] bg-[#121619] hover:bg-[#1E252A] text-white rounded-2xl shadow-xl border border-amber-300/60 transition-transform duration-150 active:scale-[0.98] cursor-pointer"
           style={{ backgroundColor: marketPalette.ctaBg || '#0E7C5B' }}
         >
-          <ShoppingBag className="w-4 h-4 animate-bounce shrink-0" />
-          <span className="text-[11px] font-black font-mono-num">
+          <ShoppingBag className="w-4 h-4 shrink-0" />
+          <span className="text-xs font-bold font-mono-num whitespace-nowrap">
             السلة ({totalItemsInCart})
           </span>
           {totalItemsInCart > 0 && (
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-black text-[10px] font-black font-mono-num flex items-center justify-center shadow-xs animate-pulse">
+            <span className="min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-black text-[11px] font-black font-mono-num flex items-center justify-center shadow-xs">
               {totalItemsInCart}
             </span>
           )}

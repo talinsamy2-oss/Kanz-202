@@ -34,6 +34,7 @@ import type {
   YemenGovernorate,
   SupportedCurrencyCode,
 } from '../types/platform';
+import { notifySystem } from '../utils/systemNotifications';
 import {
   DIRECT_TRANSPORT_STATUS_LABELS,
   TRANSPORT_SCOPE_LABELS,
@@ -267,6 +268,10 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
   );
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (successMsg) notifySystem(successMsg, 'success');
+  }, [successMsg]);
   const [requestFilter, setRequestFilter] = useState<
     'all' | 'open' | 'active' | 'done'
   >('all');
@@ -857,13 +862,6 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-3.5 text-sm flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
-        </div>
-      )}
-
-      {successMsg && (
-        <div className="bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] rounded-xl p-3.5 text-sm flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>{successMsg}</span>
         </div>
       )}
 

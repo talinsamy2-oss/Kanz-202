@@ -35,6 +35,7 @@ import type {
   YemenGovernorate,
   SupportedCurrencyCode,
 } from '../types/platform';
+import { notifySystem } from '../utils/systemNotifications';
 import {
   HARAJ_CATEGORY_LABELS,
   HARAJ_CONDITION_LABELS,
@@ -316,6 +317,10 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    if (feedback) notifySystem(feedback, 'success');
+  }, [feedback]);
 
   const visibleListings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -862,12 +867,6 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
           compact
         />
 
-        {feedback && (
-          <div className="bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] rounded-xl p-3.5 text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-        )}
       {/* Listings View (Admin + Visitor Controlled) */}
       {visibleListings.length === 0 ? (
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-10 text-center space-y-3">
@@ -1063,20 +1062,18 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                 </div>
               </div>
 
-              <div className="px-4 pb-4 pt-2 border-t border-[#E2DFD7] flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-base font-bold font-mono-num tabular-nums text-[#0E7C5B]">
+              <div className="px-4 pb-4 pt-2.5 border-t border-[#E2DFD7] flex flex-col gap-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-base font-bold font-mono-num tabular-nums text-[#0E7C5B] whitespace-nowrap">
                     {formatYER(item.price)}
                   </div>
-                  <div className="text-[11px] text-[#6B7280]">
-                    {item.negotiable ? 'قابل للتفاوض' : 'سعر نهائي'} ·{' '}
-                    {item.sellerName}
-                  </div>
+                  <span className="text-xs font-bold text-[#0E7C5B] group-hover:underline whitespace-nowrap shrink-0">
+                    التفاصيل ←
+                  </span>
                 </div>
-
-                <span className="text-xs font-bold text-[#0E7C5B] group-hover:underline">
-                  التفاصيل والتفاوض ←
-                </span>
+                <div className="text-[11px] text-[#6B7280] truncate">
+                  {item.negotiable ? 'قابل للتفاوض' : 'سعر نهائي'} · {item.sellerName}
+                </div>
               </div>
             </article>
           ))}
@@ -1295,9 +1292,9 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                     صور السلعة (حتى 4 صور — التقاط بالكاميرا أو رفع من الاستوديو)
                   </span>
                   {formImages.length < 4 && (
-                    <div className="flex items-center gap-2">
-                      <label className="text-xs font-bold text-white bg-[#0E7C5B] hover:bg-[#0B6449] px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer min-h-[36px] transition-colors">
-                        <Camera className="w-4 h-4" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="text-xs font-bold text-white bg-[#0E7C5B] hover:bg-[#0B6449] px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer min-h-[44px] transition-colors whitespace-nowrap">
+                        <Camera className="w-4 h-4 shrink-0" />
                         <span>تصوير بالكاميرا</span>
                         <input
                           type="file"
@@ -1307,8 +1304,8 @@ export const HarajMarketplaceView: React.FC<HarajMarketplaceViewProps> = ({
                           className="hidden"
                         />
                       </label>
-                      <label className="text-xs font-bold text-[#121619] bg-[#F7F6F2] hover:bg-[#ECEAE3] border border-[#D1CEC5] px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5 cursor-pointer min-h-[36px] transition-colors">
-                        <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
+                      <label className="text-xs font-bold text-[#121619] bg-[#F7F6F2] hover:bg-[#ECEAE3] border border-[#D1CEC5] px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer min-h-[44px] transition-colors whitespace-nowrap">
+                        <ImagePlus className="w-4 h-4 text-[#0E7C5B] shrink-0" />
                         <span>من الاستوديو</span>
                         <input
                           type="file"

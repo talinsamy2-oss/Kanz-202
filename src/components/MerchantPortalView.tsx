@@ -684,34 +684,39 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
   return (
     <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-8 space-y-6" dir="rtl">
       {/* Header: Clean Store Name, Currency & Actions */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-xs">
-        <div className="space-y-1.5">
-          <div className="text-xs font-semibold text-[#0E7C5B] flex items-center gap-2">
-            <span>بوابة المتجر والمخزون · {activeTypeMeta.labelAr}</span>
-            <span className="font-mono-num px-2 py-0.5 rounded-full bg-emerald-50 text-[#065F46] text-[11px] font-bold">
-              عمولة المنصة {rate}%
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#121619] flex items-center gap-2">
-            <span>{activeStore.name}</span>
-            {activeStore.verified && (
-              <span title="متجر موثق رسمياً">
-                <ShieldCheck className="w-6 h-6 text-[#0E7C5B]" />
+      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-5 sm:p-6 flex flex-col gap-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="space-y-1.5 min-w-0">
+            <div className="text-xs font-semibold text-[#0E7C5B] flex flex-wrap items-center gap-2">
+              <span className="whitespace-nowrap">بوابة المتجر والمخزون · {activeTypeMeta.labelAr}</span>
+              <span className="font-mono-num px-2.5 py-0.5 rounded-md bg-emerald-50 text-[#065F46] text-[11px] font-bold whitespace-nowrap shrink-0">
+                عمولة المنصة {rate}%
               </span>
-            )}
-          </h1>
-          <p className="text-xs sm:text-sm text-[#4B5563]">
-            {activeStore.governorate} · {activeStore.district} ·{' '}
-            <span className={activeStore.isOpen ? 'text-[#0E7C5B] font-bold' : 'text-red-600 font-bold'}>
-              {activeStore.isOpen ? 'مفتوح لاستقبال الطلبات' : 'مغلق مؤقتاً'}
-            </span>{' '}
-            · زمن التجهيز: <span className="font-mono-num font-semibold">{activeStore.deliveryMinutes} د</span>
-            {activeStore.tagline ? ` · «${activeStore.tagline}»` : ''}
-          </p>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#121619] flex items-center gap-2">
+              <span>{activeStore.name}</span>
+              {activeStore.verified && (
+                <span title="متجر موثق رسمياً" className="shrink-0">
+                  <ShieldCheck className="w-6 h-6 text-[#0E7C5B]" />
+                </span>
+              )}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#4B5563]">
+              {activeStore.governorate} · {activeStore.district} ·{' '}
+              <span className={activeStore.isOpen ? 'text-[#0E7C5B] font-bold' : 'text-red-600 font-bold'}>
+                {activeStore.isOpen ? 'مفتوح لاستقبال الطلبات' : 'مغلق مؤقتاً'}
+              </span>{' '}
+              · زمن التجهيز:{' '}
+              <span className="font-mono-num font-semibold">
+                {activeStore.deliveryMinutes ?? 30} دقيقة
+              </span>
+              {activeStore.tagline ? ` · «${activeStore.tagline}»` : ''}
+            </p>
+          </div>
         </div>
 
         {/* Header Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#E2DFD7]">
           {onChangeCurrency && enabledCurrencies.length > 1 && (
             <select
               aria-label="عملة العرض للتاجر"
@@ -829,12 +834,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           }`}
         >
           <div className="text-[11px] font-bold text-amber-800 flex items-center justify-between gap-1">
-            <span className="truncate">{orderPlan.stageMeta.pending_approval.labelAr}</span>
+            <span className="leading-snug">{orderPlan.stageMeta.pending_approval.labelAr}</span>
             <Clock className="w-3.5 h-3.5 shrink-0" />
           </div>
-          <div className="text-xl font-extrabold text-[#121619] font-mono-num mt-1 flex items-baseline justify-between">
+          <div className="text-xl font-extrabold text-[#121619] font-mono-num mt-1 flex items-baseline justify-between gap-1">
             <span>{orderStageCounters.pendingApproval}</span>
-            <span className="text-[10px] text-amber-700 font-bold">
+            <span className="text-[11px] text-amber-700 font-bold whitespace-nowrap">
               {orderPlan.stageMeta.pending_approval.shortKpiLabelAr}
             </span>
           </div>
@@ -846,14 +851,14 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           className="p-3.5 rounded-2xl border bg-white border-[#E2DFD7] hover:border-orange-300 text-right transition-all cursor-pointer"
         >
           <div className="text-[11px] font-bold text-orange-800 flex items-center justify-between gap-1">
-            <span className="truncate">{orderPlan.stageMeta.in_preparation.labelAr}</span>
+            <span className="leading-snug">{orderPlan.stageMeta.in_preparation.labelAr}</span>
             <span className="text-orange-600 shrink-0">
               {getDepartmentIcon(orderPlan.iconKey, 'w-3.5 h-3.5')}
             </span>
           </div>
-          <div className="text-xl font-extrabold text-orange-900 font-mono-num mt-1 flex items-baseline justify-between">
+          <div className="text-xl font-extrabold text-orange-900 font-mono-num mt-1 flex items-baseline justify-between gap-1">
             <span>{orderStageCounters.inPreparation}</span>
-            <span className="text-[10px] text-orange-700">
+            <span className="text-[11px] text-orange-700 whitespace-nowrap">
               {orderPlan.stageMeta.in_preparation.shortKpiLabelAr}
             </span>
           </div>
@@ -865,12 +870,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           className="p-3.5 rounded-2xl border bg-white border-[#E2DFD7] hover:border-blue-300 text-right transition-all cursor-pointer"
         >
           <div className="text-[11px] font-bold text-blue-800 flex items-center justify-between gap-1">
-            <span className="truncate">{orderPlan.stageMeta.ready_for_pickup.labelAr}</span>
+            <span className="leading-snug">{orderPlan.stageMeta.ready_for_pickup.labelAr}</span>
             <PackageCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
           </div>
-          <div className="text-xl font-extrabold text-blue-900 font-mono-num mt-1 flex items-baseline justify-between">
+          <div className="text-xl font-extrabold text-blue-900 font-mono-num mt-1 flex items-baseline justify-between gap-1">
             <span>{orderStageCounters.readyForPickup}</span>
-            <span className="text-[10px] text-blue-700">
+            <span className="text-[11px] text-blue-700 whitespace-nowrap">
               {orderPlan.stageMeta.ready_for_pickup.shortKpiLabelAr}
             </span>
           </div>
@@ -882,12 +887,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           className="p-3.5 rounded-2xl border bg-white border-[#E2DFD7] hover:border-indigo-300 text-right transition-all cursor-pointer"
         >
           <div className="text-[11px] font-bold text-indigo-800 flex items-center justify-between gap-1">
-            <span className="truncate">{orderPlan.stageMeta.with_driver.labelAr}</span>
+            <span className="leading-snug">{orderPlan.stageMeta.with_driver.labelAr}</span>
             <Bike className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
           </div>
-          <div className="text-xl font-extrabold text-indigo-900 font-mono-num mt-1 flex items-baseline justify-between">
+          <div className="text-xl font-extrabold text-indigo-900 font-mono-num mt-1 flex items-baseline justify-between gap-1">
             <span>{orderStageCounters.withDriver}</span>
-            <span className="text-[10px] text-indigo-700">
+            <span className="text-[11px] text-indigo-700 whitespace-nowrap">
               {orderPlan.stageMeta.with_driver.shortKpiLabelAr}
             </span>
           </div>
@@ -899,12 +904,12 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
           className="p-3.5 rounded-2xl border bg-white border-[#E2DFD7] hover:border-emerald-300 text-right transition-all cursor-pointer"
         >
           <div className="text-[11px] font-bold text-emerald-800 flex items-center justify-between gap-1">
-            <span className="truncate">{orderPlan.stageMeta.delivered.labelAr}</span>
+            <span className="leading-snug">{orderPlan.stageMeta.delivered.labelAr}</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           </div>
-          <div className="text-xl font-extrabold text-emerald-900 font-mono-num mt-1 flex items-baseline justify-between">
+          <div className="text-xl font-extrabold text-emerald-900 font-mono-num mt-1 flex items-baseline justify-between gap-1">
             <span>{orderStageCounters.delivered}</span>
-            <span className="text-[10px] text-emerald-700">
+            <span className="text-[11px] text-emerald-700 whitespace-nowrap">
               {orderPlan.stageMeta.delivered.shortKpiLabelAr}
             </span>
           </div>
@@ -1486,7 +1491,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                               onClick={() =>
                                 onUpdateProduct(p.id, { inStock: !p.inStock })
                               }
-                              className="px-2.5 py-1 text-xs border border-[#D1CEC5] rounded-lg hover:bg-[#F7F6F2] cursor-pointer"
+                              className="min-h-[40px] px-3 py-1.5 text-xs font-semibold border border-[#D1CEC5] rounded-lg hover:bg-[#F7F6F2] whitespace-nowrap cursor-pointer"
                             >
                               {p.inStock ? 'إيقاف مؤقت' : 'تفعيل'}
                             </button>
@@ -1501,7 +1506,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                                 setEditProdDesc(p.description || '');
                                 setEditProdImage(p.image || '');
                               }}
-                              className="p-1.5 text-[#4B5563] hover:text-[#121619] cursor-pointer"
+                              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[#4B5563] hover:text-[#121619] hover:bg-[#F7F6F2] rounded-lg cursor-pointer"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -1509,7 +1514,7 @@ export const MerchantPortalView: React.FC<MerchantPortalViewProps> = ({
                               type="button"
                               aria-label={`حذف ${p.title}`}
                               onClick={() => onDeleteProduct(p.id)}
-                              className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                              className="min-h-[40px] min-w-[40px] flex items-center justify-center text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>

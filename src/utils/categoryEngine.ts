@@ -51,6 +51,17 @@ const BUILTIN_CATEGORY_IMAGE_BY_ID: Record<string, string> = {
   'cat-honey-food': '/src/assets/images/store_sidr_honey_1794956799738.jpg',
   'cat-crafts': '/src/assets/images/store_tech_craft_1794956799799.jpg',
   'cat-electronics': '/src/assets/images/haraj_solar_inverter_1795634364843.jpg',
+  'cat-computers': '/src/assets/images/haraj_laptop_pro_1795634363580.jpg',
+  'cat-accessories': '/src/assets/images/haraj_laptop_pro_1795634363580.jpg',
+  'cat-mobile': '/src/assets/images/haraj_laptop_pro_1795634363580.jpg',
+  'cat-home-kitchen': '/src/assets/images/haraj_wooden_sofa_1795634362983.jpg',
+  'cat-kids': '/src/assets/images/store_tech_craft_1794956799799.jpg',
+  'cat-gaming': '/src/assets/images/haraj_laptop_pro_1795634363580.jpg',
+  'cat-headphones': '/src/assets/images/haraj_solar_inverter_1795634364843.jpg',
+  'cat-cars': '/src/assets/images/haraj_sedan_car_1795634363287.jpg',
+  'cat-sports': '/src/assets/images/hero_yemen_commerce_1794956798825.jpg',
+  'cat-clothing': '/src/assets/images/store_mocha_coffee_1794956799801.jpg',
+  'cat-library': '/src/assets/images/hero_yemen_commerce_1794956798825.jpg',
 };
 
 export interface CategoryTaggedItem {
@@ -70,7 +81,11 @@ export function normalizeCategoryText(value?: string | null): string {
 export function sortCategories(
   categories: PlatformCategory[]
 ): PlatformCategory[] {
-  return [...categories].sort((a, b) => {
+  const uniqueById = new Map<string, PlatformCategory>();
+  for (const category of categories) {
+    if (!uniqueById.has(category.id)) uniqueById.set(category.id, category);
+  }
+  return [...uniqueById.values()].sort((a, b) => {
     const orderDiff = (a.sortOrder ?? 999) - (b.sortOrder ?? 999);
     if (orderDiff !== 0) return orderDiff;
     const nameDiff = a.name.localeCompare(b.name, 'ar');
@@ -89,7 +104,7 @@ export function getMainCategories(
   const { activeOnly = true, vendorType = 'all' } = options;
   return sortCategories(
     categories.filter((c) => {
-      if (c.parentId !== null && c.parentId !== '') return false;
+      if (c.parentId !== null && c.parentId !== undefined && c.parentId !== '') return false;
       if (activeOnly && !c.active) return false;
       if (
         vendorType !== 'all' &&

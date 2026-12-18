@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Mail,
@@ -134,7 +134,8 @@ export const InterfacePromoBanners: React.FC<InterfacePromoBannersProps> = ({
   compact = false,
 }) => {
   const content = mergeSiteContent(config.siteContent);
-  const banners = getBannersForPlacement(content, placement);
+  const allBanners = getBannersForPlacement(content, placement);
+  const banners = allBanners.slice(0, compact ? 1 : 2);
   if (banners.length === 0) return null;
 
   const renderCta = (banner: InterfacePromoBanner, ctaClass: string) => {
@@ -194,7 +195,7 @@ export const InterfacePromoBanners: React.FC<InterfacePromoBannersProps> = ({
       aria-label="إعلانات وعروض الواجهة"
       className={compact ? 'space-y-3' : 'max-w-[1320px] mx-auto px-4 sm:px-6'}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className={`grid grid-cols-1 gap-3 ${compact ? '' : 'lg:grid-cols-2 lg:gap-4'}`}>
         {banners.map((banner) => {
           const styles = BANNER_CARD_STYLES[banner.tone];
           const stylePresetClass =
@@ -287,6 +288,7 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
   config,
   onNavigateSection,
 }) => {
+  const [policyOpen, setPolicyOpen] = useState(false);
   const content = mergeSiteContent(config.siteContent);
   if (!content.showFooter) return null;
 
@@ -321,11 +323,11 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
           <div className="flex flex-wrap md:flex-col gap-2 text-xs">
             {(
               [
-                ['storefront', 'المتاجر والمهن'],
-                ['transport', 'النقل المباشر والشحن'],
-                ['haraj', 'سوق الحراج'],
-                ['real_estate', 'سوق العقارات'],
-                ['tracking', 'تتبع الطلبات'],
+                ['storefront', 'المتاجر والخدمات'],
+                ['transport', 'النقل والتوصيل'],
+                ['haraj', 'بيع وشراء'],
+                ['real_estate', 'العقارات'],
+                ['tracking', 'طلباتي'],
               ] as [AppSection, string][]
             ).map(([sec, label]) =>
               onNavigateSection ? (
@@ -378,11 +380,78 @@ export const SiteFooter: React.FC<SiteFooterProps> = ({
         </div>
       </div>
 
+      <div className="border-t border-white/10 px-4 sm:px-6 py-3.5">
+        <div className="max-w-[1320px] mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-[#CBD5E1]">
+          <button type="button" onClick={() => setPolicyOpen(true)} className="hover:text-white hover:underline cursor-pointer">
+            الشحن والاستلام
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" onClick={() => setPolicyOpen(true)} className="hover:text-white hover:underline cursor-pointer">
+            الاستبدال والاسترجاع
+          </button>
+          <span aria-hidden="true">·</span>
+          <button type="button" onClick={() => setPolicyOpen(true)} className="hover:text-white hover:underline cursor-pointer">
+            الخصوصية وشروط الاستخدام
+          </button>
+          {content.supportPhone && (
+            <>
+              <span aria-hidden="true">·</span>
+              <a href={`tel:${content.supportPhone}`} className="font-bold text-white hover:underline">
+                دعم: {content.supportPhone}
+              </a>
+            </>
+          )}
+        </div>
+      </div>
+
       {content.footerCopyright && (
         <div className="border-t border-white/10 px-4 sm:px-6 py-3.5 text-center text-xs text-[#94A3B8]">
           {content.footerCopyright}
         </div>
       )}
-    </footer>
+      {policyOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="سياسات الشحن والاسترجاع والخصوصية"
+          onClick={(event) => event.target === event.currentTarget && setPolicyOpen(false)}
+          className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto rounded-2xl border border-[#E2DFD7] bg-white text-[#121619] shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-[#E2DFD7] bg-white px-5 py-4">
+              <div>
+                <h2 className="text-base font-extrabold">سياسات الطلب والدعم</h2>
+                <p className="mt-0.5 text-xs text-[#66736C]">شروط واضحة قبل الإتمام وبعد التسليم</p>
+              </div>
+              <button type="button" onClick={() => setPolicyOpen(false)} aria-label="إغلاق السياسات" className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E2DFD7] cursor-pointer">
+                ×
+              </button>
+            </div>
+            <div className="space-y-3 p-5 text-sm leading-relaxed">
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold">الشحن والتسليم</h3>
+                <p className="mt-1 text-xs text-[#4B5563]">تعتمد رسوم التوصيل والموعد المتوقع على محافظة ومقر المتجر ووجهة العميل. يظهر التكلفة النهائية قبل تأكيد الطلب، ويُراجع العنوان ونقطة الاستلام قبل الإرسال.</p>
+              </section>
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold">فحص الصندوق والاستبدال والاسترجاع</h3>
+                <p className="mt-1 text-xs text-[#4B5563]">افحص المنتج عند التسليم عند توفر فحص الصندوق. لا تسلم رمز الاستلام إلا بعد التأكد من الحالة والمواصفات. يبدأ طلب الاستبدال أو الاسترجاع بالتواصل مع الدعم، وتُحدد نتيجة الطلب وفق حالة المنتج وسياسة المتجر.</p>
+              </section>
+              <section className="rounded-xl border border-[#E2DFD7] p-4">
+                <h3 className="font-bold">الخصوصية وشروط الاستخدام</h3>
+                <p className="mt-1 text-xs text-[#4B5563]">تستخدم بيانات التوصيل فقط لتنفيذ الطلب والتواصل بخصوصه وتتبع الشحنة. يرجى إدخال معلومات دقيقة وتجنب مشاركة رموز الأمان إلا مع الكيان المخول عند التسليم.</p>
+              </section>
+              <section className="rounded-xl border border-[#0E7C5B]/30 bg-[#ECFDF5] p-4">
+                <h3 className="font-bold text-[#0B6449]">خدمة العملاء</h3>
+                <p className="mt-1 text-xs text-[#4B5563]">أوقات المساعدة: يوميًا من 8 صباحًا حتى 10 مساءً بحسب جاهزية الفريق.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {content.supportPhone && <a href={`tel:${content.supportPhone}`} className="rounded-lg border border-[#0E7C5B] px-3 py-2 text-xs font-bold text-[#0B6449]">اتصال: {content.supportPhone}</a>}
+                  {content.supportEmail && <a href={`mailto:${content.supportEmail}`} className="rounded-lg border border-[#0E7C5B] px-3 py-2 text-xs font-bold text-[#0B6449]">البريد: {content.supportEmail}</a>}
+                  {config.supportWhatsappNumber && <a href={`https://wa.me/${config.supportWhatsappNumber}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0E7C5B] px-3 py-2 text-xs font-bold text-white">محادثة واتساب</a>}
+                </div>
+              </section>
+            </div>
+          </div>
+        </div>
+      )}    </footer>
   );
 };

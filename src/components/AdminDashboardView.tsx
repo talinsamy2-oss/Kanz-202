@@ -138,6 +138,7 @@ import { PaymentMethodsManagerPanel } from './admin/PaymentMethodsManagerPanel';
 import { AiVoiceControlPanel } from './admin/AiVoiceControlPanel';
 import { PrivateAiLibrariesPanel } from './admin/PrivateAiLibrariesPanel';
 import { VsCodroidSyncPanel } from './admin/VsCodroidSyncPanel';
+import { FinancialReconciliationPanel } from './admin/FinancialReconciliationPanel';
 import { AdminStorageQueuePanel } from './admin/AdminStorageQueuePanel';
 import { ComprehensiveSalesReportPanel } from './business/ComprehensiveSalesReportPanel';
 import { downloadFinancialExcelReport } from '../utils/excelExport';
@@ -163,6 +164,7 @@ type AdminTab =
   | 'categories'
   | 'catalog'
   | 'finance'
+  | 'reconciliation'
   | 'disputes'
   | 'payment_methods'
   | 'locations'
@@ -419,6 +421,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const canManageSiteContent =
     hasPermission(currentUser, 'admin_dashboard') || canCommissions || canCatalog;
 
+  const [storefrontAnalytics, setStorefrontAnalytics] = useState<{
+    events: Record<string, number>;
+    searches: Array<{ query: string; count: number }>;
+    totalEvents: number;
+    lastUpdatedAt: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!hasPermission(currentUser, 'admin_dashboard') && currentUser.role !== 'admin') return;
+    let active = true;
+    fetch('/api/admin/analytics/storefront', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.ok) setStorefrontAnalytics(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
   type AdminTabGroup = 'ops' | 'design' | 'commerce' | 'system';
 
   const ADMIN_GROUP_LABELS: Record<AdminTabGroup, string> = {
@@ -512,6 +535,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         group: 'system',
         icon: <Wallet className="w-4 h-4 shrink-0" />,
         allowed: canFinance,
+      },
+      {
+        id: 'reconciliation',
+        label: 'المطابقة والتسويات',
+        group: 'system',
+        icon: <Scale className="w-4 h-4 shrink-0" />,
+        allowed: canFinance || hasPermission(currentUser, 'admin_dashboard'),
       },
       {
         id: 'disputes',
@@ -609,6 +639,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [saving, setSaving] = useState(false);
   const [statusNote, setStatusNote] = useState('');
   const [errorNote, setErrorNote] = useState('');
+  const [categoryActionError, setCategoryActionError] = useState('');
   const [exportSpec, setExportSpec] = useState<PdfDocumentSpec | null>(null);
   const [rejectingAdId, setRejectingAdId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -731,6 +762,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [newSubCatName, setNewSubCatName] = useState('');
   const [newSubCatOrder, setNewSubCatOrder] = useState('1');
   const [newSubCatDesc, setNewSubCatDesc] = useState('');
+  const [newSubCatImage, setNewSubCatImage] = useState('');
 
   const [categorySearch, setCategorySearch] = useState('');
   const [categoryStatusFilter, setCategoryStatusFilter] = useState<
@@ -750,6 +782,51 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [pendingDeleteCategoryId, setPendingDeleteCategoryId] = useState<
     string | null
   >(null);
+
+  const updateCategorySafely = async (
+    categoryId: string,
+    payload: Partial<PlatformCategory>,
+    successMessage: string
+  ): Promise<boolean> => {
+    if (!onUpdateCategory) return false;
+    setSaving(true);
+    setCategoryActionError('');
+    setErrorNote('');
+    setStatusNote('');
+    try {
+      await onUpdateCategory(categoryId, payload);
+      setStatusNote(successMessage);
+      return true;
+    } catch (err) {
+      setCategoryActionError(
+        err instanceof Error ? err.message : 'تعذر تحديث القسم.'
+      );
+    } finally {
+      setSaving(false);
+    }
+    return false;
+  };
+
+  const deleteCategorySafely = async (
+    categoryId: string,
+    successMessage: string
+  ) => {
+    if (!onDeleteCategory) return;
+    setSaving(true);
+    setErrorNote('');
+    setStatusNote('');
+    try {
+      await onDeleteCategory(categoryId);
+      setPendingDeleteCategoryId(null);
+      setStatusNote(successMessage);
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error ? err.message : 'تعذر حذف القسم.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (
@@ -1316,7 +1393,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       data-admin-fullwidth={adminFullWidth ? 'on' : 'off'}
       className={`${
         adminFullWidth ? 'max-w-full' : 'max-w-[1360px]'
-      } mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 transition-[max-width] duration-200`}
+      } mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 space-y-6 transition-[max-width] duration-200`}
     >
       {/* Admin Header */}
       <div className="flex flex-col gap-4 border-b border-[#E2DFD7] pb-5">
@@ -1439,7 +1516,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 type="button"
                 data-testid="admin-preview-storefront-btn"
                 onClick={onPreviewStorefront}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold border border-[#0E7C5B] bg-[#ECFDF5] text-[#0E7C5B] hover:bg-[#0E7C5B] hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-bold border border-[#0E7C5B] bg-[#ECFDF5] text-[#0E7C5B] hover:bg-[#0E7C5B] hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>معاينة في الواجهة</span>
               </button>
@@ -1607,6 +1684,62 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       {/* TAB 1: Executive Overview */}
       {tab === 'overview' && (
         <div className="space-y-6">
+          {storefrontAnalytics && (
+            <section
+              data-testid="storefront-analytics-overview"
+              className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-[#121619]">قمع تجربة المتجر</h2>
+                  <p className="mt-0.5 text-[11px] text-[#4B5563]">الزيارات والبحث والإضافة والدفع والطلبات خلال آخر 5,000 حدث</p>
+                </div>
+                {storefrontAnalytics.lastUpdatedAt && (
+                  <span className="text-[11px] text-[#4B5563]">آخر حدث: {new Date(storefrontAnalytics.lastUpdatedAt).toLocaleString('ar-YE')}</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                {[
+                  ['storefront_visit', 'زيارات'],
+                  ['search_submit', 'عمليات بحث'],
+                  ['product_view', 'عرض منتج'],
+                  ['add_to_cart', 'إضافة للسلة'],
+                  ['checkout_open', 'فتح الدفع'],
+                  ['order_created', 'طلبات مؤكدة'],
+                ].map(([key, label]) => (
+                  <div key={key} className="rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] p-3">
+                    <div className="text-[11px] text-[#4B5563]">{label}</div>
+                    <div className="mt-1 text-lg font-black font-mono-num text-[#0B6449]">
+                      {storefrontAnalytics.events[key] || 0}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {storefrontAnalytics.searches.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-[#E2DFD7] p-3">
+                    <div className="text-xs font-bold text-[#121619] mb-2">أكثر كلمات البحث</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {storefrontAnalytics.searches.slice(0, 10).map((item) => (
+                        <span key={item.query} className="rounded-lg bg-[#F7F6F2] px-2 py-1 text-[11px] text-[#4B5563]">
+                          {item.query} <strong className="font-mono-num text-[#0B6449]">({item.count})</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#E2DFD7] p-3 text-xs text-[#4B5563] leading-relaxed">
+                    <strong className="block text-[#121619] mb-1">مؤشرات الانسحاب</strong>
+                    الزيارات: {storefrontAnalytics.events.storefront_visit || 0} ·
+                    عمليات بحث بلا وصول؟ راجع الشروط وكلمات عدم التطابق.<br />
+                    السلة إلى الطلب: {storefrontAnalytics.events.checkout_open
+                      ? Math.round(((storefrontAnalytics.events.order_created || 0) / storefrontAnalytics.events.checkout_open) * 100)
+                      : 0}% تقريبًا.
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           {(() => {
             const urgent = buildAdminUrgentTasks({
               users,
@@ -1758,7 +1891,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               className="bg-white border border-[#E2DFD7] hover:border-[#0E7C5B] rounded-xl p-4 text-right transition-colors cursor-pointer"
             >
               <div className="text-[11px] font-semibold text-[#4B5563]">المتاجر والمنتجات</div>
-              <div className="text-lg font-bold font-mono-num text-[#121619] mt-1">
+              <div className="text-[15px] font-bold font-mono-num text-[#121619] mt-1 leading-snug">
                 {stores.length} متجر · {products.length} صنف
               </div>
               <div className="text-[11px] text-[#0E7C5B] font-mono-num mt-0.5">
@@ -1838,19 +1971,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">تحقق واتساب OTP</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">تحقق واتساب</span>
                   <input
                     type="checkbox"
                     checked={config.requireWhatsappOtp}
                     onChange={(e) =>
                       void onSaveConfig({ requireWhatsappOtp: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">اعتماد الإدارة للحسابات</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">اعتماد الإدارة للحسابات</span>
                   <input
                     type="checkbox"
                     checked={config.requireAdminApprovalForAll !== false}
@@ -1859,22 +1992,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         requireAdminApprovalForAll: e.target.checked,
                       })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">الضمان المالي التلقائي Escrow</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">الضمان المالي التلقائي</span>
                   <input
                     type="checkbox"
                     checked={config.escrowAutoHold}
                     onChange={(e) =>
                       void onSaveConfig({ escrowAutoHold: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">الشريط السفلي الافتراضي</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">الشريط السفلي الافتراضي</span>
                   <input
                     type="checkbox"
                     checked={config.siteContent?.defaultBottomNavEnabled !== false}
@@ -1886,7 +2019,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         },
                       })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
               </div>
@@ -3584,6 +3717,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     vendorType: parentObj?.vendorType || 'all',
                     sortOrder: Math.max(1, Number(newSubCatOrder) || 1),
                     description: newSubCatDesc.trim() || undefined,
+                    imageUrl:
+                      sanitizeSafeMediaUrl(newSubCatImage, '') || undefined,
                     active: true,
                   });
                   setStatusNote(
@@ -3591,6 +3726,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   );
                   setNewSubCatName('');
                   setNewSubCatDesc('');
+                  setNewSubCatImage('');
                 } catch (err) {
                   setErrorNote(
                     err instanceof Error
@@ -3684,6 +3820,83 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     placeholder="وصف الأصناف التابعة لهذا الفرع..."
                     className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
                   />
+                </div>
+                <div className="sm:col-span-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-sub-cat-image"
+                      className="text-xs font-semibold text-[#121619] flex items-center gap-1.5"
+                    >
+                      <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
+                      صورة القسم الفرعي (اختياري)
+                    </label>
+                    {newSubCatImage && (
+                      <button
+                        type="button"
+                        onClick={() => setNewSubCatImage('')}
+                        className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                      >
+                        مسح الصورة
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
+                      {sanitizeSafeMediaUrl(newSubCatImage, '') ? (
+                        <img
+                          src={sanitizeSafeMediaUrl(newSubCatImage, '')}
+                          alt="معاينة صورة القسم الفرعي"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <ImagePlus className="w-4 h-4 text-[#6B7280]" />
+                      )}
+                    </div>
+                    <input
+                      id="admin-sub-cat-image"
+                      type="text"
+                      value={newSubCatImage}
+                      onChange={(e) => setNewSubCatImage(e.target.value)}
+                      placeholder="رابط صورة أو ارفع صورة من جهازك"
+                      className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
+                    />
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
+                      <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                      رفع صورة
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            setNewSubCatImage(await compressImageToDataUrl(file, 900, 0.82));
+                          } catch {
+                            setErrorNote('تعذر ضغط أو قراءة ملف الصورة المحدد.');
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto">
+                    {CATEGORY_PRESET_IMAGES.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setNewSubCatImage(preset.url)}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] whitespace-nowrap shrink-0 cursor-pointer ${
+                          newSubCatImage === preset.url
+                            ? 'border-[#0E7C5B] bg-[#E6F4EF] text-[#0E7C5B] font-semibold'
+                            : 'border-[#E2DFD7] bg-white text-[#121619]' 
+                        }`}
+                      >
+                        <img src={preset.url} alt={preset.label} className="w-4 h-4 rounded object-cover" />
+                        <span>{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -3919,26 +4132,34 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               </div>
                             </div>
 
+                            {categoryActionError && (
+                              <div role="alert" className="p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-lg">
+                                {categoryActionError}
+                              </div>
+                            )}
                             <div className="flex items-center gap-2 justify-end">
                               <button
                                 type="button"
                                 onClick={async () => {
                                   if (!onUpdateCategory || !editCatName.trim())
                                     return;
-                                  await onUpdateCategory(mc.id, {
-                                    name: editCatName.trim(),
-                                    vendorType: editCatVendorType,
-                                    sortOrder: Math.max(
-                                      1,
-                                      Number(editCatOrder) || 1
-                                    ),
-                                    description: editCatDesc.trim(),
-                                    imageUrl:
-                                      sanitizeSafeMediaUrl(editCatImage, '') ||
-                                      '',
-                                  });
-                                  setEditingCategoryId(null);
-                                  setStatusNote('تم تحديث القسم الرئيسي وصورته بنجاح.');
+                                  const updated = await updateCategorySafely(
+                                    mc.id,
+                                    {
+                                      name: editCatName.trim(),
+                                      vendorType: editCatVendorType,
+                                      sortOrder: Math.max(
+                                        1,
+                                        Number(editCatOrder) || 1
+                                      ),
+                                      description: editCatDesc.trim(),
+                                      imageUrl:
+                                        sanitizeSafeMediaUrl(editCatImage, '') ||
+                                        '',
+                                    },
+                                    'تم تحديث القسم الرئيسي وصورته بنجاح.'
+                                  );
+                                  if (updated) setEditingCategoryId(null);
                                 }}
                                 className="px-3.5 py-1.5 text-xs font-semibold bg-[#0E7C5B] text-white rounded-lg cursor-pointer"
                               >
@@ -4014,9 +4235,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  onUpdateCategory?.(mc.id, {
-                                    active: !mc.active,
-                                  })
+                                  void updateCategorySafely(
+                                    mc.id,
+                                    { active: !mc.active },
+                                    mc.active
+                                      ? 'تم إخفاء القسم الرئيسي.'
+                                      : 'تم تفعيل القسم الرئيسي.'
+                                  )
                                 }
                                 className="px-2.5 py-1.5 text-xs font-semibold border border-[#D1CEC5] rounded-lg hover:bg-[#F7F6F2] whitespace-nowrap shrink-0 cursor-pointer"
                               >
@@ -4026,6 +4251,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setEditingCategoryId(mc.id);
+                                  setCategoryActionError('');
                                   setEditCatName(mc.name);
                                   setEditCatParentId('');
                                   setEditCatVendorType(mc.vendorType || 'all');
@@ -4045,13 +4271,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={async () => {
-                                      await onDeleteCategory?.(mc.id);
-                                      setPendingDeleteCategoryId(null);
-                                      setStatusNote(
+                                    onClick={() =>
+                                      void deleteCategorySafely(
+                                        mc.id,
                                         `تم حذف القسم "${mc.name}" وفروعه.`
-                                      );
-                                    }}
+                                      )
+                                    }
                                     className="px-2 py-0.5 text-[11px] font-bold bg-red-700 text-white rounded cursor-pointer"
                                   >
                                     تأكيد
@@ -4101,7 +4326,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   className="p-2.5 bg-[#F7F6F2] border border-[#E2DFD7] rounded-lg"
                                 >
                                   {isEditingSub ? (
-                                    <div className="flex flex-wrap items-center gap-2">
+                                    <div className="space-y-2">
+                                      {categoryActionError && (
+                                        <div role="alert" className="p-2.5 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-lg">
+                                          {categoryActionError}
+                                        </div>
+                                      )}
+                                      <div className="flex flex-wrap items-center gap-2">
                                       <input
                                         type="text"
                                         value={editCatName}
@@ -4143,19 +4374,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                             !editCatName.trim()
                                           )
                                             return;
-                                          await onUpdateCategory(sub.id, {
-                                            name: editCatName.trim(),
-                                            parentId:
-                                              editCatParentId || sub.parentId,
-                                            sortOrder: Math.max(
-                                              1,
-                                              Number(editCatOrder) || 1
-                                            ),
-                                          });
-                                          setEditingCategoryId(null);
-                                          setStatusNote(
+                                          const updated = await updateCategorySafely(
+                                            sub.id,
+                                            {
+                                              name: editCatName.trim(),
+                                              parentId:
+                                                editCatParentId || sub.parentId,
+                                              sortOrder: Math.max(
+                                                1,
+                                                Number(editCatOrder) || 1
+                                              ),
+                                              description: editCatDesc.trim() || '',
+                                              imageUrl:
+                                                sanitizeSafeMediaUrl(editCatImage, '') || '',
+                                            },
                                             'تم تعديل القسم الفرعي بنجاح.'
                                           );
+                                          if (updated) setEditingCategoryId(null);
                                         }}
                                         className="px-3 py-1.5 text-xs font-semibold bg-[#0E7C5B] text-white rounded cursor-pointer"
                                       >
@@ -4170,10 +4405,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                       >
                                         إلغاء
                                       </button>
+                                      </div>
                                     </div>
                                   ) : (
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                       <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        {sanitizeSafeMediaUrl(sub.imageUrl, '') && (
+                                          <img
+                                            src={sanitizeSafeMediaUrl(sub.imageUrl, '')}
+                                            alt={sub.name}
+                                            className="w-8 h-8 rounded-lg border border-[#D1CEC5] object-cover"
+                                          />
+                                        )}
                                         <span className="text-[#4B5563] font-mono-num">
                                           ↳ #{sub.sortOrder}
                                         </span>
@@ -4197,9 +4440,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                         <button
                                           type="button"
                                           onClick={() =>
-                                            onUpdateCategory?.(sub.id, {
-                                              active: !sub.active,
-                                            })
+                                            void updateCategorySafely(
+                                              sub.id,
+                                              { active: !sub.active },
+                                              sub.active
+                                                ? 'تم إخفاء القسم الفرعي.'
+                                                : 'تم تفعيل القسم الفرعي.'
+                                            )
                                           }
                                           className="px-2.5 py-1 text-xs bg-white border border-[#D1CEC5] rounded hover:bg-[#ECEAE3] cursor-pointer"
                                         >
@@ -4209,6 +4456,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                           type="button"
                                           onClick={() => {
                                             setEditingCategoryId(sub.id);
+                                            setCategoryActionError('');
                                             setEditCatName(sub.name);
                                             setEditCatParentId(
                                               sub.parentId || mc.id
@@ -4222,6 +4470,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                             setEditCatDesc(
                                               sub.description || ''
                                             );
+                                            setEditCatImage(sub.imageUrl || '');
                                           }}
                                           className="p-1.5 bg-white border border-[#D1CEC5] rounded hover:bg-[#ECEAE3] cursor-pointer"
                                           aria-label={`تعديل ${sub.name}`}
@@ -4232,12 +4481,12 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                           <div className="inline-flex items-center gap-1 bg-red-50 border border-red-200 px-2 py-0.5 rounded">
                                             <button
                                               type="button"
-                                              onClick={async () => {
-                                                await onDeleteCategory?.(sub.id);
-                                                setPendingDeleteCategoryId(
-                                                  null
-                                                );
-                                              }}
+                                              onClick={() =>
+                                                void deleteCategorySafely(
+                                                  sub.id,
+                                                  `تم حذف القسم الفرعي "${sub.name}".`
+                                                )
+                                              }
                                               className="px-2 py-0.5 text-[11px] font-bold bg-red-700 text-white rounded cursor-pointer"
                                             >
                                               تأكيد الحذف
@@ -7302,6 +7551,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           currentUser={currentUser}
           onRefreshAppState={() => window.location.reload()}
         />
+      )}
+
+      {/* TAB: Financial Reconciliation & Escrow Settlement Batches */}
+      {tab === 'reconciliation' && (canFinance || hasPermission(currentUser, 'admin_dashboard')) && (
+        <FinancialReconciliationPanel />
       )}
 
       {/* Full User & RBAC Permissions Editor Modal */}

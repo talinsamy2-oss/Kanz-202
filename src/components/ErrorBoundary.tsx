@@ -1,4 +1,5 @@
 import React from 'react';
+import { notifySystem } from '../utils/systemNotifications';
 
 interface Props {
   children: React.ReactNode;
@@ -32,7 +33,15 @@ export class ErrorBoundary extends React.Component<Props, State> {
         window.sessionStorage.setItem('kanz_err_chunk_reloaded', '1');
         window.location.reload();
       }
+      return;
     }
+    window.setTimeout(() => {
+      notifySystem(
+        'واجهت المنصة خطأً غير متوقع. أعد تحميل الصفحة لاستعادة الاستخدام.',
+        'error',
+        8000
+      );
+    }, 0);
   }
 
   override render() {

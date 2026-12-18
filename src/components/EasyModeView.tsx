@@ -950,11 +950,11 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
           <span className="text-xs font-bold text-[#4B5563]">التنقل السريع:</span>
           {[
             { id: 'hub', label: 'الرئيسية', icon: '🏠' },
-            { id: 'buy', label: 'المتاجر والشراء', icon: '🛍️' },
-            { id: 'craft', label: 'صيانة ومهن', icon: '🔨' },
-            { id: 'transport', label: 'النقل والشحن', icon: '🚚' },
-            { id: 'track', label: 'تتبع الطلبات', icon: '📦' },
-            { id: 'haraj', label: 'سوق الحراج', icon: '🏷️' },
+            { id: 'buy', label: 'المتاجر والخدمات', icon: '🛍️' },
+            { id: 'craft', label: 'خدمات وصيانة', icon: '🔨' },
+            { id: 'transport', label: 'النقل والتوصيل', icon: '🚚' },
+            { id: 'track', label: 'طلباتي', icon: '📦' },
+            { id: 'haraj', label: 'بيع وشراء', icon: '🏷️' },
           ].map((tab) => (
             <button
               key={tab.id}

@@ -979,7 +979,7 @@ export const RealEstateView: React.FC<RealEstateViewProps> = ({
                     key={preset.id}
                     type="button"
                     onClick={() => setVisitorReLayout(preset.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                       isActive
                         ? 'bg-[#0E7C5B] text-white'
                         : 'text-[#4B5563] hover:text-[#121619]'

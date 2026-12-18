@@ -6,6 +6,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { YEMEN_GOVERNORATES } from './data/yemenLocations';
 import { INITIAL_CATEGORIES } from './data/seedData';
+import { OfflineStatusBanner } from './components/OfflineStatusBanner';
 import type {
   BarcodeCatalogItem,
   BusinessOffer,
@@ -100,6 +101,7 @@ import {
 } from './utils/storeNotificationEngine';
 import { type AppSection } from './components/TopNavbar';
 import { AppWorkspaceShell } from './components/AppWorkspaceShell';
+import { notifySystem } from './utils/systemNotifications';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { GlobalAnnouncementBar, SiteFooter } from './components/SiteChromeBanners';
@@ -370,7 +372,6 @@ export default function App() {
     }
     return buildDefaultDisplayPreferences(DEFAULT_SITE_CONTENT);
   });
-  const [realtimeToast, setRealtimeToast] = useState('');
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [currentUser, setCurrentUser] = useState<PlatformUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -487,12 +488,6 @@ export default function App() {
   }, [state.config.siteContent]);
 
   useEffect(() => {
-    if (!realtimeToast) return;
-    const timer = window.setTimeout(() => setRealtimeToast(''), 6000);
-    return () => window.clearTimeout(timer);
-  }, [realtimeToast]);
-
-  useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () =>
@@ -525,6 +520,15 @@ export default function App() {
       active = false;
     };
   }, [currentUser, mapsApiKey]);
+
+  // Sync Tailwind v4 `.dark` class with admin-selected platform surface theme (must run before any early return)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const themeId = mergeSiteContent(state.config.siteContent).platformSurfaceTheme;
+    const themeInfo = resolvePlatformSurfaceTheme(themeId);
+    document.documentElement.classList.toggle('dark', Boolean(themeInfo.isDark));
+    document.documentElement.dataset.platformTheme = themeInfo.id;
+  }, [state.config.siteContent]);
 
   const authHeaders = useCallback(
     (extra?: HeadersInit, tokenOverride?: string | null): Headers => {
@@ -765,7 +769,7 @@ export default function App() {
               notifications: [notif, ...currentList].slice(0, 120),
             };
           });
-          setRealtimeToast(`${notif.title}: ${notif.body}`);
+          notifySystem(`${notif.title}: ${notif.body}`, 'info');
           const prefs = state.notificationPreferences;
           if (!prefs || prefs.soundEnabled !== false) {
             playNotificationChime();
@@ -799,15 +803,16 @@ export default function App() {
         evt.type === 'transport:dispatched' ||
         (evt.type === 'notification:new' && payload?.type === 'transport:dispatched')
       ) {
-        setRealtimeToast(
+        notifySystem(
           payload?.body ||
             payload?.title ||
-            'تم إسناد طلب توصيل تلقائي لأقرب سائق متاح في نفس المنطقة.'
+            'تم إسناد طلب توصيل تلقائي لأقرب سائق متاح في نفس المنطقة.',
+          'success'
         );
       } else if (evt.type === 'payment_method:updated') {
-        setRealtimeToast('تم تحديث طرق الدفع المتاحة في منصة كنز اليمن.');
+        notifySystem('تم تحديث طرق الدفع المتاحة في منصة كنز اليمن.', 'info');
       } else if (evt.type === 'dispute:updated') {
-        setRealtimeToast('تم تحديث حالة النزاع المالي عبر مركز إدارة النزاعات.');
+        notifySystem('تم تحديث حالة النزاع المالي عبر مركز إدارة النزاعات.', 'info');
       }
     },
     onSync: async (reason) => {
@@ -1758,16 +1763,62 @@ export default function App() {
     categoryId: string,
     payload: Partial<PlatformCategory>
   ) => {
-    await apiFetch(`/api/categories/${categoryId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    });
+    const liveRes = await apiFetch('/api/categories');
+    const liveData = (await liveRes.json()) as { categories?: PlatformCategory[] };
+    if (
+      Array.isArray(liveData.categories) &&
+      !liveData.categories.some((category) => category.id === categoryId)
+    ) {
+      await refreshState();
+      throw new Error('القسم لم يعد موجوداً. تم تحديث الأقسام؛ أعد فتح الصفحة وحاول مجدداً.');
+    }
+
+    let res: Response;
+    try {
+      res = await apiFetch(`/api/categories/${encodeURIComponent(categoryId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'القسم المطلوب غير موجود.') {
+        await refreshState();
+        throw new Error('القسم لم يعد موجوداً. تم تحديث الأقسام؛ أعد فتح الصفحة وحاول مجدداً.');
+      }
+      throw err;
+    }
+    const data = (await res.json()) as {
+      category?: PlatformCategory;
+      categories?: PlatformCategory[];
+    };
+    if (Array.isArray(data.categories) || data.category) {
+      setState((prev) => {
+        const nextCategories = Array.isArray(data.categories)
+          ? data.categories
+          : prev.categories.map((category) =>
+              category.id === categoryId ? { ...category, ...payload } : category
+            );
+        const unique = new Map(nextCategories.map((category) => [category.id, category]));
+        return { ...prev, categories: [...unique.values()] };
+      });
+    }
     await refreshState();
   };
 
   const handleDeleteCategory = async (categoryId: string) => {
-    await apiFetch(`/api/categories/${categoryId}`, {
+    const res = await apiFetch(`/api/categories/${encodeURIComponent(categoryId)}`, {
       method: 'DELETE',
+    });
+    const data = (await res.json()) as {
+      deletedIds?: string[];
+      categories?: PlatformCategory[];
+    };
+    const deletedIds = new Set(data.deletedIds || [categoryId]);
+    setState((prev) => {
+      const nextCategories = Array.isArray(data.categories)
+        ? data.categories
+        : prev.categories.filter((category) => !deletedIds.has(category.id));
+      const unique = new Map(nextCategories.map((category) => [category.id, category]));
+      return { ...prev, categories: [...unique.values()] };
     });
     await refreshState();
   };
@@ -2493,10 +2544,13 @@ export default function App() {
           activeCurrency={activeCurrency}
           onChangeCurrency={handleChangeCurrency}
           announcementBar={
-            <GlobalAnnouncementBar
-              config={state.config}
-              onNavigateSection={setActiveSection}
-            />
+            <>
+              <OfflineStatusBanner />
+              <GlobalAnnouncementBar
+                config={state.config}
+                onNavigateSection={setActiveSection}
+              />
+            </>
           }
         >
       <main
@@ -2509,23 +2563,18 @@ export default function App() {
             : 'pb-10'
         }
       >
-        {realtimeToast && (
-          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 pt-3">
-            <div className="bg-[#E6F4EF] border border-[#0E7C5B]/30 text-[#0B6449] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-between gap-3">
-              <span>{realtimeToast}</span>
-              <button
-                type="button"
-                onClick={() => setRealtimeToast('')}
-                className="text-xs font-bold underline cursor-pointer shrink-0"
-              >
-                إغلاق
-              </button>
-            </div>
-          </div>
-        )}
         {loading && state.stores.length === 0 ? (
-          <div className="max-w-[1320px] mx-auto px-6 py-16 text-center text-sm text-[#4B5563]">
-            جاري تحميل بيانات منصة كنز اليمن...
+          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8 space-y-5" aria-busy="true" aria-label="جاري تحميل البيانات">
+            <div className="h-28 rounded-2xl kanz-skeleton" />
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div key={i} className="space-y-2.5">
+                  <div className="aspect-[4/3] rounded-2xl kanz-skeleton" />
+                  <div className="h-3.5 w-3/4 rounded kanz-skeleton" />
+                  <div className="h-3 w-1/2 rounded kanz-skeleton" />
+                </div>
+              ))}
+            </div>
           </div>
         ) : !sectionPermitted ? (
           <div className="max-w-xl mx-auto px-6 py-16 text-center">

@@ -138,7 +138,7 @@ export function getSovereignModelSummary(db: PlatformDatabase) {
       'دعم تعدد العملات وأسعار الصرف الحية (YER · SAR · USD · AED)',
       'صياغة أوصاف المنتجات والخدمات والسيناريوهات الإعلانية',
       'تكامل مباشر مع 10 قوالب صوتية في Lahgtna-OmniVoice و8 شخصيات يمنية معايرة',
-      'توليد بوسترات PNG ومقاطع فيديو MP4 إعلانية محلياً بالكامل',
+      'توليد بوسترات PNG أو SVG احتياطية، ومقاطع MP4 عند توفر أدوات الوسائط المحلية',
     ],
   };
 }
@@ -963,6 +963,34 @@ function resolvePosterSize(aspectRatio: ProductAiImageAspectRatio | ProductAiVid
   }
 }
 
+function escapeXmlText(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&': return '&amp;';
+      case '<': return '&lt;';
+      case '>': return '&gt;';
+      case '"': return '&quot;';
+      default: return '&apos;';
+    }
+  });
+}
+
+function renderSvgTextLines(
+  lines: string[],
+  startY: number,
+  lineHeight: number,
+  fontSize: number,
+  fill: string,
+  weight = 500
+): string {
+  return lines
+    .map(
+      (line, index) =>
+        `<text x="50%" y="${startY + index * lineHeight}" fill="${fill}" font-size="${fontSize}" font-weight="${weight}" text-anchor="middle" direction="rtl" unicode-bidi="plaintext">${escapeXmlText(line)}</text>`
+    )
+    .join('');
+}
+
 export async function generateSovereignAdPoster(params: {
   title: string;
   description?: string;
@@ -1111,7 +1139,51 @@ export async function generateSovereignAdPoster(params: {
 
     args.push(outputPng);
 
-    await execFileAsync('convert', args, { timeout: 20_000 });
+    try {
+      await execFileAsync('convert', args, { timeout: 20_000 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+
+      const rawTitleLines = wrapTextLines(params.title, 26, 2);
+      const rawDescriptionLines = wrapTextLines(
+        params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
+        38,
+        2
+      );
+      const titleStartY = params.referenceImage
+        ? Math.round(height * 0.57)
+        : Math.round(height * 0.4);
+      const titleMarkup = renderSvgTextLines(
+        rawTitleLines,
+        titleStartY,
+        Math.round(height * 0.065),
+        Math.round(width * 0.044),
+        palette.text,
+        700
+      );
+      const descriptionMarkup = renderSvgTextLines(
+        rawDescriptionLines,
+        titleStartY + rawTitleLines.length * Math.round(height * 0.065) + Math.round(height * 0.06),
+        Math.round(height * 0.045),
+        Math.round(width * 0.025),
+        palette.subtext
+      );
+      const badgeText = escapeXmlText(
+        params.price && params.price > 0
+          ? formatYER(params.price)
+          : params.category || 'نموذج كنز المستقل'
+      );
+      const brandText = escapeXmlText('كنز اليمن · ضمان وجودة');
+      const referenceImage = params.referenceImage
+        ? `<image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="${Math.round(width * 0.2)}" y="${Math.round(height * 0.19)}" width="${Math.round(width * 0.6)}" height="${Math.round(height * 0.3)}" preserveAspectRatio="xMidYMid meet"/>`
+        : '';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bgTop}"/><stop offset="1" stop-color="${palette.bgBottom}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect x="6%" y="8%" width="88%" height="84%" rx="28" fill="${palette.cardBg}" stroke="${palette.accent}" stroke-width="3"/><circle cx="14%" cy="19%" r="${Math.round(width * 0.055)}" fill="${palette.accent}" opacity="0.13"/><circle cx="86%" cy="72%" r="${Math.round(width * 0.08)}" fill="${palette.accent}" opacity="0.1"/><text x="50%" y="14%" fill="${palette.accent}" font-size="${Math.round(width * 0.022)}" font-weight="700" text-anchor="middle" direction="rtl">${brandText}</text>${referenceImage}${titleMarkup}${descriptionMarkup}<rect x="25%" y="78%" width="50%" height="8%" rx="18" fill="${palette.accent}"/><text x="50%" y="83.5%" fill="#FFFFFF" font-size="${Math.round(width * 0.027)}" font-weight="700" text-anchor="middle" direction="rtl">${badgeText}</text></svg>`;
+      return {
+        bytes: Buffer.from(svg, 'utf8'),
+        mimeType: 'image/svg+xml',
+        model: SOVEREIGN_MODEL_ID,
+      };
+    }
     const bytes = fs.readFileSync(outputPng);
     return {
       bytes,

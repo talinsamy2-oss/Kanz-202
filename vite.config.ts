@@ -83,6 +83,21 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /^\/api\/(growth\/coupons\/active|growth\/recommendations|public\/config)/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'kanz-public-growth-v1',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60,
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/(wallet|orders|auth|admin|offline)/i,
+              handler: 'NetworkOnly',
+            },
           ],
         },
         devOptions: {
@@ -145,11 +160,14 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR === 'true' ? false : true,
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
-      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      watch:
+        process.env.DISABLE_HMR === 'true'
+          ? null
+          : {
+              usePolling: true,
+              interval: 300,
+            },
     },
   };
 });

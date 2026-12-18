@@ -573,3 +573,160 @@ test('POST /api/admin/vscodroid/test probes alternate repository read-only witho
   assert.ok(missingBody.error);
 });
 
+test('VsCodroid pull falls back to raw.githubusercontent.com on 403 rate limit and stays atomic when a later file fails', async (t) => {
+  const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-vscodroid-403-'));
+  fs.mkdirSync(path.join(workspaceRoot, 'src', 'lib', 'ai'), { recursive: true });
+  fs.writeFileSync(
+    path.join(workspaceRoot, 'src', 'lib', 'ai', 'privateModelCore.ts'),
+    'export const version = 1;\n',
+    'utf8'
+  );
+  fs.writeFileSync(path.join(workspaceRoot, 'src', 'first.ts'), 'export const first = 1;\n', 'utf8');
+
+  const adminActor: PlatformUser = {
+    id: 'usr-admin-403',
+    name: 'المدير التجريبي',
+    phone: '777000002',
+    role: 'admin',
+    governorate: 'صنعاء',
+    district: 'السبعين',
+    whatsappVerified: true,
+    accountStatus: 'active',
+    walletBalance: 0,
+    preferredWallet: 'cash',
+    walletNumber: '777000002',
+    rating: 5,
+    createdAt: '2026-01-01T00:00:00Z',
+    permissions: ['admin_dashboard'],
+  };
+
+  const miniDb = {
+    config: {},
+    users: [adminActor],
+  };
+
+  const miniApp = express();
+  miniApp.use(express.json());
+  registerVsCodroidSyncRoutes({
+    app: miniApp,
+    db: miniDb,
+    withDbLock: async (fn) => await fn(),
+    saveDb: () => {},
+    requireActiveActor: () => adminActor,
+    appendAudit: () => {},
+    workspaceRoot,
+  });
+
+  const server = await new Promise<import('node:http').Server>((resolve) => {
+    const s = miniApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const addr = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  let mode: 'fallback_ok' | 'atomic_fail' = 'fallback_ok';
+  let apiContentsCalls = 0;
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const urlStr = typeof input === 'string' ? input : input.toString();
+    if (urlStr.startsWith('https://api.github.com/')) {
+      if (urlStr.includes('/commits?')) {
+        return new Response(
+          JSON.stringify([
+            {
+              sha: mode === 'fallback_ok' ? 'aaaa000011112222' : 'bbbb000011112222',
+              html_url: 'https://github.com/talinsamy2-oss/Kanz-202/commit/test',
+              commit: { message: '403 test', author: { name: 'Dev', date: '2026-12-18T16:00:00Z' } },
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (urlStr.includes('/commits/main') || urlStr.includes('/commits/')) {
+        return new Response(
+          JSON.stringify({
+            sha: mode === 'fallback_ok' ? 'aaaa000011112222' : 'bbbb000011112222',
+            commit: { message: '403 test' },
+            files:
+              mode === 'fallback_ok'
+                ? [
+                    { filename: 'src/lib/ai/privateModelCore.ts', status: 'modified' },
+                    { filename: 'src/first.ts', status: 'modified' },
+                  ]
+                : [
+                    { filename: 'src/first.ts', status: 'modified' },
+                    { filename: 'src/missing-broken.ts', status: 'modified' },
+                  ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (urlStr.includes('/contents/')) {
+        apiContentsCalls += 1;
+        return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    }
+    if (urlStr.startsWith('https://raw.githubusercontent.com/')) {
+      if (urlStr.includes('src/lib/ai/privateModelCore.ts')) {
+        return new Response('export const version = 2;\n', { status: 200 });
+      }
+      if (urlStr.includes('src/first.ts')) {
+        return new Response(
+          mode === 'fallback_ok' ? 'export const first = 2;\n' : 'export const first = 999;\n',
+          { status: 200 }
+        );
+      }
+      if (urlStr.includes('src/missing-broken.ts')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }
+    return originalFetch(input, init);
+  };
+
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await new Promise<void>((resolve) => {
+      server.close(() => {
+        fs.rmSync(workspaceRoot, { recursive: true, force: true });
+        resolve();
+      });
+    });
+  });
+
+  // 1. API returns 403 -> falls back to raw.githubusercontent.com and stops hitting api.github.com
+  const res1 = await originalFetch(`${baseUrl}/api/admin/vscodroid/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'pull' }),
+  });
+  assert.equal(res1.status, 200);
+  assert.equal(apiContentsCalls, 1);
+  assert.equal(
+    fs.readFileSync(path.join(workspaceRoot, 'src', 'lib', 'ai', 'privateModelCore.ts'), 'utf8'),
+    'export const version = 2;\n'
+  );
+  assert.equal(
+    fs.readFileSync(path.join(workspaceRoot, 'src', 'first.ts'), 'utf8'),
+    'export const first = 2;\n'
+  );
+
+  // 2. When a second file fails on ALL sources, first file is NOT overwritten (atomic pull)
+  mode = 'atomic_fail';
+  const res2 = await originalFetch(`${baseUrl}/api/admin/vscodroid/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'pull' }),
+  });
+  assert.equal(res2.status, 502);
+  assert.equal(
+    fs.readFileSync(path.join(workspaceRoot, 'src', 'first.ts'), 'utf8'),
+    'export const first = 2;\n'
+  );
+});
+
+

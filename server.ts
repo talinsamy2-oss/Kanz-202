@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import { createPlatformApp, type RealtimeBroadcastEvent } from './server/app';
 import { parseCookies, SESSION_COOKIE_NAME } from './server/security';
+import { isSqlConfigured } from './src/db/index';
 
 import type { UserRole } from './src/types/platform';
 
@@ -16,6 +17,10 @@ interface AuthenticatedSocket extends WebSocket {
 }
 
 async function startServer() {
+  if (process.env.NODE_ENV === 'production' && !isSqlConfigured()) {
+    throw new Error('PostgreSQL is required for production. Configure SQL_HOST, SQL_USER, and SQL_DB_NAME.');
+  }
+
   const wsClients = new Set<AuthenticatedSocket>();
 
   const broadcastWsEvent = (event: RealtimeBroadcastEvent) => {
@@ -132,6 +137,15 @@ async function startServer() {
 
   if (process.env.NODE_ENV !== 'production') {
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    app.use((req, res, next) => {
+      if (!req.path.startsWith('/api/') && !req.path.startsWith('/ws')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      next();
+    });
+
     const vite = await createViteServer({
       server: {
         middlewareMode: true,

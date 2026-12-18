@@ -52,33 +52,33 @@ export interface BottomNavCatalogEntry {
 export const BOTTOM_NAV_ITEM_CATALOG: readonly BottomNavCatalogEntry[] = [
   {
     id: 'storefront',
-    labelAr: 'المتاجر والمهن',
-    descriptionAr: 'تصفح المتاجر المعتمدة وأصحاب المهن والمنتجات',
+    labelAr: 'المتاجر والخدمات',
+    descriptionAr: 'تسوق من المتاجر واطلب خدمات أصحاب المهن',
   },
   {
     id: 'haraj',
-    labelAr: 'سوق الحراج',
+    labelAr: 'بيع وشراء',
     descriptionAr: 'إعلانات البيع والشراء المباشر والضمان المالي',
   },
   {
     id: 'real_estate',
-    labelAr: 'سوق العقارات',
+    labelAr: 'العقارات',
     descriptionAr: 'الشقق والمحلات والمخازن والعقارات',
   },
   {
     id: 'transport',
-    labelAr: 'النقل المباشر',
+    labelAr: 'النقل والتوصيل',
     descriptionAr: 'حجز سائق وشحن البضائع بين المحافظات',
   },
   {
     id: 'tracking',
-    labelAr: 'طلباتي والتتبع',
+    labelAr: 'طلباتي',
     descriptionAr: 'متابعة حالة الطلبات والتوصيل الحي',
   },
   {
     id: 'portal',
-    labelAr: 'بوابة الحساب النشط',
-    descriptionAr: 'الدخول السريع للإدارة أو بوابة التاجر/السائق/المهني',
+    labelAr: 'حسابي',
+    descriptionAr: 'الوصول إلى إدارة متجرك أو مهنتك أو طلبات التوصيل',
   },
 ];
 

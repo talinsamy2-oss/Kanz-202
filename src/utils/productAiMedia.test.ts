@@ -14,6 +14,7 @@ import {
   PRODUCT_AI_VIDEO_MODEL,
   buildProductAdImagePrompt,
   buildProductAdVideoPrompt,
+  extensionFromMimeType,
   extractLocalGeneratedMediaFilename,
   isValidGeneratedMediaFilename,
   mapAiMediaError,
@@ -261,6 +262,8 @@ test('mapAiMediaError and generated filename validators handle quota, timeout, a
   assert.equal(mapAiMediaError(new Error('403 billing required')).status, 502);
 
   assert.equal(isValidGeneratedMediaFilename('img-1700000000-abcdef12.png'), true);
+  assert.equal(isValidGeneratedMediaFilename('img-1700000000-abcdef12.svg'), true);
+  assert.equal(extensionFromMimeType('image/svg+xml'), 'svg');
   assert.equal(isValidGeneratedMediaFilename('../secret.png'), false);
   assert.equal(
     extractLocalGeneratedMediaFilename('/api/media/generated/vid-1700000000-abcdef12.mp4?v=1'),
@@ -307,7 +310,7 @@ test('AI media API enforces auth, role RBAC, validation, missing key error (no f
     });
     assert.equal(badInput.status, 400);
 
-    // 4. Without GEMINI_API_KEY, default Sovereign Local generates a real local PNG poster (200)
+    // 4. Without GEMINI_API_KEY, default Sovereign Local generates a local poster (200)
     const sovImgRes = await fetch(`${srv.baseUrl}/api/ai/generate-product-image`, {
       method: 'POST',
       headers: {
@@ -324,10 +327,25 @@ test('AI media API enforces auth, role RBAC, validation, missing key error (no f
       success?: boolean;
       engineUsed?: string;
       imageUrl?: string;
+      mimeType?: string;
     };
     assert.equal(sovImgJson.success, true);
     assert.equal(sovImgJson.engineUsed, 'sovereign_local');
-    assert.match(sovImgJson.imageUrl || '', /^\/api\/media\/generated\/img-.*\.png$/);
+    assert.match(sovImgJson.imageUrl || '', /^\/api\/media\/generated\/img-.*\.(png|svg)$/);
+    const isSvgPoster = sovImgJson.imageUrl?.endsWith('.svg') || false;
+    assert.equal(sovImgJson.mimeType, isSvgPoster ? 'image/svg+xml' : 'image/png');
+    const posterRes = await fetch(`${srv.baseUrl}${sovImgJson.imageUrl}`);
+    assert.equal(posterRes.status, 200);
+    assert.equal(
+      posterRes.headers.get('content-type'),
+      isSvgPoster ? 'image/svg+xml' : 'image/png'
+    );
+    if (isSvgPoster) {
+      const svgPoster = await posterRes.text();
+      assert.match(svgPoster, /<svg\b/);
+      assert.match(svgPoster, /قهوة قشر يماني/);
+      assert.doesNotMatch(svgPoster, /<script\b/i);
+    }
 
     // 4b. When media_studio is routed to cloud_gemini without GEMINI_API_KEY -> 503 MISSING_API_KEY
     const admin = srv.adminPhone;

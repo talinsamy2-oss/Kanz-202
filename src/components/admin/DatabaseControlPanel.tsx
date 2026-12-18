@@ -16,9 +16,11 @@ import {
   Trash2,
   UploadCloud,
   Wifi,
+  X,
   Zap,
 } from 'lucide-react';
 import type { PlatformUser } from '../../types/platform';
+import { notifySystem } from '../../utils/systemNotifications';
 
 interface DatabaseControlPanelProps {
   currentUser: PlatformUser | null;
@@ -113,6 +115,14 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [activeTab, setActiveTab] = useState<'overview' | 'connection' | 'restore'>('overview');
+
+  useEffect(() => {
+    if (!feedback) return;
+    notifySystem(feedback.message, feedback.type);
+    const timeoutId = window.setTimeout(() => setFeedback(null), 6000);
+    return () => window.clearTimeout(timeoutId);
+  }, [feedback]);
 
   // Firestore & Ping tests
   const [pingResult, setPingResult] = useState<{ pingMs: number; firestoreOk: boolean } | null>(null);
@@ -131,6 +141,8 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
     };
   } | null>(null);
   const [showImportConfirm, setShowImportConfirm] = useState(false);
+  const [sqlRestoreCandidate, setSqlRestoreCandidate] = useState<{ filename: string; sql: string } | null>(null);
+  const [showSqlRestoreConfirm, setShowSqlRestoreConfirm] = useState(false);
 
   // Snapshot creation prompt
   const [showSnapshotModal, setShowSnapshotModal] = useState(false);
@@ -497,6 +509,77 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
     }
   };
 
+  const handleSqlFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFeedback(null);
+
+    try {
+      if (!file.name.toLowerCase().endsWith('.sql')) {
+        throw new Error('يرجى اختيار ملف SQL بامتداد .sql فقط.');
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error('حجم ملف SQL يتجاوز الحد الآمن 10 ميغابايت.');
+      }
+      const sql = await file.text();
+      if (!sql.trim()) {
+        throw new Error('ملف SQL فارغ ولا يمكن استعادته.');
+      }
+      setSqlRestoreCandidate({ filename: file.name, sql });
+      setShowSqlRestoreConfirm(true);
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'تعذر قراءة ملف SQL.',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleApplySqlRestore = async () => {
+    if (!sqlRestoreCandidate) return;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 90_000);
+    setActionBusy('restore-sql');
+    setFeedback({ type: 'success', message: 'جاري استعادة قاعدة البيانات من SQL...' });
+    setShowSqlRestoreConfirm(false);
+    try {
+      const res = await fetch('/api/admin/database/import-sql', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        credentials: 'include',
+        signal: controller.signal,
+        body: JSON.stringify(sqlRestoreCandidate),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'تعذر استعادة ملف SQL.');
+      }
+      setFeedback({ type: 'success', message: data.message || 'تمت استعادة قاعدة بيانات SQL بنجاح.' });
+      setShowSqlRestoreConfirm(false);
+      setSqlRestoreCandidate(null);
+      await onRefreshAppState?.();
+      await fetchStatusAndSnapshots();
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof DOMException && err.name === 'AbortError'
+            ? 'استغرقت عملية استعادة SQL أكثر من 90 ثانية. لم يعد التنفيذ مؤكداً؛ راجع سجل الخادم ونقطة الاستعادة الأمان.'
+            : err instanceof Error
+              ? err.message
+              : 'تعذر استعادة ملف SQL.',
+      });
+    } finally {
+      window.clearTimeout(timeoutId);
+      setActionBusy(null);
+    }
+  };
+
   const handleApplyImport = async () => {
     if (!importCandidate) return;
     setActionBusy('import');
@@ -751,26 +834,39 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
         </div>
       </div>
 
-      {/* Global Feedback Alert */}
-      {feedback && (
-        <div
-          className={`p-4 rounded-xl border flex items-center gap-2.5 text-xs sm:text-sm font-semibold transition-all ${
-            feedback.type === 'success'
-              ? 'bg-[#E6F4EF] border-[#0E7C5B]/40 text-[#0E7C5B]'
-              : 'bg-red-50 border-red-200 text-red-700'
-          }`}
-        >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-5 h-5 shrink-0" />
-          )}
-          <span>{feedback.message}</span>
-        </div>
-      )}
+      {/* Operational Tabs */}
+      <div
+        className="sticky top-2 z-20 grid grid-cols-3 gap-1 p-1 rounded-xl border border-[#D1CEC5] bg-[#F7F6F2]/95 backdrop-blur-md shadow-sm"
+        role="tablist"
+        aria-label="أقسام إدارة قاعدة البيانات"
+      >
+        {([
+          ['overview', 'نظرة عامة', 'الملخص والحالة'],
+          ['connection', 'الاتصال والاستضافة', 'SQL ومسار النسخ'],
+          ['restore', 'النسخ والاستعادة', 'تصدير واسترجاع'],
+        ] as const).map(([tab, label, description]) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab}
+            onClick={() => setActiveTab(tab)}
+            className={`min-h-[52px] px-2 sm:px-3 rounded-lg text-right transition-all cursor-pointer ${
+              activeTab === tab
+                ? 'bg-[#0E7C5B] text-white shadow-sm'
+                : 'text-[#4B5563] hover:bg-white'
+            }`}
+          >
+            <span className="block text-xs sm:text-sm font-bold">{label}</span>
+            <span className={`hidden sm:block text-[10px] mt-0.5 ${activeTab === tab ? 'text-white/75' : 'text-[#6B7280]'}`}>
+              {description}
+            </span>
+          </button>
+        ))}
+      </div>
 
       {/* Connection and Storage Details Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div hidden={activeTab !== 'overview'} className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Card 1: Local / SQL Database Storage Path */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
@@ -870,6 +966,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
 
       {/* Database Compression & Network Data-Saving Performance Card */}
       <div
+        hidden={activeTab !== 'overview'}
         data-testid="db-performance-card"
         className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs"
       >
@@ -960,7 +1057,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Storage & Backup Path Configuration Panel */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+      <div hidden={activeTab !== 'connection'} className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center shrink-0">
@@ -1005,7 +1102,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Advanced External SQL Server Connection & Migration Panel */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+      <div hidden={activeTab !== 'connection'} className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
@@ -1137,7 +1234,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Database Tables Overview Grid */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+      <div hidden={activeTab !== 'overview'} className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-[#0E7C5B]" />
@@ -1170,7 +1267,7 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
       </div>
 
       {/* Import & Export Operations Section */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div hidden={activeTab !== 'restore'} className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* Export Card */}
         <div className="bg-white border border-[#E2DFD7] rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center gap-2.5 text-[#121619]">
@@ -1251,11 +1348,22 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
               className="hidden"
             />
           </label>
+
+          <label className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-indigo-50 border border-dashed border-indigo-500 hover:bg-indigo-100 text-indigo-700 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors">
+            <Database className="w-4 h-4" />
+            <span>استعادة قاعدة البيانات من SQL</span>
+            <input
+              type="file"
+              accept=".sql,text/sql,application/sql"
+              onChange={handleSqlFileSelect}
+              className="hidden"
+            />
+          </label>
         </div>
       </div>
 
       {/* Snapshots / Server-Side Restore Points */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+      <div hidden={activeTab !== 'restore'} className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E2DFD7] pb-3">
           <div className="flex items-center gap-2">
             <History className="w-5 h-5 text-[#0E7C5B]" />
@@ -1459,6 +1567,51 @@ export const DatabaseControlPanel: React.FC<DatabaseControlPanelProps> = ({
                 className="min-h-[38px] px-4 py-1.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 cursor-pointer disabled:opacity-60"
               >
                 {actionBusy === `restore-${restoreCandidate.filename}` ? 'جاري الاسترجاع...' : 'تأكيد واسترجاع الآن'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* External SQL Restore Confirmation Modal */}
+      {showSqlRestoreConfirm && sqlRestoreCandidate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-indigo-300 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-right">
+            <div className="flex items-center gap-2 text-indigo-700 font-bold text-base border-b border-gray-100 pb-3">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <span>تأكيد استعادة قاعدة البيانات من SQL</span>
+            </div>
+
+            <p className="text-xs text-[#4B5563] leading-relaxed">
+              سيتم تنفيذ ملف <strong className="text-[#121619]">{sqlRestoreCandidate.filename}</strong> على قاعدة PostgreSQL الخارجية داخل معاملة آمنة.
+            </p>
+
+            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800">
+              يتم إنشاء نقطة JSON احتياطية للحالة الحالية قبل الاستعادة، وتُتراجع أي تغييرات عند فشل تنفيذ الملف.
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSqlRestoreConfirm(false);
+                  setSqlRestoreCandidate(null);
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-gray-100 text-[#4B5563] text-xs font-bold hover:bg-gray-200 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy === 'restore-sql'}
+                onClick={handleApplySqlRestore}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-indigo-700 text-white text-xs font-bold hover:bg-indigo-800 cursor-pointer disabled:opacity-60"
+              >
+                {actionBusy === 'restore-sql' ? 'جاري الاستعادة...' : 'تأكيد استعادة SQL'}
               </button>
             </div>
           </div>

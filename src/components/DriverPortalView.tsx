@@ -32,6 +32,7 @@ import type {
   YemenGovernorate,
   SupportedCurrencyCode,
 } from '../types/platform';
+import { notifySystem } from '../utils/systemNotifications';
 import {
   DISPUTE_STATUS_LABELS,
   ESCROW_STAGE_LABELS,
@@ -262,6 +263,14 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
+
+  useEffect(() => {
+    if (feedback) notifySystem(feedback, 'success');
+  }, [feedback]);
+
+  useEffect(() => {
+    if (errorMsg) notifySystem(errorMsg, 'error');
+  }, [errorMsg]);
   const [pinByOrder, setPinByOrder] = useState<Record<string, string>>({});
   const [pickupPinByOrder, setPickupPinByOrder] = useState<Record<string, string>>({});
   const [doorstepProviderByOrder, setDoorstepProviderByOrder] = useState<
@@ -1109,15 +1118,15 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-[#0E7C5B]" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Award className="w-4 h-4 text-[#0E7C5B] shrink-0" />
                 <span className="text-xs sm:text-sm font-bold text-[#121619]">
-                  سقف العهدة النقدية (COD Credit Limit) ومستوى الكابتن
+                  سقف العهدة النقدية ومستوى الكابتن
                 </span>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-bold rounded border ${tierMeta.badgeClass}`}
+                  className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${tierMeta.badgeClass}`}
                 >
-                  {tierMeta.labelAr} ({tier})
+                  {tierMeta.labelAr}
                 </span>
               </div>
               <div className="text-xs font-mono-num text-[#4B5563]">
@@ -1346,24 +1355,6 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
           className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm rounded-lg"
         >
           {gpsError}
-        </div>
-      )}
-
-      {errorMsg && (
-        <div
-          role="alert"
-          className="p-3.5 bg-red-50 border border-red-200 text-red-800 text-sm font-medium rounded-lg"
-        >
-          {errorMsg}
-        </div>
-      )}
-
-      {feedback && (
-        <div
-          role="status"
-          className="p-3.5 bg-[#0E7C5B]/10 border border-[#0E7C5B]/30 text-[#0E7C5B] text-sm font-medium rounded-lg"
-        >
-          {feedback}
         </div>
       )}
 

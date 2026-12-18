@@ -35,3 +35,10 @@ export const createPool = (): Pool => {
 const pool = createPool();
 
 export const db = drizzle(pool, { schema });
+
+export async function resetPostgresPool(): Promise<void> {
+  if (global._postgresPool) {
+    await global._postgresPool.end().catch(() => undefined);
+  }
+  global._postgresPool = undefined;
+}
