@@ -214,10 +214,61 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
     void fetchStatus(false);
   }, [fetchStatus]);
 
+  const parseSafeJson = async <T,>(res: Response): Promise<T | null> => {
+    const rawText = await res.text().catch(() => '');
+    if (!rawText) return null;
+    try {
+      return JSON.parse(rawText) as T;
+    } catch {
+      return null;
+    }
+  };
+
+  const persistPendingTokenIfNeeded = async (): Promise<boolean> => {
+    const pendingToken = githubTokenInput.trim();
+    if (!pendingToken) return true;
+    const targetRepo = normalizeRepoInput(repoInput || status?.repoUrl || '');
+    const targetBranch = (branchInput || status?.branch || 'main').trim() || 'main';
+    const res = await fetch('/api/admin/vscodroid/config', {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        repoUrl: targetRepo,
+        branch: targetBranch,
+        githubToken: pendingToken,
+      }),
+    });
+    const data = await parseSafeJson<VsCodroidStatusResponse & { error?: string }>(res);
+    if (!res.ok) {
+      setFeedback({
+        type: 'error',
+        message: data?.error || 'تعذر حفظ توكن GitHub قبل تنفيذ العملية.',
+      });
+      return false;
+    }
+    if (data) setStatus(data);
+    setGithubTokenInput('');
+    return true;
+  };
+
+  const focusTokenField = () => {
+    if (typeof document !== 'undefined') {
+      const el = document.getElementById('vscodroid-github-token') as HTMLInputElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => el?.focus(), 200);
+    }
+  };
+
   const handlePullAction = async (action: 'pull' | 'mark_baseline') => {
     setPullBusy(action);
     setFeedback(null);
     try {
+      const tokenOk = await persistPendingTokenIfNeeded();
+      if (!tokenOk) return;
       const res = await fetch('/api/admin/vscodroid/pull', {
         method: 'POST',
         headers: {
@@ -227,15 +278,25 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
         credentials: 'include',
         body: JSON.stringify({ action }),
       });
-      const data = (await res.json()) as PullResultSummary & {
-        error?: string;
-        status?: VsCodroidStatusResponse;
-      };
-      if (!res.ok) {
+      const data = await parseSafeJson<
+        PullResultSummary & {
+          error?: string;
+          status?: VsCodroidStatusResponse;
+        }
+      >(res);
+      if (!res.ok || !data) {
+        const errMsg =
+          data?.error ||
+          (res.status === 502 || res.status === 504
+            ? 'انتهت مهلة الاتصال أثناء تنزيل التحديثات من المستودع — أعد المحاولة.'
+            : 'تعذر تنفيذ عملية المزامنة مع VsCodroid.');
         setFeedback({
           type: 'error',
-          message: data.error || 'تعذر تنفيذ عملية المزامنة مع VsCodroid.',
+          message: errMsg,
         });
+        if (errMsg.includes('GITHUB_TOKEN') || errMsg.includes('403')) {
+          focusTokenField();
+        }
         return;
       }
       if (data.status) {
@@ -260,6 +321,8 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
     setPullBusy('push');
     setFeedback(null);
     try {
+      const tokenOk = await persistPendingTokenIfNeeded();
+      if (!tokenOk) return;
       const res = await fetch('/api/admin/vscodroid/push', {
         method: 'POST',
         headers: {
@@ -272,16 +335,25 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
             pushCommitMessage.trim() || 'تحديث منصة كنز اليمن',
         }),
       });
-      const data = (await res.json()) as PullResultSummary & {
-        error?: string;
-        status?: VsCodroidStatusResponse;
-      };
-      if (!res.ok) {
+      const data = await parseSafeJson<
+        PullResultSummary & {
+          error?: string;
+          requiresToken?: boolean;
+          status?: VsCodroidStatusResponse;
+        }
+      >(res);
+      if (!res.ok || !data) {
         setFeedback({
           type: 'error',
           message:
-            data.error || 'تعذر رفع التحديثات إلى المستودع حالياً.',
+            data?.error ||
+            (res.status === 502 || res.status === 504
+              ? 'انتهت مهلة الاتصال أثناء رفع التحديثات إلى المستودع — أعد المحاولة.'
+              : 'تعذر رفع التحديثات إلى المستودع حالياً.'),
         });
+        if (data?.requiresToken || data?.error?.includes('GITHUB_TOKEN')) {
+          focusTokenField();
+        }
         return;
       }
       if (data.status) {
@@ -521,7 +593,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
               type="button"
               data-testid="vscodroid-baseline-btn"
               onClick={() => void handlePullAction('mark_baseline')}
-              disabled={pullBusy !== null || !status?.remoteReachable}
+              disabled={pullBusy !== null || !status?.repoUrl}
               title="تعيين آخر كوميت على GitHub كنقطة بداية دون تعديل الملفات المحلية الحالية"
               className="inline-flex items-center gap-2 px-3.5 py-2.5 min-h-[44px] rounded-xl text-xs font-bold border border-[#D1CEC5] bg-[#FAF9F6] text-[#121619] hover:border-[#0E7C5B] disabled:opacity-50 cursor-pointer transition-colors"
             >
@@ -537,7 +609,7 @@ export const VsCodroidSyncPanel: React.FC<VsCodroidSyncPanelProps> = ({
               type="button"
               data-testid="vscodroid-pull-now-btn"
               onClick={() => void handlePullAction('pull')}
-              disabled={pullBusy !== null || !status?.remoteReachable}
+              disabled={pullBusy !== null || !status?.repoUrl}
               className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm font-extrabold bg-[#0E7C5B] hover:bg-[#0B664B] text-white disabled:opacity-50 cursor-pointer transition-colors shadow-sm"
             >
               <CloudDownload className={`w-4 h-4 ${pullBusy === 'pull' ? 'animate-bounce' : ''}`} />

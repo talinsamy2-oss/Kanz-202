@@ -282,22 +282,28 @@ export const favoriteStores = pgTable('favorite_stores', {
   createdAt: text('created_at').notNull(),
 });
 
-export const walletTransactions = pgTable('wallet_transactions', {
-  id: text('id').primaryKey(),
-  operationId: text('operation_id').unique(),
-  orderId: text('order_id'),
-  actorUserId: text('actor_user_id'),
-  targetUserId: text('target_user_id'),
-  fromUser: text('from_user').notNull(),
-  toUser: text('to_user').notNull(),
-  walletProvider: text('wallet_provider').$type<WalletProvider>().notNull(),
-  referenceCode: text('reference_code').notNull(),
-  amount: doublePrecision('amount').notNull(),
-  txType: text('tx_type').$type<WalletTransaction['txType']>().notNull(),
-  status: text('status').$type<TransactionStatus>().notNull(),
-  note: text('note'),
-  createdAt: text('created_at').notNull(),
-});
+export const walletTransactions = pgTable(
+  'wallet_transactions',
+  {
+    id: text('id').primaryKey(),
+    operationId: text('operation_id'),
+    orderId: text('order_id'),
+    actorUserId: text('actor_user_id'),
+    targetUserId: text('target_user_id'),
+    fromUser: text('from_user').notNull(),
+    toUser: text('to_user').notNull(),
+    walletProvider: text('wallet_provider').$type<WalletProvider>().notNull(),
+    referenceCode: text('reference_code').notNull(),
+    amount: doublePrecision('amount').notNull(),
+    txType: text('tx_type').$type<WalletTransaction['txType']>().notNull(),
+    status: text('status').$type<TransactionStatus>().notNull(),
+    note: text('note'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('wallet_transactions_operation_id_idx').on(table.operationId),
+  ]
+);
 
 export const chatMessages = pgTable('chat_messages', {
   id: text('id').primaryKey(),
@@ -375,29 +381,35 @@ export const storeMembers = pgTable('store_members', {
   updatedAt: text('updated_at').notNull(),
 });
 
-export const stockMovements = pgTable('stock_movements', {
-  id: text('id').primaryKey(),
-  storeId: text('store_id')
-    .references(() => stores.id, { onDelete: 'cascade' })
-    .notNull(),
-  productId: text('product_id').notNull(),
-  productTitle: text('product_title').notNull(),
-  movementType: text('movement_type').$type<StockMovementType>().notNull(),
-  qtyDelta: integer('qty_delta').notNull(),
-  qtyBefore: integer('qty_before').notNull(),
-  qtyAfter: integer('qty_after').notNull(),
-  unitName: text('unit_name').notNull(),
-  unitQty: integer('unit_qty').notNull(),
-  conversionFactor: integer('conversion_factor').notNull().default(1),
-  unitCost: doublePrecision('unit_cost'),
-  referenceType: text('reference_type'),
-  referenceId: text('reference_id'),
-  reason: text('reason'),
-  operationId: text('operation_id').unique(),
-  createdByUserId: text('created_by_user_id').notNull(),
-  createdByName: text('created_by_name').notNull(),
-  createdAt: text('created_at').notNull(),
-});
+export const stockMovements = pgTable(
+  'stock_movements',
+  {
+    id: text('id').primaryKey(),
+    storeId: text('store_id')
+      .references(() => stores.id, { onDelete: 'cascade' })
+      .notNull(),
+    productId: text('product_id').notNull(),
+    productTitle: text('product_title').notNull(),
+    movementType: text('movement_type').$type<StockMovementType>().notNull(),
+    qtyDelta: integer('qty_delta').notNull(),
+    qtyBefore: integer('qty_before').notNull(),
+    qtyAfter: integer('qty_after').notNull(),
+    unitName: text('unit_name').notNull(),
+    unitQty: integer('unit_qty').notNull(),
+    conversionFactor: integer('conversion_factor').notNull().default(1),
+    unitCost: doublePrecision('unit_cost'),
+    referenceType: text('reference_type'),
+    referenceId: text('reference_id'),
+    reason: text('reason'),
+    operationId: text('operation_id'),
+    createdByUserId: text('created_by_user_id').notNull(),
+    createdByName: text('created_by_name').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('stock_movements_operation_id_idx').on(table.operationId),
+  ]
+);
 
 export const businessContacts = pgTable('business_contacts', {
   id: text('id').primaryKey(),
@@ -443,7 +455,7 @@ export const businessInvoices = pgTable('business_invoices', {
   dueDate: text('due_date'),
   status: text('status').$type<BusinessInvoiceStatus>().notNull(),
   notes: text('notes'),
-  operationId: text('operation_id').unique(),
+  operationId: text('operation_id'),
   payments: jsonb('payments').$type<BusinessInvoicePayment[]>().notNull(),
   createdByUserId: text('created_by_user_id').notNull(),
   createdByName: text('created_by_name').notNull(),
@@ -451,6 +463,7 @@ export const businessInvoices = pgTable('business_invoices', {
   updatedAt: text('updated_at').notNull(),
 }, (table) => [
   uniqueIndex('business_invoices_store_number_idx').on(table.storeId, table.invoiceNumber),
+  uniqueIndex('business_invoices_operation_id_idx').on(table.operationId),
 ]);
 
 export const stocktakeSessions = pgTable('stocktake_sessions', {
