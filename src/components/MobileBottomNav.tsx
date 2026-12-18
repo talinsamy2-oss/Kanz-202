@@ -194,9 +194,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     <nav
       data-testid="mobile-bottom-nav"
       aria-label="شريط التنقل السفلي"
-      className={`no-print fixed bottom-0 inset-x-0 z-40 border-t px-1.5 py-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 backdrop-blur-lg shadow-[0_-6px_20px_rgba(0,0,0,0.08)] ${
+      className={`no-print fixed bottom-0 inset-x-0 z-40 border-t px-1.5 py-0.5 pb-[max(0.25rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 backdrop-blur-md shadow-[0_-4px_16px_rgba(0,0,0,0.06)] ${
         showOnDesktop
-          ? 'md:bottom-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:rounded-2xl md:border md:px-2.5 md:py-1.5 md:min-w-[440px] md:max-w-[92vw] md:shadow-xl'
+          ? 'md:bottom-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:rounded-2xl md:border md:px-2.5 md:py-1 md:min-w-[440px] md:max-w-[92vw] md:shadow-lg'
           : 'md:hidden'
       }`}
       style={{

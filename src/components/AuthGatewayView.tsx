@@ -1129,7 +1129,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
                         aria-label={
                           showLoginPass ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'
                         }
-                        className="absolute left-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-[#6B7280] hover:text-[#121619] cursor-pointer"
+                        className="absolute left-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#6B7280] hover:text-[#121619] cursor-pointer"
                       >
                         {showLoginPass ? (
                           <EyeOff className="w-4 h-4" />
@@ -1143,7 +1143,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <label
                       htmlFor="gateway-remember-me"
-                      className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-[#121619] cursor-pointer min-h-[40px]"
+                      className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-[#121619] cursor-pointer min-h-[44px]"
                     >
                       <input
                         id="gateway-remember-me"
@@ -1159,7 +1159,7 @@ export const AuthGatewayView: React.FC<AuthGatewayViewProps> = ({
                       <button
                         type="button"
                         onClick={handleClearSavedCredentials}
-                        className="text-xs font-semibold text-red-700 hover:underline min-h-[40px] px-2 cursor-pointer"
+                        className="text-xs font-semibold text-red-700 hover:underline min-h-[44px] px-2 cursor-pointer"
                       >
                         مسح الاسم المحفوظ
                       </button>

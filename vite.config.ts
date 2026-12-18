@@ -83,6 +83,21 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /^\/api\/(growth\/coupons\/active|growth\/recommendations|public\/config)/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'kanz-public-growth-v1',
+                expiration: {
+                  maxEntries: 30,
+                  maxAgeSeconds: 60 * 60,
+                },
+              },
+            },
+            {
+              urlPattern: /^\/api\/(wallet|orders|auth|admin|offline)/i,
+              handler: 'NetworkOnly',
+            },
           ],
         },
         devOptions: {

@@ -159,8 +159,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const homeSection = visibleNavItems[0]?.id || 'storefront';
 
   return (
-    <header className="sticky top-0 z-40 bg-[#F7F6F2]/95 backdrop-blur-md border-b border-[#E2DFD7]">
-      <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
+    <header className="sticky top-0 z-40 bg-[#F7F6F2]/95 dark:bg-[#131920]/95 backdrop-blur-md border-b border-[#E2DFD7] dark:border-slate-800 transition-colors">
+      <div className="max-w-[1320px] mx-auto px-3 sm:px-6 h-[52px] md:h-16 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
         {/* Zone 1: Sidebar Trigger + Brand Wordmark + Dedicated Role Interface Label */}
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           {onOpenSidebarDrawer && (
@@ -170,7 +170,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               onClick={onOpenSidebarDrawer}
               title="القائمة الجانبية وتخصيص العرض والشريط السفلي"
               aria-label="فتح القائمة الجانبية وتخصيص العرض"
-              className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white border border-[#D1CEC5] text-[#121619] hover:bg-[#EEECE6] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+              className="p-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-white dark:bg-slate-800 border border-[#D1CEC5] dark:border-slate-700 text-[#121619] dark:text-slate-100 hover:bg-[#EEECE6] dark:hover:bg-slate-700 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
             >
               <SlidersHorizontal className="w-4 h-4 text-[#0E7C5B]" />
             </button>

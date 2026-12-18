@@ -1109,15 +1109,15 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-[#0E7C5B]" />
+              <div className="flex flex-wrap items-center gap-2">
+                <Award className="w-4 h-4 text-[#0E7C5B] shrink-0" />
                 <span className="text-xs sm:text-sm font-bold text-[#121619]">
-                  سقف العهدة النقدية (COD Credit Limit) ومستوى الكابتن
+                  سقف العهدة النقدية ومستوى الكابتن
                 </span>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-bold rounded border ${tierMeta.badgeClass}`}
+                  className={`px-2 py-0.5 text-[11px] font-bold rounded border whitespace-nowrap ${tierMeta.badgeClass}`}
                 >
-                  {tierMeta.labelAr} ({tier})
+                  {tierMeta.labelAr}
                 </span>
               </div>
               <div className="text-xs font-mono-num text-[#4B5563]">

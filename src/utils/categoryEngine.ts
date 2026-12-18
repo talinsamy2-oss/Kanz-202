@@ -89,7 +89,7 @@ export function getMainCategories(
   const { activeOnly = true, vendorType = 'all' } = options;
   return sortCategories(
     categories.filter((c) => {
-      if (c.parentId !== null && c.parentId !== '') return false;
+      if (c.parentId !== null && c.parentId !== undefined && c.parentId !== '') return false;
       if (activeOnly && !c.active) return false;
       if (
         vendorType !== 'all' &&

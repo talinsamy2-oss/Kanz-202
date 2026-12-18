@@ -87,6 +87,7 @@ import {
   type StoreSortMode,
 } from '../utils/craftEngine';
 import { extractYouTubeEmbedUrl } from '../utils/imageHelpers';
+import { GrowthOffersAndLoyaltyBar } from './growth/GrowthOffersAndLoyaltyBar';
 import {
   buildCraftQuotePdfSpec,
   buildCustomerOrdersSummaryPdfSpec,
@@ -736,9 +737,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       if (currentScroll >= maxScroll - 25) {
         el.scrollTo({ left: 0, behavior: 'smooth' });
       } else {
-        el.scrollBy({ left: -250, behavior: 'smooth' });
+        el.scrollBy({ left: -240, behavior: 'smooth' });
       }
-    }, 4200);
+    }, 3200);
 
     return () => clearInterval(interval);
   }, [isHoveringCategories, activeMainCategories.length]);
@@ -1531,202 +1532,203 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     selectedMainCategoryId !== 'all' ||
     selectedSubCategoryId !== 'all';
 
-  const storesSectionContent = (
-    <div className="space-y-5">
-      {/* Animated Top Categories Carousel Banner */}
-      <section
-        data-testid="categories-carousel-banner"
-        aria-label="شريط الأقسام والأنشطة الرئيسية المتحرك"
-        className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] border border-slate-700/80 shadow-lg text-white p-4 sm:p-5"
-        onMouseEnter={() => setIsHoveringCategories(true)}
-        onMouseLeave={() => setIsHoveringCategories(false)}
-        onTouchStart={() => setIsHoveringCategories(true)}
-        onTouchEnd={() => setIsHoveringCategories(false)}
+  const categoriesCarouselBanner = (
+    <section
+      data-testid="categories-carousel-banner"
+      aria-label="شريط الأقسام والأنشطة الرئيسية المتحرك"
+      className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A] border border-slate-700/80 shadow-lg text-white p-3.5 sm:p-5"
+      onMouseEnter={() => setIsHoveringCategories(true)}
+      onMouseLeave={() => setIsHoveringCategories(false)}
+      onTouchStart={() => setIsHoveringCategories(true)}
+      onTouchEnd={() => setIsHoveringCategories(false)}
+    >
+      {/* Banner Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-inner shrink-0">
+            <Layers className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm sm:text-lg font-bold text-white tracking-wide whitespace-nowrap">
+                الأقسام والأنشطة الرئيسية
+              </h3>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                متحرك مباشر
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 font-mono-num truncate">
+              {activeMainCategories.length} قسم معتمد · اضغط للتصفية السريعة أو استعراض منتجات القسم
+            </p>
+          </div>
+        </div>
+
+        {/* Navigation and Reset Controls */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {selectedMainCategoryId !== 'all' && (
+            <button
+              type="button"
+              onClick={() => handleSelectMainCategory('all')}
+              className="px-3 min-h-[38px] text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/30 rounded-lg transition-colors cursor-pointer mr-1 whitespace-nowrap"
+            >
+              إلغاء التصفية
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => scrollCategories('right')}
+            aria-label="التمرير إلى السابق"
+            className="w-9 h-9 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => scrollCategories('left')}
+            aria-label="التمرير إلى التالي"
+            className="w-9 h-9 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Categories Carousel Track */}
+      <div
+        ref={categoriesScrollRef}
+        className="flex items-stretch gap-3 overflow-x-auto pb-1 scroll-smooth [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={{ WebkitOverflowScrolling: 'touch' }}
       >
-        {/* Banner Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-400 shadow-inner">
-              <Layers className="w-4 h-4" />
+        {/* "All Categories" Card */}
+        <div
+          data-testid="carousel-cat-all"
+          onClick={() => handleSelectMainCategory('all')}
+          className={`group relative flex-shrink-0 w-40 sm:w-52 h-28 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
+            selectedMainCategoryId === 'all'
+              ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
+              : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
+          }`}
+        >
+          <img
+            src={HERO_IMAGE_URL}
+            alt="كافة الأقسام"
+            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            loading="eager"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/20" />
+          <div className="relative z-10 h-full p-2.5 sm:p-3 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-1">
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
+                  selectedMainCategoryId === 'all'
+                    ? 'bg-amber-400 text-slate-950 font-black'
+                    : 'bg-black/50 text-slate-200 backdrop-blur-sm'
+                }`}
+              >
+                الكل
+              </span>
+              <span className="text-[11px] text-slate-200 font-mono-num bg-slate-900/75 px-1.5 py-0.5 rounded whitespace-nowrap">
+                {stores.length} متجر
+              </span>
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-white tracking-wide">
-                  الأقسام والأنشطة الرئيسية
-                </h3>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  متحرك مباشر
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-0.5 font-mono-num">
-                {activeMainCategories.length} قسم معتمد · اضغط للتصفية السريعة أو استعراض منتجات القسم
+              <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors">
+                كافة الأقسام
+              </h4>
+              <p className="text-[11px] text-slate-300 font-mono-num mt-0.5">
+                {products.length} منتج معتمد
               </p>
             </div>
           </div>
-
-          {/* Navigation and Reset Controls */}
-          <div className="flex items-center gap-1.5">
-            {selectedMainCategoryId !== 'all' && (
-              <button
-                type="button"
-                onClick={() => handleSelectMainCategory('all')}
-                className="px-2.5 py-1 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/30 rounded-lg transition-colors cursor-pointer mr-1"
-              >
-                إلغاء التصفية
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => scrollCategories('right')}
-              aria-label="التمرير إلى السابق"
-              className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollCategories('left')}
-              aria-label="التمرير إلى التالي"
-              className="w-8 h-8 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600/60 flex items-center justify-center text-slate-200 transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-          </div>
         </div>
 
-        {/* Categories Carousel Track */}
-        <div
-          ref={categoriesScrollRef}
-          className="flex items-stretch gap-3 overflow-x-auto pb-2 scroll-smooth [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          style={{ WebkitOverflowScrolling: 'touch' }}
-        >
-          {/* "All Categories" Card */}
-          <div
-            data-testid="carousel-cat-all"
-            onClick={() => handleSelectMainCategory('all')}
-            className={`group relative flex-shrink-0 w-44 sm:w-52 h-32 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
-              selectedMainCategoryId === 'all'
-                ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
-                : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
-            }`}
-          >
-            <img
-              src={HERO_IMAGE_URL}
-              alt="كافة الأقسام"
-              className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              loading="lazy"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-slate-950/20" />
-            <div className="relative z-10 h-full p-3 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span
-                  className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                    selectedMainCategoryId === 'all'
-                      ? 'bg-amber-400 text-slate-950 font-black'
-                      : 'bg-black/50 text-slate-200 backdrop-blur-sm'
-                  }`}
-                >
-                  الكل
-                </span>
-                <span className="text-[10px] text-slate-300 font-mono-num bg-slate-900/70 px-1.5 py-0.5 rounded">
-                  {stores.length} متجر
-                </span>
-              </div>
-              <div>
-                <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors">
-                  كافة الأقسام
-                </h4>
-                <p className="text-[11px] text-slate-300 font-mono-num mt-0.5">
-                  {products.length} منتج معتمد
-                </p>
-              </div>
-            </div>
-          </div>
+        {/* Active Main Categories Cards */}
+        {activeMainCategories.map((cat) => {
+          const stats = categoryStatsMap.get(cat.id);
+          const storesCount = stats?.stores ?? 0;
+          const prodsCount = stats?.products ?? 0;
+          const isSelected = selectedMainCategoryId === cat.id;
+          const liveImg =
+            resolveCategoryLiveImage(
+              cat,
+              stores,
+              products,
+              categories
+            ) || DEFAULT_CATEGORY_FALLBACK_IMAGE;
 
-          {/* Active Main Categories Cards */}
-          {activeMainCategories.map((cat) => {
-            const stats = categoryStatsMap.get(cat.id);
-            const storesCount = stats?.stores ?? 0;
-            const prodsCount = stats?.products ?? 0;
-            const isSelected = selectedMainCategoryId === cat.id;
-            const liveImg =
-              resolveCategoryLiveImage(
-                cat,
-                stores,
-                products,
-                categories
-              ) || DEFAULT_CATEGORY_FALLBACK_IMAGE;
+          return (
+            <div
+              key={cat.id}
+              data-testid={`carousel-cat-${cat.id}`}
+              className={`group relative flex-shrink-0 w-40 sm:w-52 h-28 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
+                isSelected
+                  ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
+                  : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
+              }`}
+              onClick={() =>
+                handleSelectMainCategory(isSelected ? 'all' : cat.id)
+              }
+            >
+              <img
+                src={liveImg}
+                alt={cat.name}
+                className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                loading="eager"
+                onError={(e) => {
+                  const target = e.currentTarget;
+                  if (target.src !== DEFAULT_CATEGORY_FALLBACK_IMAGE) {
+                    target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                  }
+                }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-slate-950/20" />
+              <div className="relative z-10 h-full p-2.5 sm:p-3 flex flex-col justify-between">
+                <div className="flex items-center justify-between gap-1">
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-md truncate max-w-[110px] ${
+                      isSelected
+                        ? 'bg-amber-400 text-slate-950 font-black'
+                        : 'bg-black/50 text-slate-200 backdrop-blur-sm'
+                    }`}
+                  >
+                    {cat.vendorType === 'craftsman'
+                      ? 'خدمات ومهن'
+                      : 'متاجر تجارية'}
+                  </span>
+                  <button
+                    type="button"
+                    title="استعراض سريع لمنتجات القسم"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCategoryModalMainId(cat.id);
+                    }}
+                    className="w-7 h-7 flex items-center justify-center rounded-md bg-white/20 hover:bg-amber-400 hover:text-slate-950 text-white transition-colors cursor-pointer shrink-0"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
-            return (
-              <div
-                key={cat.id}
-                data-testid={`carousel-cat-${cat.id}`}
-                className={`group relative flex-shrink-0 w-44 sm:w-52 h-32 sm:h-36 rounded-xl overflow-hidden cursor-pointer transition-all duration-200 select-none ${
-                  isSelected
-                    ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/20 scale-[1.02]'
-                    : 'border border-slate-700/80 hover:border-slate-500 hover:shadow-md'
-                }`}
-                onClick={() =>
-                  handleSelectMainCategory(isSelected ? 'all' : cat.id)
-                }
-              >
-                <img
-                  src={liveImg}
-                  alt={cat.name}
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                  loading="lazy"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (target.src !== DEFAULT_CATEGORY_FALLBACK_IMAGE) {
-                      target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
-                    }
-                  }}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-slate-950/20" />
-                <div className="relative z-10 h-full p-3 flex flex-col justify-between">
-                  <div className="flex items-center justify-between gap-1">
-                    <span
-                      className={`text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-md truncate max-w-[110px] ${
-                        isSelected
-                          ? 'bg-amber-400 text-slate-950 font-black'
-                          : 'bg-black/50 text-slate-200 backdrop-blur-sm'
-                      }`}
-                    >
-                      {cat.vendorType === 'craftsman'
-                        ? 'خدمات ومهن'
-                        : 'متاجر تجارية'}
-                    </span>
-                    <button
-                      type="button"
-                      title="استعراض سريع لمنتجات القسم"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCategoryModalMainId(cat.id);
-                      }}
-                      className="p-1 rounded-md bg-white/20 hover:bg-amber-400 hover:text-slate-950 text-white transition-colors cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors truncate">
-                      {cat.name}
-                    </h4>
-                    <div className="flex items-center justify-between text-[11px] text-slate-300 font-mono-num mt-1">
-                      <span>{storesCount} متجر</span>
-                      <span>·</span>
-                      <span>{prodsCount} منتج</span>
-                    </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors truncate">
+                    {cat.name}
+                  </h4>
+                  <div className="flex items-center justify-between text-[11px] text-slate-300 font-mono-num mt-1">
+                    <span>{storesCount} متجر</span>
+                    <span>·</span>
+                    <span>{prodsCount} منتج</span>
                   </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </section>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 
+  const storesSectionContent = (
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold text-[#121619]">
@@ -1854,7 +1856,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
                   <div className="pt-2 border-t border-[#E2DFD7] flex items-center justify-between gap-2 text-[11px] sm:text-xs font-mono-num text-[#4B5563]">
                     <span className="font-semibold text-[#121619]">
-                      ★ {effectiveRating.toFixed(1)}
+                      ★ {Number(effectiveRating ?? 0).toFixed(1)}
                       {reviewsCount > 0 ? ` (${reviewsCount})` : ''}
                     </span>
                     <span className="text-[#0E7C5B] font-semibold">
@@ -1990,6 +1992,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
         </div>
       </section>
+
+      {/* Top Animated Categories & Activities Image Carousel */}
+      {!activeStoreId && (
+        <div
+          className="border-b"
+          style={{
+            backgroundColor: marketPalette.heroBg,
+            borderColor: marketPalette.borderColor,
+          }}
+        >
+          <div className="max-w-[1320px] mx-auto px-3 sm:px-6 pt-3 sm:pt-4 pb-3 sm:pb-4">
+            {categoriesCarouselBanner}
+          </div>
+        </div>
+      )}
 
       {/* Section 1: Dynamic Admin-Configured Storefront Hero (General Market only) */}
       {showHeroSection && !activeStoreId && (
@@ -2157,6 +2174,18 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       )}
 
       <div className="space-y-6 sm:space-y-8 pt-6 sm:pt-8">
+        <GrowthOffersAndLoyaltyBar
+          isAuthenticated={Boolean(currentUser)}
+          governorate={selectedGov !== 'all' ? selectedGov : currentUser?.governorate}
+          onSelectSearchQuery={(q) => {
+            setSearchQuery(q);
+            document.getElementById('catalog-section')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onApplyCouponCode={(code) => {
+            setShareNote(`تم نسخ كود الخصم ${code} بنجاح — يمكنك استخدامه عند إتمام الطلب.`);
+            window.setTimeout(() => setShareNote(''), 4000);
+          }}
+        />
         <InterfacePromoBanners
           config={config}
           placement="storefront"
@@ -2286,7 +2315,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             </span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono-num">
-                              ★ {effectiveRating.toFixed(1)}
+                              ★ {Number(effectiveRating ?? 0).toFixed(1)}
                               {reviewsCount > 0 ? ` (${reviewsCount})` : ''} · تجهيز {activeSelectedStore.deliveryMinutes} د
                             </span>
                             <span aria-hidden="true">·</span>
@@ -4575,22 +4604,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         }}
         onClose={() => setQuickReviewTarget(null)}
       />
-      {/* Floating Small Animated Cart Button at Bottom Right */}
-      <div className="fixed bottom-20 right-4 sm:right-6 z-40 flex items-center">
+      {/* Floating Cart Button anchored inside the main viewport (never covers right sidebar) */}
+      <div className="fixed bottom-[78px] lg:bottom-5 right-3 sm:right-5 lg:right-[276px] z-30 flex items-center">
         <button
           type="button"
           onClick={() => setCartOpen(true)}
           aria-label="سلة الطلبات العائمة"
           data-testid="floating-cart-btn"
-          className="group relative inline-flex items-center gap-1.5 px-3 py-2 bg-[#121619] hover:bg-[#1E252A] text-white rounded-full shadow-xl border border-[#D4A459] transition-all duration-300 hover:scale-105 cursor-pointer backdrop-blur-md"
+          className="group relative inline-flex items-center gap-2 px-4 min-h-[44px] bg-[#121619] hover:bg-[#1E252A] text-white rounded-2xl shadow-xl border border-amber-300/60 transition-transform duration-150 active:scale-[0.98] cursor-pointer"
           style={{ backgroundColor: marketPalette.ctaBg || '#0E7C5B' }}
         >
-          <ShoppingBag className="w-4 h-4 animate-bounce shrink-0" />
-          <span className="text-[11px] font-black font-mono-num">
+          <ShoppingBag className="w-4 h-4 shrink-0" />
+          <span className="text-xs font-bold font-mono-num whitespace-nowrap">
             السلة ({totalItemsInCart})
           </span>
           {totalItemsInCart > 0 && (
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-black text-[10px] font-black font-mono-num flex items-center justify-center shadow-xs animate-pulse">
+            <span className="min-w-[20px] h-5 px-1 rounded-full bg-amber-400 text-black text-[11px] font-black font-mono-num flex items-center justify-center shadow-xs">
               {totalItemsInCart}
             </span>
           )}

@@ -6,6 +6,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { YEMEN_GOVERNORATES } from './data/yemenLocations';
 import { INITIAL_CATEGORIES } from './data/seedData';
+import { OfflineStatusBanner } from './components/OfflineStatusBanner';
 import type {
   BarcodeCatalogItem,
   BusinessOffer,
@@ -525,6 +526,15 @@ export default function App() {
       active = false;
     };
   }, [currentUser, mapsApiKey]);
+
+  // Sync Tailwind v4 `.dark` class with admin-selected platform surface theme (must run before any early return)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const themeId = mergeSiteContent(state.config.siteContent).platformSurfaceTheme;
+    const themeInfo = resolvePlatformSurfaceTheme(themeId);
+    document.documentElement.classList.toggle('dark', Boolean(themeInfo.isDark));
+    document.documentElement.dataset.platformTheme = themeInfo.id;
+  }, [state.config.siteContent]);
 
   const authHeaders = useCallback(
     (extra?: HeadersInit, tokenOverride?: string | null): Headers => {
@@ -2493,10 +2503,13 @@ export default function App() {
           activeCurrency={activeCurrency}
           onChangeCurrency={handleChangeCurrency}
           announcementBar={
-            <GlobalAnnouncementBar
-              config={state.config}
-              onNavigateSection={setActiveSection}
-            />
+            <>
+              <OfflineStatusBanner />
+              <GlobalAnnouncementBar
+                config={state.config}
+                onNavigateSection={setActiveSection}
+              />
+            </>
           }
         >
       <main
@@ -2524,8 +2537,17 @@ export default function App() {
           </div>
         )}
         {loading && state.stores.length === 0 ? (
-          <div className="max-w-[1320px] mx-auto px-6 py-16 text-center text-sm text-[#4B5563]">
-            جاري تحميل بيانات منصة كنز اليمن...
+          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8 space-y-5" aria-busy="true" aria-label="جاري تحميل البيانات">
+            <div className="h-28 rounded-2xl kanz-skeleton" />
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div key={i} className="space-y-2.5">
+                  <div className="aspect-[4/3] rounded-2xl kanz-skeleton" />
+                  <div className="h-3.5 w-3/4 rounded kanz-skeleton" />
+                  <div className="h-3 w-1/2 rounded kanz-skeleton" />
+                </div>
+              ))}
+            </div>
           </div>
         ) : !sectionPermitted ? (
           <div className="max-w-xl mx-auto px-6 py-16 text-center">

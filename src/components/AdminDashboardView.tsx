@@ -138,6 +138,7 @@ import { PaymentMethodsManagerPanel } from './admin/PaymentMethodsManagerPanel';
 import { AiVoiceControlPanel } from './admin/AiVoiceControlPanel';
 import { PrivateAiLibrariesPanel } from './admin/PrivateAiLibrariesPanel';
 import { VsCodroidSyncPanel } from './admin/VsCodroidSyncPanel';
+import { FinancialReconciliationPanel } from './admin/FinancialReconciliationPanel';
 import { AdminStorageQueuePanel } from './admin/AdminStorageQueuePanel';
 import { ComprehensiveSalesReportPanel } from './business/ComprehensiveSalesReportPanel';
 import { downloadFinancialExcelReport } from '../utils/excelExport';
@@ -163,6 +164,7 @@ type AdminTab =
   | 'categories'
   | 'catalog'
   | 'finance'
+  | 'reconciliation'
   | 'disputes'
   | 'payment_methods'
   | 'locations'
@@ -512,6 +514,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         group: 'system',
         icon: <Wallet className="w-4 h-4 shrink-0" />,
         allowed: canFinance,
+      },
+      {
+        id: 'reconciliation',
+        label: 'المطابقة والتسويات',
+        group: 'system',
+        icon: <Scale className="w-4 h-4 shrink-0" />,
+        allowed: canFinance || hasPermission(currentUser, 'admin_dashboard'),
       },
       {
         id: 'disputes',
@@ -1316,7 +1325,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       data-admin-fullwidth={adminFullWidth ? 'on' : 'off'}
       className={`${
         adminFullWidth ? 'max-w-full' : 'max-w-[1360px]'
-      } mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 transition-[max-width] duration-200`}
+      } mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 space-y-6 transition-[max-width] duration-200`}
     >
       {/* Admin Header */}
       <div className="flex flex-col gap-4 border-b border-[#E2DFD7] pb-5">
@@ -1439,7 +1448,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 type="button"
                 data-testid="admin-preview-storefront-btn"
                 onClick={onPreviewStorefront}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold border border-[#0E7C5B] bg-[#ECFDF5] text-[#0E7C5B] hover:bg-[#0E7C5B] hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] rounded-xl text-xs font-bold border border-[#0E7C5B] bg-[#ECFDF5] text-[#0E7C5B] hover:bg-[#0E7C5B] hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
               >
                 <span>معاينة في الواجهة</span>
               </button>
@@ -1758,7 +1767,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               className="bg-white border border-[#E2DFD7] hover:border-[#0E7C5B] rounded-xl p-4 text-right transition-colors cursor-pointer"
             >
               <div className="text-[11px] font-semibold text-[#4B5563]">المتاجر والمنتجات</div>
-              <div className="text-lg font-bold font-mono-num text-[#121619] mt-1">
+              <div className="text-[15px] font-bold font-mono-num text-[#121619] mt-1 leading-snug">
                 {stores.length} متجر · {products.length} صنف
               </div>
               <div className="text-[11px] text-[#0E7C5B] font-mono-num mt-0.5">
@@ -1838,19 +1847,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">تحقق واتساب OTP</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">تحقق واتساب</span>
                   <input
                     type="checkbox"
                     checked={config.requireWhatsappOtp}
                     onChange={(e) =>
                       void onSaveConfig({ requireWhatsappOtp: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">اعتماد الإدارة للحسابات</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">اعتماد الإدارة للحسابات</span>
                   <input
                     type="checkbox"
                     checked={config.requireAdminApprovalForAll !== false}
@@ -1859,22 +1868,22 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         requireAdminApprovalForAll: e.target.checked,
                       })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">الضمان المالي التلقائي Escrow</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">الضمان المالي التلقائي</span>
                   <input
                     type="checkbox"
                     checked={config.escrowAutoHold}
                     onChange={(e) =>
                       void onSaveConfig({ escrowAutoHold: e.target.checked })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
-                <label className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
-                  <span className="font-semibold text-[#121619]">الشريط السفلي الافتراضي</span>
+                <label className="min-h-[52px] flex items-center justify-between gap-2 p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] cursor-pointer">
+                  <span className="font-semibold text-[#121619] leading-snug">الشريط السفلي الافتراضي</span>
                   <input
                     type="checkbox"
                     checked={config.siteContent?.defaultBottomNavEnabled !== false}
@@ -1886,7 +1895,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         },
                       })
                     }
-                    className="w-4 h-4 accent-[#0E7C5B]"
+                    className="w-4 h-4 accent-[#0E7C5B] shrink-0"
                   />
                 </label>
               </div>
@@ -7302,6 +7311,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           currentUser={currentUser}
           onRefreshAppState={() => window.location.reload()}
         />
+      )}
+
+      {/* TAB: Financial Reconciliation & Escrow Settlement Batches */}
+      {tab === 'reconciliation' && (canFinance || hasPermission(currentUser, 'admin_dashboard')) && (
+        <FinancialReconciliationPanel />
       )}
 
       {/* Full User & RBAC Permissions Editor Modal */}

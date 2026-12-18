@@ -228,6 +228,9 @@ import {
   registerLiveAiRoutes,
 } from './liveAiBridge';
 import { registerVsCodroidSyncRoutes } from './vscodroidSyncRoutes';
+import { registerGrowthRoutes } from './growthRoutes';
+import { registerReconciliationRoutes } from './reconciliationRoutes';
+import { registerAiIntelligenceRoutes } from './aiIntelligenceRoutes';
 import {
   isValidImagePayload,
   isValidVideoPayload,
@@ -11688,6 +11691,30 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     requireActiveActor,
     appendAudit,
     dispatchNotification: dispatchPlatformNotification,
+  });
+
+  registerGrowthRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    appendAudit,
+  });
+
+  registerReconciliationRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    appendAudit,
+  });
+
+  registerAiIntelligenceRoutes({
+    app,
+    db,
+    requireActiveActor,
+    enforcePermission,
+    checkRateLimit,
   });
 
   return { app, db, sessionManager, saveDb, handleLiveAiUpgrade };

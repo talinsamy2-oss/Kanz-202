@@ -811,11 +811,11 @@ export const KanzAICompanion: React.FC<KanzAICompanionProps> = ({
             ? 'أبشر!'
             : 'جاهز لمساعدتك';
 
-  const mobileBottomClass = easyMode ? 'bottom-3' : 'bottom-[76px]';
+  const mobileBottomClass = easyMode ? 'bottom-3' : 'bottom-[78px]';
   const desktopBottomClass = easyMode
     ? 'md:bottom-4'
     : appShellMode === 'floating_dock'
-      ? 'md:bottom-[68px] lg:bottom-3.5'
+      ? 'md:bottom-[68px] lg:bottom-5'
       : 'md:bottom-5';
 
   const effectiveLiveConfig: CommissionConfig = config || {

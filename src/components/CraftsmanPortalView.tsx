@@ -705,7 +705,11 @@ export const CraftsmanPortalView: React.FC<CraftsmanPortalViewProps> = ({
             </span>
             <span className="text-xs text-[#6B7280]">·</span>
             <span className="text-xs text-[#4B5563]">
-              {activeStore.craftSpecialty || activeStore.subCategory || activeStore.category}
+              {activeStore.craftSpecialty ||
+                activeStore.subCategory ||
+                (activeStore.category === 'crafts'
+                  ? 'خدمات وصيانة مهنية'
+                  : activeStore.category)}
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#121619]">
@@ -725,7 +729,7 @@ export const CraftsmanPortalView: React.FC<CraftsmanPortalViewProps> = ({
               value={activeStore.id}
               onChange={(e) => setSelectedStoreId(e.target.value)}
               aria-label="اختر المركز المهني"
-              className="px-3 py-2 text-xs font-medium bg-white border border-[#D1CEC5] rounded-lg"
+              className="min-h-[44px] px-3 py-2 text-xs font-medium bg-white border border-[#D1CEC5] rounded-lg"
             >
               {craftStores.map((s) => (
                 <option key={s.id} value={s.id}>

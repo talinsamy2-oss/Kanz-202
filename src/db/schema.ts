@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -170,7 +171,11 @@ export const products = pgTable('products', {
   isService: boolean('is_service'),
   estimatedDurationMinutes: integer('estimated_duration_minutes'),
   warrantyIncluded: boolean('warranty_included'),
-});
+}, (table) => [
+  index('products_store_id_idx').on(table.storeId),
+  index('products_category_idx').on(table.category),
+  index('products_barcode_idx').on(table.barcode),
+]);
 
 export const barcodeCatalog = pgTable('barcode_catalog', {
   barcode: text('barcode').primaryKey(),
@@ -239,7 +244,13 @@ export const orders = pgTable('orders', {
   linkedHarajId: text('linked_haraj_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
-});
+}, (table) => [
+  index('orders_customer_id_idx').on(table.customerId),
+  index('orders_store_id_idx').on(table.storeId),
+  index('orders_driver_id_idx').on(table.driverId),
+  index('orders_status_idx').on(table.status),
+  index('orders_escrow_stage_idx').on(table.escrowStage),
+]);
 
 export const craftQuotes = pgTable('craft_quotes', {
   id: text('id').primaryKey(),
@@ -302,6 +313,8 @@ export const walletTransactions = pgTable(
   },
   (table) => [
     uniqueIndex('wallet_transactions_operation_id_idx').on(table.operationId),
+    index('wallet_transactions_order_id_idx').on(table.orderId),
+    index('wallet_transactions_status_idx').on(table.status),
   ]
 );
 
@@ -464,6 +477,7 @@ export const businessInvoices = pgTable('business_invoices', {
 }, (table) => [
   uniqueIndex('business_invoices_store_number_idx').on(table.storeId, table.invoiceNumber),
   uniqueIndex('business_invoices_operation_id_idx').on(table.operationId),
+  index('business_invoices_store_status_idx').on(table.storeId, table.status),
 ]);
 
 export const stocktakeSessions = pgTable('stocktake_sessions', {
@@ -838,6 +852,133 @@ export const customerTrustScores = pgTable('customer_trust_scores', {
   lastHighValueOtpVerifiedAt: text('last_high_value_otp_verified_at'),
   updatedAt: text('updated_at').notNull(),
 });
+
+// ==========================================
+// Upgrade Tables: Growth, Loyalty, Reconciliation, Offline Idempotency & Semantic Search
+// ==========================================
+
+export const coupons = pgTable(
+  'coupons',
+  {
+    id: text('id').primaryKey(),
+    code: text('code').notNull(),
+    storeId: text('store_id'),
+    title: text('title').notNull(),
+    discountType: text('discount_type').$type<'percent' | 'fixed'>().notNull(),
+    discountValue: doublePrecision('discount_value').notNull(),
+    maxDiscountYer: doublePrecision('max_discount_yer'),
+    minSubtotalYer: doublePrecision('min_subtotal_yer').notNull().default(0),
+    usageLimitTotal: integer('usage_limit_total'),
+    usageLimitPerUser: integer('usage_limit_per_user').notNull().default(1),
+    usedCount: integer('used_count').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    startsAt: text('starts_at'),
+    expiresAt: text('expires_at'),
+    createdByUserId: text('created_by_user_id'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('coupons_code_idx').on(table.code),
+    index('coupons_store_active_idx').on(table.storeId, table.active),
+  ]
+);
+
+export const couponRedemptions = pgTable(
+  'coupon_redemptions',
+  {
+    id: text('id').primaryKey(),
+    couponId: text('coupon_id').notNull(),
+    code: text('code').notNull(),
+    orderId: text('order_id'),
+    userId: text('user_id').notNull(),
+    discountAppliedYer: doublePrecision('discount_applied_yer').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('coupon_redemptions_coupon_user_idx').on(table.couponId, table.userId),
+    index('coupon_redemptions_order_idx').on(table.orderId),
+  ]
+);
+
+export const loyaltyLedger = pgTable(
+  'loyalty_ledger',
+  {
+    id: text('id').primaryKey(),
+    operationId: text('operation_id'),
+    userId: text('user_id').notNull(),
+    orderId: text('order_id'),
+    entryType: text('entry_type')
+      .$type<'earn' | 'redeem' | 'expire' | 'adjust'>()
+      .notNull(),
+    points: integer('points').notNull(),
+    balanceAfter: integer('balance_after').notNull(),
+    note: text('note'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('loyalty_ledger_operation_id_idx').on(table.operationId),
+    index('loyalty_ledger_user_id_idx').on(table.userId),
+  ]
+);
+
+export const settlementBatches = pgTable(
+  'settlement_batches',
+  {
+    id: text('id').primaryKey(),
+    batchCode: text('batch_code').notNull(),
+    periodStart: text('period_start').notNull(),
+    periodEnd: text('period_end').notNull(),
+    totalOrders: integer('total_orders').notNull().default(0),
+    grossVolumeYer: doublePrecision('gross_volume_yer').notNull().default(0),
+    platformCommissionYer: doublePrecision('platform_commission_yer').notNull().default(0),
+    merchantNetYer: doublePrecision('merchant_net_yer').notNull().default(0),
+    driverNetYer: doublePrecision('driver_net_yer').notNull().default(0),
+    discrepancyYer: doublePrecision('discrepancy_yer').notNull().default(0),
+    discrepancyCount: integer('discrepancy_count').notNull().default(0),
+    status: text('status')
+      .$type<'draft' | 'approved' | 'paid' | 'discrepancy'>()
+      .notNull()
+      .default('draft'),
+    notes: text('notes'),
+    createdByName: text('created_by_name'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('settlement_batches_code_idx').on(table.batchCode),
+    index('settlement_batches_status_idx').on(table.status),
+  ]
+);
+
+export const offlineOperations = pgTable(
+  'offline_operations',
+  {
+    operationId: text('operation_id').primaryKey(),
+    userId: text('user_id').notNull(),
+    actionType: text('action_type').notNull(),
+    endpoint: text('endpoint').notNull(),
+    status: text('status')
+      .$type<'applied' | 'conflict' | 'rejected'>()
+      .notNull()
+      .default('applied'),
+    responseSummary: jsonb('response_summary').$type<Record<string, unknown>>(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('offline_operations_user_id_idx').on(table.userId)]
+);
+
+export const productEmbeddings = pgTable(
+  'product_embeddings',
+  {
+    productId: text('product_id').primaryKey(),
+    modelName: text('model_name').notNull(),
+    textHash: text('text_hash').notNull(),
+    vector: jsonb('vector').$type<number[]>().notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('product_embeddings_model_idx').on(table.modelName)]
+);
 
 // Drizzle Relations
 export const usersRelations = relations(users, ({ many }) => ({
