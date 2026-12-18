@@ -36,19 +36,43 @@ const IMAGE_EXT_REGEX = /\.(?:jpe?g|png|webp|gif)(?:[?#].*)?$/i;
 const VIDEO_EXT_REGEX = /\.(?:mp4|webm|ogg|mov|m4v|3gp)(?:[?#].*)?$/i;
 
 const UNIT_KEYWORDS = [
+  'نصف كيلو',
+  'نص كيلو',
   'كيلو',
   'كجم',
   'جرام',
   'جم',
+  'رطل',
+  'أوقية',
+  'اوقية',
+  'تولة',
   'كرتون',
   'درزن',
+  'صندوق',
+  'رزمة',
+  'ربطة',
   'علبة',
   'عبوة',
+  'قارورة',
+  'برطمان',
+  'دبة',
+  'جالون',
   'قطعة',
   'حبة',
   'طقم',
+  'مجموعة',
+  'زوج',
+  'شنطة',
   'كيس',
   'باكت',
+  'باكيت',
+  'بكت',
+  'طرد',
+  'سلة',
+  'لوح',
+  'نفر',
+  'وجبة',
+  'صحن',
   'لتر',
   'مل',
   'متر',
@@ -56,7 +80,9 @@ const UNIT_KEYWORDS = [
 ];
 
 function stripBidiMarks(value: string): string {
-  return value.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '');
+  return value
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u00a0\u202f]/g, ' ');
 }
 
 function normalizeDigits(value: string): string {
@@ -65,19 +91,199 @@ function normalizeDigits(value: string): string {
     .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
 }
 
-function extractPriceCandidates(line: string): Array<{ value: number; index: number }> {
-  const candidates: Array<{ value: number; index: number }> = [];
-  const pattern = /(?:^|[^\d])(\d{1,3}(?:[,.٬\s]\d{3})+|\d{3,9})(?!\d)/g;
+function stripWhatsAppMarkdown(value: string): string {
+  return value.replace(/[*_~`]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+}
 
-  for (const match of line.matchAll(pattern)) {
-    const rawValue = match[1];
-    const value = Number(rawValue.replace(/[,.٬\s]/g, ''));
-    if (Number.isSafeInteger(value) && value >= 100) {
-      candidates.push({ value, index: match.index + match[0].indexOf(rawValue) });
+function stripLeadingDecorations(value: string): string {
+  return value
+    .replace(/^[\s*_~`•▪▫▸►◆◇🔹🔸🔥✨💥🎉🎁🛍️🛒📢📣📌⭐🌟✅☑️✔️💯🏷️💰💵💎📦🧴🍯☕📱⚡🆕❗️‼️]+/gu, '')
+    .replace(/^(?:\d{1,2}\s*[).\-–—:]\s+)/, '')
+    .replace(/[\s*_~`🔥✨💥🎉🎁🛍️🛒📢📣📌⭐🌟✅☑️✔️💯🏷️💰💵💎📦]+$/gu, '')
+    .trim();
+}
+
+const CURRENCY_TOKEN_RE = /(?:ريال(?:\s*يمني|\s*سعودي)?|ر\.?\s*ي|ر\.?\s*س|يمني|سعودي|دولار|yer|sar|usd|\$)/i;
+const PHONE_NUMBER_RE = /(?:\+?967[\s-]?)?7[01378]\d{7}|(?:\+?966[\s-]?)?0?5\d{8}/g;
+const BARCODE_INLINE_RE =
+  /(?:باركود|الباركود|رمز\s*الصنف|كود\s*الصنف|رقم\s*الصنف|barcode|sku)\s*[:#-]?\s*[A-Za-z0-9-]{4,24}/gi;
+const DATE_INLINE_RE = /\b\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\b/g;
+const PERCENT_INLINE_RE = /\d{1,3}(?:[.,]\d+)?\s*[%٪]/g;
+const SPEC_NUMBER_RE =
+  /\d{1,6}(?:[,.٬]\d{1,3})?\s*(?:ملي\s*أمبير|ملي\s*امبير|أمبير|امبير|كيلو\s*واط|كيلو\s*وات|جيجا\s*بايت|قيقا\s*بايت|تيرا\s*بايت|ميجا\s*بيكسل|ميجا\s*بكسل|ميجابكسل|جرام|كيلو|كجم|غ(?=$|[\s/،.,:])|مل|واط|وات|فولت|جيجا|قيقا|تيرا|ميجا|بوصة|انش|إنش|متر|سم|مم|لتر|ليتر|قطعة|قطع|حبة|حبات|علبة|عبوة|دقيقة|دقائق|ساعة|ساعات|يوم|أيام|ايام|شهر|أشهر|سنة|سنوات|mAh|mah|GB|TB|MB|GHz|MHz|MP|Hz|px|fps|kg|gm|ml|cm|mm|W|V)(?=$|[\s/،.,:)\-–*])/gi;
+const LABELED_META_NUM_RE =
+  /(?:موديل|إصدار|اصدار|انتاج|إنتاج|سنة|الكمية|كمية|عدد|متبقي|الضمان|ضمان|model|year|qty|quantity|warranty)\s*[:#-]?\s*\d{1,6}(?!\d)/gi;
+
+function maskSpan(text: string, re: RegExp): string {
+  return text.replace(re, (m) => ' '.repeat(m.length));
+}
+
+function maskNonPriceTokens(line: string): string {
+  let masked = line;
+  masked = maskSpan(masked, PHONE_NUMBER_RE);
+  masked = maskSpan(masked, BARCODE_INLINE_RE);
+  masked = maskSpan(masked, DATE_INLINE_RE);
+  masked = maskSpan(masked, PERCENT_INLINE_RE);
+  masked = maskSpan(masked, SPEC_NUMBER_RE);
+  masked = maskSpan(masked, LABELED_META_NUM_RE);
+  return masked;
+}
+
+interface PriceCandidate {
+  value: number;
+  index: number;
+  endIndex: number;
+  before: string;
+  after: string;
+  isStrikethrough: boolean;
+  hasCurrency: boolean;
+  isOriginalCue: boolean;
+  isOfferCue: boolean;
+  isStrongOfferCue: boolean;
+}
+
+function isPureContactOrMetaLine(line: string): boolean {
+  if (CURRENCY_TOKEN_RE.test(line) || /(?:السعر|سعر|بسعر|قبل|بعد|الآن|الان|عرض|خصم)/i.test(line)) {
+    return false;
+  }
+  return /^(?:للتواصل|تواصل|اتصال|للطلب|واتس\s*اب|واتساب|جوال|موبايل|هاتف|تلفون|باركود|الباركود|العنوان|الموقع|رابط|whatsapp|tel|phone|call|sku|barcode)(?=$|[\s:|\-–—،,])/i.test(
+    stripLeadingDecorations(line)
+  );
+}
+
+function extractPriceCandidates(line: string): PriceCandidate[] {
+  if (isPureContactOrMetaLine(line)) return [];
+  const masked = maskNonPriceTokens(line);
+  const candidates: PriceCandidate[] = [];
+  const seenRanges: Array<[number, number]> = [];
+
+  const pushCandidate = (
+    value: number,
+    index: number,
+    endIndex: number,
+    requireCurrencyIfSmall: boolean
+  ) => {
+    if (!Number.isFinite(value) || value <= 0 || value > 100_000_000) return;
+    if (seenRanges.some(([s, e]) => index < e && endIndex > s)) return;
+
+    const beforeRaw = line.slice(Math.max(0, index - 30), index);
+    const afterRaw = line.slice(endIndex, Math.min(line.length, endIndex + 22));
+    const hasCurrency =
+      CURRENCY_TOKEN_RE.test(afterRaw.slice(0, 14)) ||
+      /(?:\$|usd|sar|yer)\s*$/i.test(beforeRaw);
+
+    if (requireCurrencyIfSmall && value < 100 && !hasCurrency) return;
+    if (!requireCurrencyIfSmall && value < 10) return;
+
+    const rounded = Math.round(value);
+    const charBefore = line[index - 1] || '';
+    const charAfter = line[endIndex] || '';
+    const isStrikethrough =
+      (charBefore === '~' && (charAfter === '~' || /~[^~]{0,12}$/.test(afterRaw.slice(0, 14)))) ||
+      (/~[^~]{0,12}$/.test(beforeRaw.slice(-14)) && /^[^~]{0,12}~/.test(afterRaw.slice(0, 14)));
+
+    const beforeClean = beforeRaw.replace(/[*_~`]/g, ' ');
+    const afterClean = afterRaw.replace(/[*_~`]/g, ' ');
+
+    const isOriginalCue =
+      isStrikethrough ||
+      /(?:قبل(?:\s*الخصم)?|سابق(?:اً|ا)?|كان|الأصلي|الاصلي|بدل(?:اً|ا)?(?:\s*من)?|original|was|old)\s*[:\-–—]?\s*$/i.test(
+        beforeClean
+      ) ||
+      /(?:قبل|سابق|كان|الأصلي|الاصلي|بدل(?:اً|ا)?\s*من|original|was)/i.test(
+        beforeClean.slice(-26)
+      );
+
+    const isStrongOfferCue =
+      !isOriginalCue &&
+      (/(?:بعد(?:\s*الخصم)?|الآن|الان|حاليا|حالياً|عرض\s*خاص|سعر\s*العرض|السعر\s*الجديد|السعر\s*بعد|فقط|now|after|only|offer)\s*[:\-–—]?\s*$/i.test(
+        beforeClean
+      ) ||
+        /(?:بعد|الآن|الان|حاليا|حالياً|عرض\s*خاص|سعر\s*العرض|السعر\s*الجديد|now|after|only)/i.test(
+          beforeClean.slice(-22)
+        ) ||
+        /^\s*(?:فقط|بعد\s*الخصم|بدل(?:اً|ا)?\s*من)/i.test(afterClean));
+
+    const isOfferCue =
+      isStrongOfferCue ||
+      (!isOriginalCue &&
+        (/(?:بسعر|السعر|سعر|مقابل|للبيع\s*ب|بـ|price)\s*[:\-–—]?\s*$/i.test(
+          beforeClean.slice(-18)
+        ) ||
+          /^\s*(?:ريال|ر\.?\s*ي|ر\.?\s*س|دولار)/.test(afterClean) && hasCurrency));
+
+    seenRanges.push([index, endIndex]);
+    candidates.push({
+      value: rounded,
+      index,
+      endIndex,
+      before: beforeClean,
+      after: afterClean,
+      isStrikethrough,
+      hasCurrency,
+      isOriginalCue,
+      isOfferCue,
+      isStrongOfferCue,
+    });
+  };
+
+  // 1) Shorthand thousands (e.g., 15 ألف, 12.5 الف, 15k)
+  const shorthandPattern =
+    /(?:^|[^\d])(\d{1,4}(?:[.,٬]\d{1,2})?)\s*(?:ألف|الف|الاف|آلاف|k)(?=$|[^\w\u0600-\u06ff])/gi;
+  for (const match of masked.matchAll(shorthandPattern)) {
+    const rawNum = match[1];
+    const startIdx = (match.index ?? 0) + match[0].indexOf(rawNum);
+    const endIdx = (match.index ?? 0) + match[0].length;
+    const numeric = Number(rawNum.replace(/[٬,]/g, '.'));
+    if (Number.isFinite(numeric) && numeric > 0 && numeric < 10000) {
+      pushCandidate(numeric * 1000, startIdx, endIdx, false);
     }
   }
 
-  return candidates;
+  // 2) Standard numbers (supports commas, Arabic thousands separator, dots, spaces, and 2-digit currency amounts)
+  const pattern =
+    /(?:^|[^\d])(\d{1,3}(?:[,.٬]\d{3})+|\d{1,3}(?:\s\d{3})+|\d{2,9})(?=$|[^\d])/g;
+  for (const match of masked.matchAll(pattern)) {
+    const rawValue = match[1];
+    const startIdx = (match.index ?? 0) + match[0].indexOf(rawValue);
+    const endIdx = startIdx + rawValue.length;
+    const value = Number(rawValue.replace(/[,.٬\s]/g, ''));
+    pushCandidate(value, startIdx, endIdx, true);
+  }
+
+  return candidates.sort((a, b) => a.index - b.index);
+}
+
+const PROMO_ONLY_LINE_RE =
+  /^(?:عرض|عروض|خصم|خصومات|تخفيض|تخفيضات|إعلان|اعلان|حصري|حصرياً|حصريا|جديد|وصل\s*حديثاً|تصفية|فرصة|لفترة\s*محدودة|محدود|متوفر\s*لدينا|متوفر\s*الآن|اطلب\s*الآن|لا\s*يفوتكم|بشرى\s*سارة|أهلاً|اهلا|السلام\s*عليكم)/i;
+
+const PRICE_ONLY_OR_META_LINE_RE =
+  /^(?:السعر|سعر|قبل|بعد|كان|بسعر|الآن|الان|فقط|ريال|ر\.?\s*ي|ر\.?\s*س|واتساب|باركود|الباركود|للتواصل|تواصل|اتصال|للطلب|التوصيل|الشحن|الدفع|العنوان|الموقع|الكمية|كمية|متبقي|الضمان|ضمان|بدل(?:اً|ا)?\s*من|سابق(?:اً|ا)?)/i;
+
+function extractCleanTitleFromLine(rawLine: string): string {
+  const noUrls = rawLine.replace(/https?:\/\/\S+/gi, ' ');
+  let cleaned = stripLeadingDecorations(noUrls);
+
+  // If the line starts with a promo label followed by a colon/dash (e.g. "عرض خاص: عسل سدر ..."), keep what's after the label
+  cleaned = cleaned.replace(
+    /^(?:عرض(?:\s*(?:خاص|اليوم|حصري|محدود|الجمعة|نهاية\s*الأسبوع))?|خصم(?:\s*\d+%?)?|تخفيض|إعلان(?:\s*خاص)?|اعلان(?:\s*خاص)?|حصري(?:اً|ا)?|جديد(?:\s*وصلنا)?|متوفر\s*(?:لدينا|الآن)?|فرصة|تصفية)\s*[:\-–—|•]+\s*/i,
+    ''
+  );
+
+  // Cut off inline price/contact tail
+  cleaned = cleaned
+    .replace(
+      /\s*(?:[-–—|•،,]\s*)?(?:السعر(?:\s*(?:قبل|بعد|الآن|الان|الأصلي|الجديد|الخاص))?|سعر(?:\s*(?:العرض|البيع))?|بسعر|قبل(?:\s*الخصم)?|بعد(?:\s*الخصم)?|كان|الآن|الان|بدل(?:اً|ا)?\s*من|فقط|للتواصل|للطلب|باركود|الباركود|wat?sapp|واتساب)(?=$|[\s:|\-–—،,]).*$/i,
+      ''
+    )
+    .replace(
+      /\s*(?:[-–—|•،,]\s*)?(?:بـ\s*)?~?\d[\d,.٬\s]*(?:ألف|الف|k)?\s*(?:ريال(?:\s*يمني|\s*سعودي)?|ر\.?\s*ي|ر\.?\s*س|دولار|\$|yer|sar|usd).*$/i,
+      ''
+    )
+    .replace(/\s*\+\s*$/g, '')
+    .replace(/[\s\-–—:|•،,]+$/g, '');
+
+  return stripLeadingDecorations(stripWhatsAppMarkdown(cleaned)).slice(0, 140);
 }
 
 export function parseWhatsAppCatalogPost(input: string): WhatsAppCatalogDraft {
@@ -87,48 +293,103 @@ export function parseWhatsAppCatalogPost(input: string): WhatsAppCatalogDraft {
     .split(/\r?\n/)
     .map((line) => line.replace(/https?:\/\/\S+/gi, '').trim())
     .filter(Boolean);
-  const candidates = lines.flatMap((line) =>
-    extractPriceCandidates(line).map((candidate) => ({ ...candidate, line }))
+
+  const candidates = lines.flatMap((line, lineIndex) =>
+    extractPriceCandidates(line).map((candidate) => ({ ...candidate, line, lineIndex }))
   );
 
-  let originalPrice = candidates.find(({ line, index }) =>
-    /(?:قبل|سابق|كان|الأصلي|original)/i.test(
-      line.slice(Math.max(0, index - 24), index)
-    )
-  )?.value;
-  let offerPrice = candidates.find(({ line, index }) =>
-    /(?:بعد|الآن|الان|حاليا|بسعر|السعر|فقط|ريال|ر\.?ي)/i.test(
-      line.slice(Math.max(0, index - 24), index)
-    )
-  )?.value;
+  const originalCandidate =
+    candidates.find((c) => c.isStrikethrough) ||
+    candidates.find((c) => c.isOriginalCue);
 
-  const hasOfferLanguage = /(?:عرض|خصم|تخفيض|بدل|بدلاً)/i.test(normalized);
+  const remainingAfterOriginal = originalCandidate
+    ? candidates.filter((c) => c !== originalCandidate)
+    : candidates;
+
+  const offerCandidate =
+    remainingAfterOriginal.find((c) => c.isStrongOfferCue) ||
+    remainingAfterOriginal.find((c) => c.isOfferCue) ||
+    (originalCandidate
+      ? remainingAfterOriginal
+          .filter((c) => c.value < originalCandidate.value)
+          .sort((a, b) => Number(b.hasCurrency) - Number(a.hasCurrency))[0]
+      : undefined);
+
+  let originalPrice = originalCandidate?.value;
+  let offerPrice = offerCandidate?.value;
+
+  const hasOfferLanguage = /(?:عرض|خصم|تخفيض|بدل|بدلاً|تصفية|فرصة|قبل|بعد)/i.test(normalized);
   if ((!originalPrice || !offerPrice) && hasOfferLanguage && candidates.length > 1) {
-    const amounts = candidates.map(({ value }) => value);
-    originalPrice = originalPrice || Math.max(...amounts);
-    offerPrice = offerPrice || Math.min(...amounts);
+    const currencyPool = candidates.filter((c) => c.hasCurrency);
+    const pool = currencyPool.length >= 2 ? currencyPool : candidates;
+    const amounts = pool.map(({ value }) => value);
+    if (amounts.length >= 2) {
+      const maxVal = Math.max(...amounts);
+      const minVal = Math.min(...amounts);
+      if (minVal < maxVal) {
+        originalPrice = originalPrice || maxVal;
+        offerPrice = offerPrice || minVal;
+      }
+    }
   }
 
   const validOfferPrice =
-    originalPrice && offerPrice && offerPrice < originalPrice
+    originalPrice && offerPrice && offerPrice > 0 && offerPrice < originalPrice
       ? offerPrice
       : undefined;
-  const price = originalPrice || offerPrice || candidates[0]?.value || 0;
-  const titleLine = lines.find((line) => {
-    if (!/[A-Za-z\u0600-\u06ff]/.test(line)) return false;
-    if (/(?:السعر|قبل|بعد|كان|بسعر|فقط|ريال|ر\.?ي)/i.test(line)) return false;
-    if (
-      /^(?:عرض|خصم|تخفيض|إعلان|اعلان|حصري|جديد|تصفية|فرصة|محدود|متوفر لدينا|السعر|واتساب|باركود|الباركود)/i.test(
-        line
-      )
-    ) {
+
+  const primarySinglePrice =
+    candidates.find((c) => c.isStrongOfferCue || c.isOfferCue)?.value ||
+    candidates.find((c) => c.hasCurrency)?.value ||
+    candidates[0]?.value ||
+    0;
+
+  const price = validOfferPrice
+    ? originalPrice!
+    : originalPrice || offerPrice || primarySinglePrice;
+
+  // 1st priority: clean descriptive line with no price/promo header
+  const cleanLine = lines.find((line) => {
+    const stripped = stripLeadingDecorations(stripWhatsAppMarkdown(line));
+    if (!stripped || !/[A-Za-z\u0600-\u06ff]/.test(stripped)) return false;
+    if (PRICE_ONLY_OR_META_LINE_RE.test(stripped)) return false;
+    if (PROMO_ONLY_LINE_RE.test(stripped)) {
+      // Allow promo line only if it contains a colon/dash followed by an actual product name
+      const extracted = extractCleanTitleFromLine(line);
+      return Boolean(extracted && extracted.length >= 3 && !PROMO_ONLY_LINE_RE.test(extracted));
+    }
+    if (CURRENCY_TOKEN_RE.test(stripped) || /(?:السعر|قبل|بعد|كان|بسعر|فقط)/i.test(stripped)) {
       return false;
     }
     return true;
   });
 
+  let title = '';
+  if (cleanLine) {
+    title = extractCleanTitleFromLine(cleanLine);
+  }
+
+  // 2nd priority: extract product name from single-line ads that include price/promo inline
+  if (!title) {
+    for (const line of lines) {
+      const stripped = stripLeadingDecorations(stripWhatsAppMarkdown(line));
+      if (!stripped || PRICE_ONLY_OR_META_LINE_RE.test(stripped)) continue;
+      const candidateTitle = extractCleanTitleFromLine(line);
+      if (
+        candidateTitle &&
+        candidateTitle.length >= 3 &&
+        /[A-Za-z\u0600-\u06ff]/.test(candidateTitle) &&
+        !PROMO_ONLY_LINE_RE.test(candidateTitle) &&
+        !PRICE_ONLY_OR_META_LINE_RE.test(candidateTitle)
+      ) {
+        title = candidateTitle;
+        break;
+      }
+    }
+  }
+
   return {
-    title: (titleLine || '').slice(0, 140),
+    title: title.slice(0, 140),
     description: source.slice(0, 3000),
     price,
     offerPrice: validOfferPrice,
@@ -136,15 +397,17 @@ export function parseWhatsAppCatalogPost(input: string): WhatsAppCatalogDraft {
 }
 
 const IOS_WA_HEADER_RE =
-  /^\[(\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm]|\s*[صم])?)\]\s*([^:]+):\s*(.*)$/;
+  /^\[(\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[,،]?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm]|\s*[صم]|\s*صباحاً|\s*مساءً)?)\]\s*([^:]+):\s*(.*)$/;
 const ANDROID_WA_HEADER_RE =
-  /^(\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm]|\s*[صم])?)\s*[-–]\s*([^:]+):\s*(.*)$/;
+  /^(\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}[,،]?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[APap][Mm]|\s*[صم]|\s*صباحاً|\s*مساءً)?)\s*[-–—]\s*([^:]+):\s*(.*)$/;
 
 const ATTACHMENT_TAG_RE =
   /(?:<(?:\s*(?:attached|المرفق|مرفق)\s*:\s*)([^>]+)>|([^\s<>()]+?\.(?:jpe?g|png|webp|gif|mp4|webm|ogg|mov|m4v|3gp))\s*\(\s*(?:file attached|تم إرفاق الملف|ملف مرفق)\s*\))/gi;
 
 const SYSTEM_LINE_RE =
   /^(?:Messages and calls are end-to-end encrypted|الرسائل والمكالمات محمية|تمت إضافة|أضاف|غادر|أنشأ المجموعة|غير صورة|غيّر موضوع|<Media omitted>|<تم استبعاد الوسائط>|This message was deleted|تم حذف هذه الرسالة)/i;
+
+const MANUAL_DIVIDER_RE = /\n\s*(?:[-=─━═_•*➖▪—–]{3,})\s*\n/g;
 
 function extractAttachmentFilenames(text: string): string[] {
   const found: string[] = [];
@@ -206,7 +469,7 @@ function extractMediaUrlsFromText(text: string): {
 function extractBarcodeFromText(text: string): string | undefined {
   const normalized = normalizeDigits(text);
   const labeledMatch = normalized.match(
-    /(?:باركود|الباركود|رمز\s*الصنف|barcode|sku)\s*[:#-]?\s*([A-Za-z0-9-]{6,20})/i
+    /(?:باركود|الباركود|رمز\s*الصنف|كود\s*الصنف|barcode|sku)\s*[:#-]?\s*([A-Za-z0-9-]{6,20})/i
   );
   if (labeledMatch?.[1]) {
     return labeledMatch[1].trim();
@@ -245,6 +508,43 @@ interface RawChatEntry {
   attachedFilenames: string[];
 }
 
+function splitBlankLineProducts(text: string): string[] {
+  const paragraphs = text
+    .split(/\n\s*\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length < 2) return [text];
+
+  const hasPriceInParagraph = (p: string) => {
+    const draft = parseWhatsAppCatalogPost(p);
+    return draft.price > 0;
+  };
+  const pricedCount = paragraphs.filter(hasPriceInParagraph).length;
+  if (pricedCount < 2) return [text];
+
+  // Merge leading promo-only paragraphs (with no price) into the next priced paragraph
+  const grouped: string[] = [];
+  let pendingHeader = '';
+  for (const p of paragraphs) {
+    const hasPrice = hasPriceInParagraph(p);
+    const hasAttach = extractAttachmentFilenames(p).length > 0;
+    if (!hasPrice && !hasAttach && p.split(/\r?\n/).length <= 2) {
+      pendingHeader = pendingHeader ? `${pendingHeader}\n${p}` : p;
+      continue;
+    }
+    grouped.push(pendingHeader ? `${pendingHeader}\n${p}` : p);
+    pendingHeader = '';
+  }
+  if (pendingHeader) {
+    if (grouped.length > 0) {
+      grouped[grouped.length - 1] = `${grouped[grouped.length - 1]}\n${pendingHeader}`;
+    } else {
+      grouped.push(pendingHeader);
+    }
+  }
+  return grouped;
+}
+
 function splitInputIntoBlocks(input: string): RawChatEntry[] {
   const clean = stripBidiMarks(input).trim();
   if (!clean) return [];
@@ -256,8 +556,9 @@ function splitInputIntoBlocks(input: string): RawChatEntry[] {
 
   for (const rawLine of lines) {
     const line = rawLine.trimEnd();
-    const iosMatch = line.match(IOS_WA_HEADER_RE);
-    const androidMatch = iosMatch ? null : line.match(ANDROID_WA_HEADER_RE);
+    const normalizedLine = normalizeDigits(line);
+    const iosMatch = normalizedLine.match(IOS_WA_HEADER_RE);
+    const androidMatch = iosMatch ? null : normalizedLine.match(ANDROID_WA_HEADER_RE);
     const header = iosMatch || androidMatch;
 
     if (header) {
@@ -337,12 +638,18 @@ function splitInputIntoBlocks(input: string): RawChatEntry[] {
     }
     const expanded: RawChatEntry[] = [];
     for (const entry of merged) {
-      const subBodies = entry.body
+      const dividerParts = entry.body
         ? entry.body
-            .split(/\n\s*(?:[-=─━*➖]{3,})\s*\n/g)
+            .split(MANUAL_DIVIDER_RE)
             .map((b) => b.trim())
             .filter(Boolean)
         : [];
+      const subBodies =
+        dividerParts.length > 1
+          ? dividerParts
+          : entry.body
+            ? splitBlankLineProducts(entry.body)
+            : [];
       if (subBodies.length <= 1) {
         expanded.push(entry);
       } else {
@@ -363,11 +670,14 @@ function splitInputIntoBlocks(input: string): RawChatEntry[] {
     return expanded;
   }
 
-  // Fallback: manual divider-separated multi-post paste (---, ===, ***, ➖➖➖)
-  const manualBlocks = clean
-    .split(/\n\s*(?:[-=─━*➖]{3,})\s*\n/g)
+  // Fallback: manual divider-separated multi-post paste (---, ===, ***, ➖➖➖, ═══, •••)
+  const dividerBlocks = clean
+    .split(MANUAL_DIVIDER_RE)
     .map((b) => b.trim())
     .filter(Boolean);
+
+  const manualBlocks =
+    dividerBlocks.length > 1 ? dividerBlocks : splitBlankLineProducts(clean);
 
   return manualBlocks.map((block) => ({
     body: stripAttachmentMarkers(block),
@@ -398,11 +708,14 @@ export function parseWhatsAppGroupMessages(input: string): WhatsAppParsedGroupIt
 
     const fallbackTitle =
       draft.title ||
-      body
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find((l) => /[A-Za-z\u0600-\u06ff]/.test(l))
-        ?.slice(0, 120) ||
+      stripLeadingDecorations(
+        stripWhatsAppMarkdown(
+          body
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .find((l) => /[A-Za-z\u0600-\u06ff]/.test(l)) || ''
+        )
+      ).slice(0, 120) ||
       (block.attachedFilenames[0]
         ? `منتج مرفق (${block.attachedFilenames[0]})`
         : `منتج من واتساب #${index + 1}`);

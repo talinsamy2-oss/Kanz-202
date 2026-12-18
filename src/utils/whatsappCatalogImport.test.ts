@@ -36,6 +36,81 @@ test('parseWhatsAppCatalogPost accepts an ordinary single-price product post', (
   assert.equal(draft.offerPrice, undefined);
 });
 
+test('parseWhatsAppCatalogPost ignores specs, percentages, and Yemeni phone numbers when extracting prices', () => {
+  const powerbank = parseWhatsAppCatalogPost(
+    'عرض خاص 🔥\nشاحن متنقل أنكر 20000 ملي أمبير\nضمان 100%\nللتواصل واتساب: 777123456\nالسعر: 9,000 ريال'
+  );
+  assert.equal(powerbank.title, 'شاحن متنقل أنكر 20000 ملي أمبير');
+  assert.equal(powerbank.price, 9000);
+  assert.equal(powerbank.offerPrice, undefined);
+
+  const honey = parseWhatsAppCatalogPost(
+    'عرض اليوم\nعسل سدر دوعني 500 جرام\nإنتاج موسمي مضمون 100%\nالسعر 22,000 ريال للعبوة'
+  );
+  assert.equal(honey.title, 'عسل سدر دوعني 500 جرام');
+  assert.equal(honey.price, 22000);
+  assert.equal(honey.offerPrice, undefined);
+});
+
+test('parseWhatsAppCatalogPost handles before/after discount wording, strikethrough prices, and markdown titles', () => {
+  const beforeAfter = parseWhatsAppCatalogPost(
+    '🔥 عرض نهاية الأسبوع 🔥\n*ساعة ذكية أصلية*\nالسعر قبل الخصم: 20,000 ريال\nالسعر بعد الخصم: 17,500 ريال'
+  );
+  assert.equal(beforeAfter.title, 'ساعة ذكية أصلية');
+  assert.equal(beforeAfter.price, 20000);
+  assert.equal(beforeAfter.offerPrice, 17500);
+
+  const strike = parseWhatsAppCatalogPost(
+    '*بن خولاني محمص*\n~14,000~ *11,500 ريال* للكيلو'
+  );
+  assert.equal(strike.title, 'بن خولاني محمص');
+  assert.equal(strike.price, 14000);
+  assert.equal(strike.offerPrice, 11500);
+});
+
+test('parseWhatsAppCatalogPost supports shorthand thousands and single-line ads', () => {
+  const shorthand = parseWhatsAppCatalogPost(
+    'عرض خاص: عسل سدر ملكي\nقبل 20 الف الآن 15.5 ألف'
+  );
+  assert.equal(shorthand.title, 'عسل سدر ملكي');
+  assert.equal(shorthand.price, 20000);
+  assert.equal(shorthand.offerPrice, 15500);
+
+  const singleLine = parseWhatsAppCatalogPost(
+    'بن خولاني محمص درجة أولى السعر 12,000 ريال للكيلو'
+  );
+  assert.equal(singleLine.title, 'بن خولاني محمص درجة أولى');
+  assert.equal(singleLine.price, 12000);
+  assert.equal(singleLine.offerPrice, undefined);
+});
+
+test('parseWhatsAppGroupMessages splits blank-line-separated products and parses Arabic-digit timestamps', () => {
+  const blankSeparated = parseWhatsAppGroupMessages(
+    [
+      'عسل سدر دوعني',
+      'السعر 20,000 ريال للدبة',
+      '',
+      'بن خولاني محمص',
+      'السعر 12,000 ريال للكيلو',
+    ].join('\n')
+  );
+  assert.equal(blankSeparated.length, 2);
+  assert.equal(blankSeparated[0].title, 'عسل سدر دوعني');
+  assert.equal(blankSeparated[0].price, 20000);
+  assert.equal(blankSeparated[0].unitLabel, 'دبة');
+  assert.equal(blankSeparated[1].title, 'بن خولاني محمص');
+  assert.equal(blankSeparated[1].price, 12000);
+  assert.equal(blankSeparated[1].unitLabel, 'كيلو');
+
+  const arabicTs = parseWhatsAppGroupMessages(
+    '[٠٨/١٢/٢٠٢٦، ١٠:١٥ م] ~ التاجر سالم: زيت سمسم صافي\nالسعر 4500 ريال للتر'
+  );
+  assert.equal(arabicTs.length, 1);
+  assert.equal(arabicTs[0].title, 'زيت سمسم صافي');
+  assert.equal(arabicTs[0].price, 4500);
+  assert.equal(arabicTs[0].unitLabel, 'لتر');
+});
+
 test('parseWhatsAppGroupMessages parses multi-message WhatsApp export with Arabic attachments and video/image merging', () => {
   const transcript = [
     '[08/12/2026, 22:10:00] ~ متجر السعيد: ‎الرسائل والمكالمات محمية بتشفير تام',
