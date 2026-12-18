@@ -1,0 +1,315 @@
+import {
+  invokeInterfaceAiAssistant,
+  readAiClientAuthHeaders,
+  type AiInterfaceDomain,
+  type DomainAssistantResponse,
+  type InterfaceAiLibraryDescriptor,
+  type PrivateAiConfigUpdateInput,
+  type PrivateAiPublicConfig,
+} from './privateModelCore';
+import type { SovereignTrainingEntry, SovereignTrainingInput } from './sovereignNlpCore';
+
+export const ADMIN_OPS_AI_DOMAIN = 'admin_ops' as const;
+
+export interface SovereignTrainingSummary {
+  modelId: string;
+  externalDependencies: number;
+  offlineCapable: boolean;
+  indexedDocumentsCount: number;
+  trainingRulesTotal: number;
+  trainingRulesActive: number;
+  geminiTrainedRulesCount?: number;
+  personasCount?: number;
+  activePersonaName?: string;
+  storesCount?: number;
+  productsCount?: number;
+  capabilities: string[];
+}
+
+export interface PrivateAiStatusResponse {
+  config: PrivateAiPublicConfig;
+  libraries: InterfaceAiLibraryDescriptor[];
+  envPrivateKeyConfigured: boolean;
+  cloudGeminiConfigured: boolean;
+  trainingEntries?: SovereignTrainingEntry[];
+  trainingSummary?: SovereignTrainingSummary;
+}
+
+export interface PrivateAiProbeResponse {
+  reachable: boolean;
+  latencyMs: number;
+  modelId: string;
+  protocol: string;
+  replyPreview?: string;
+  error?: string;
+}
+
+interface SovereignTrainingPayload {
+  entries?: SovereignTrainingEntry[];
+  entry?: SovereignTrainingEntry;
+  summary?: SovereignTrainingSummary;
+  addedCount?: number;
+  updatedCount?: number;
+  error?: string;
+}
+
+function extractEntries(data: unknown): SovereignTrainingEntry[] {
+  if (Array.isArray(data)) return data as SovereignTrainingEntry[];
+  if (data && typeof data === 'object' && Array.isArray((data as SovereignTrainingPayload).entries)) {
+    return (data as SovereignTrainingPayload).entries as SovereignTrainingEntry[];
+  }
+  return [];
+}
+
+export const adminOpsAiLib = {
+  domain: ADMIN_OPS_AI_DOMAIN,
+
+  async fetchPrivateAiStatus(
+    signal?: AbortSignal
+  ): Promise<PrivateAiStatusResponse> {
+    const res = await fetch('/api/ai/private-model', {
+      method: 'GET',
+      credentials: 'include',
+      signal,
+      headers: readAiClientAuthHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<PrivateAiStatusResponse> & {
+      error?: string;
+    };
+    if (!res.ok || !data.config) {
+      throw new Error(
+        data.error || 'تعذر جلب إعدادات النموذج السيادي من الخادم.'
+      );
+    }
+    return {
+      config: data.config,
+      libraries: Array.isArray(data.libraries) ? data.libraries : [],
+      envPrivateKeyConfigured: Boolean(data.envPrivateKeyConfigured),
+      cloudGeminiConfigured: Boolean(data.cloudGeminiConfigured),
+      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : undefined,
+      trainingSummary: data.trainingSummary,
+    };
+  },
+
+  async savePrivateAiConfig(
+    input: PrivateAiConfigUpdateInput
+  ): Promise<PrivateAiStatusResponse> {
+    const res = await fetch('/api/ai/private-model', {
+      method: 'PUT',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<PrivateAiStatusResponse> & {
+      error?: string;
+    };
+    if (!res.ok || !data.config) {
+      throw new Error(
+        data.error || 'تعذر حفظ إعدادات النموذج السيادي.'
+      );
+    }
+    return {
+      config: data.config,
+      libraries: Array.isArray(data.libraries) ? data.libraries : [],
+      envPrivateKeyConfigured: Boolean(data.envPrivateKeyConfigured),
+      cloudGeminiConfigured: Boolean(data.cloudGeminiConfigured),
+      trainingEntries: Array.isArray(data.trainingEntries) ? data.trainingEntries : undefined,
+      trainingSummary: data.trainingSummary,
+    };
+  },
+
+  async fetchTrainingEntries(signal?: AbortSignal): Promise<SovereignTrainingEntry[]> {
+    const res = await fetch('/api/ai/sovereign-training', {
+      method: 'GET',
+      credentials: 'include',
+      signal,
+      headers: readAiClientAuthHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
+    if (!res.ok) {
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر جلب قواعد التدريب للنموذج السيادي.');
+    }
+    return extractEntries(data);
+  },
+
+  async saveTrainingEntry(input: SovereignTrainingInput): Promise<SovereignTrainingEntry[]> {
+    const res = await fetch('/api/ai/sovereign-training', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
+    if (!res.ok) {
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حفظ قاعدة التدريب السيادية.');
+    }
+    const entries = extractEntries(data);
+    return entries.length > 0 ? entries : this.fetchTrainingEntries();
+  },
+
+  async updateTrainingEntry(
+    id: string,
+    patch: SovereignTrainingInput
+  ): Promise<SovereignTrainingEntry[]> {
+    const res = await fetch(`/api/ai/sovereign-training/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(patch),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
+    if (!res.ok) {
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر تحديث قاعدة التدريب السيادية.');
+    }
+    return extractEntries(data);
+  },
+
+  async deleteTrainingEntry(id: string): Promise<SovereignTrainingEntry[]> {
+    const res = await fetch(`/api/ai/sovereign-training/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload | SovereignTrainingEntry[];
+    if (!res.ok) {
+      throw new Error((data as SovereignTrainingPayload)?.error || 'تعذر حذف قاعدة التدريب السيادية.');
+    }
+    return extractEntries(data);
+  },
+
+  async loadComprehensiveTrainingPack(options?: {
+    domainFilter?: AiInterfaceDomain | 'all';
+    overwriteBuiltIn?: boolean;
+  }): Promise<{
+    entries: SovereignTrainingEntry[];
+    addedCount: number;
+    updatedCount: number;
+  }> {
+    const res = await fetch('/api/ai/sovereign-training/load-defaults', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(options || {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload;
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تحميل حزمة القواعد التدريبية الشاملة.');
+    }
+    return {
+      entries: extractEntries(data),
+      addedCount: Number(data.addedCount || 0),
+      updatedCount: Number(data.updatedCount || 0),
+    };
+  },
+
+  async trainSovereignFromGeminiLive(options?: {
+    domainScope?: AiInterfaceDomain | 'all';
+    overwriteExisting?: boolean;
+    customTrainingRequest?: string;
+  }): Promise<{
+    entries: SovereignTrainingEntry[];
+    addedCount: number;
+    updatedCount: number;
+    personasRepaired: number;
+    source: 'gemini_live_distilled' | 'live_catalog_curriculum';
+    modelUsed: string;
+    geminiErrorNote?: string;
+    summary?: SovereignTrainingSummary;
+  }> {
+    const res = await fetch('/api/ai/sovereign-training/train-from-gemini', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(options || {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as SovereignTrainingPayload & {
+      source?: 'gemini_live_distilled' | 'live_catalog_curriculum';
+      modelUsed?: string;
+      personasRepaired?: number;
+      geminiErrorNote?: string;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تنفيذ التدريب الشامل من قوقل جيمناي لايف.');
+    }
+    return {
+      entries: extractEntries(data),
+      addedCount: Number(data.addedCount || 0),
+      updatedCount: Number(data.updatedCount || 0),
+      personasRepaired: Number(data.personasRepaired || 0),
+      source: data.source || 'live_catalog_curriculum',
+      modelUsed: String(data.modelUsed || 'kanz-sovereign-arabic-v1'),
+      geminiErrorNote: data.geminiErrorNote,
+      summary: data.summary,
+    };
+  },
+
+  async repairVoicePersonas(): Promise<{
+    repairedCount: number;
+    addedBuiltInsCount: number;
+  }> {
+    const res = await fetch('/api/ai/voices/repair', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      repairedCount?: number;
+      addedBuiltInsCount?: number;
+    };
+    if (!res.ok) {
+      throw new Error(data.error || 'تعذر تصحيح الشخصيات الصوتية.');
+    }
+    return {
+      repairedCount: Number(data.repairedCount || 0),
+      addedBuiltInsCount: Number(data.addedBuiltInsCount || 0),
+    };
+  },
+
+  async probePrivateAiEndpoint(
+    overrideInput?: PrivateAiConfigUpdateInput
+  ): Promise<PrivateAiProbeResponse> {
+    const res = await fetch('/api/ai/private-model/probe', {
+      method: 'POST',
+      credentials: 'include',
+      headers: readAiClientAuthHeaders(),
+      body: JSON.stringify(overrideInput || {}),
+    });
+    const data = (await res.json().catch(() => ({}))) as Partial<PrivateAiProbeResponse> & {
+      error?: string;
+    };
+    if (!res.ok) {
+      throw new Error(
+        data.error || 'تعذر اختبار استجابة النموذج السيادي.'
+      );
+    }
+    return {
+      reachable: Boolean(data.reachable),
+      latencyMs: Number(data.latencyMs || 0),
+      modelId: String(data.modelId || 'kanz-sovereign-arabic-v1'),
+      protocol: String(data.protocol || 'sovereign_local'),
+      replyPreview: data.replyPreview,
+      error: data.error,
+    };
+  },
+
+  askOpsAdvisor(params: {
+    prompt: string;
+    interfaceDomain?: AiInterfaceDomain;
+    matchAllDomains?: boolean;
+    personaId?: string;
+    history?: Array<{ role: 'user' | 'model'; text: string }>;
+    signal?: AbortSignal;
+  }): Promise<DomainAssistantResponse> {
+    return invokeInterfaceAiAssistant({
+      interfaceDomain: params.interfaceDomain || ADMIN_OPS_AI_DOMAIN,
+      mode: 'customer_chat',
+      prompt: params.prompt,
+      activeScreen: 'admin',
+      personaId: params.personaId,
+      history: params.history,
+      matchAllDomains: params.matchAllDomains,
+      signal: params.signal,
+    });
+  },
+};

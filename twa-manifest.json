@@ -1,0 +1,40 @@
+{
+  "packageId": "com.kanzalyemen.app",
+  "host": "ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app",
+  "name": "كنز اليمن",
+  "launcherName": "كنز اليمن",
+  "display": "standalone",
+  "themeColor": "#0F1419",
+  "themeColorDark": "#0F1419",
+  "navigationColor": "#0F1419",
+  "navigationColorDark": "#0F1419",
+  "navigationDividerColor": "#E2DFD7",
+  "navigationDividerColorDark": "#1F2933",
+  "backgroundColor": "#F7F6F2",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "تتبع الطلبات",
+      "shortName": "التتبع",
+      "url": "/?track=",
+      "chosenIconUrl": "https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "orientation": "portrait",
+  "fallbackType": "customtabs",
+  "features": {
+    "locationDelegation": {
+      "enabled": true
+    }
+  },
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "webManifestUrl": "https://ais-pre-mwuo763yag756raxdwqw72-1012547033472.europe-west2.run.app/manifest.webmanifest"
+}

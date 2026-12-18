@@ -1,0 +1,452 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'name', 'phone', 'role', 'governorate', 'district',
+        'whatsappVerified', 'isVerified', 'walletBalance', 'accountStatus',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'name', 'phone', 'email', 'role', 'governorate', 'district',
+        'whatsappVerified', 'isVerified', 'walletBalance', 'accountStatus',
+        'preferredWallet', 'walletNumber', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+      && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 20
+      && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+      && data.role in ['customer', 'driver', 'merchant', 'craftsman', 'staff', 'admin']
+      && data.governorate is string && data.governorate.size() >= 2 && data.governorate.size() <= 80
+      && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+      && data.whatsappVerified is bool
+      && data.isVerified is bool
+      && data.walletBalance is number && data.walletBalance >= 0
+      && data.accountStatus in ['active', 'pending_approval', 'suspended']
+      && (!('preferredWallet' in data) || (data.preferredWallet is string && data.preferredWallet.size() >= 2 && data.preferredWallet.size() <= 40))
+      && (!('walletNumber' in data) || (data.walletNumber is string && data.walletNumber.size() <= 30))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreVendor(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'vendorType', 'category', 'governorate', 'district',
+        'verified', 'isOpen', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'vendorType', 'category', 'governorate', 'district',
+        'description', 'verified', 'isOpen', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+      && data.vendorType in ['store', 'craftsman']
+      && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+      && data.governorate is string && data.governorate.size() >= 2 && data.governorate.size() <= 80
+      && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+      && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+      && data.verified is bool
+      && data.isOpen is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformOrder(data) {
+      return data.keys().hasAll([
+        'trackingCode', 'customerId', 'storeOwnerId', 'storeId', 'paymentMethod',
+        'status', 'settlementStatus', 'orderSubtotal', 'deliveryFee',
+        'totalCustomerPayable', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'trackingCode', 'customerId', 'storeOwnerId', 'driverId', 'storeId',
+        'paymentMethod', 'status', 'settlementStatus', 'orderSubtotal',
+        'deliveryFee', 'totalCustomerPayable', 'createdAt', 'updatedAt'
+      ])
+      && data.trackingCode is string && data.trackingCode.size() >= 4 && data.trackingCode.size() <= 32
+      && isValidId(data.customerId)
+      && isValidId(data.storeOwnerId)
+      && (!('driverId' in data) || (data.driverId is string && data.driverId.size() <= 128))
+      && isValidId(data.storeId)
+      && data.paymentMethod is string && data.paymentMethod.size() >= 2 && data.paymentMethod.size() <= 40
+      && data.status in ['pending_review', 'merchant_confirmed', 'awaiting_driver', 'driver_assigned', 'picked_up', 'in_transit', 'delivered', 'cancelled']
+      && data.settlementStatus in ['pending', 'transferred', 'driver_remitted', 'verified', 'refunded']
+      && data.orderSubtotal is number && data.orderSubtotal >= 0
+      && data.deliveryFee is number && data.deliveryFee >= 0
+      && data.totalCustomerPayable is number && data.totalCustomerPayable >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderChatMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+      && data.keys().hasOnly(['senderId', 'senderName', 'senderRole', 'text', 'createdAt'])
+      && isValidId(data.senderId)
+      && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+      && data.senderRole in ['customer', 'driver', 'merchant', 'craftsman', 'staff', 'admin']
+      && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+      && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll([
+        'merchantCommissionPercent', 'craftsmanCommissionPercent',
+        'driverDeliveryCommissionPercent', 'requireWhatsappOtp',
+        'supportWhatsappNumber', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'merchantCommissionPercent', 'craftsmanCommissionPercent',
+        'driverDeliveryCommissionPercent', 'taxVatPercent', 'interDistrictSurcharge',
+        'interGovernorateSurcharge', 'requireWhatsappOtp', 'escrowAutoHold',
+        'supportWhatsappNumber', 'updatedAt'
+      ])
+      && data.merchantCommissionPercent is number && data.merchantCommissionPercent >= 0 && data.merchantCommissionPercent <= 50
+      && data.craftsmanCommissionPercent is number && data.craftsmanCommissionPercent >= 0 && data.craftsmanCommissionPercent <= 50
+      && data.driverDeliveryCommissionPercent is number && data.driverDeliveryCommissionPercent >= 0 && data.driverDeliveryCommissionPercent <= 50
+      && (!('taxVatPercent' in data) || (data.taxVatPercent is number && data.taxVatPercent >= 0 && data.taxVatPercent <= 30))
+      && (!('interDistrictSurcharge' in data) || (data.interDistrictSurcharge is number && data.interDistrictSurcharge >= 0))
+      && (!('interGovernorateSurcharge' in data) || (data.interGovernorateSurcharge is number && data.interGovernorateSurcharge >= 0))
+      && data.requireWhatsappOtp is bool
+      && (!('escrowAutoHold' in data) || data.escrowAutoHold is bool)
+      && data.supportWhatsappNumber is string && data.supportWhatsappNumber.size() <= 20
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentMethodConfig(data) {
+      return data.keys().hasAll(['code', 'nameAr', 'methodType', 'enabled', 'instructions', 'updatedAt'])
+      && data.keys().hasOnly(['code', 'nameAr', 'methodType', 'enabled', 'instructions', 'accountNumber', 'updatedAt'])
+      && isValidId(data.code)
+      && data.nameAr is string && data.nameAr.size() >= 2 && data.nameAr.size() <= 120
+      && data.methodType in ['mobile_wallet', 'bank_transfer', 'cash_on_delivery', 'online_gateway']
+      && data.enabled is bool
+      && data.instructions is string && data.instructions.size() <= 600
+      && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 80))
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBarcodeCatalog(data) {
+      return data.keys().hasAll([
+        'barcode', 'title', 'defaultPrice', 'unitLabel', 'image', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'barcode', 'title', 'description', 'defaultPrice', 'unitLabel', 'category', 'image', 'updatedAt'
+      ])
+      && data.barcode is string && data.barcode.size() >= 3 && data.barcode.size() <= 64
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+      && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+      && data.defaultPrice is number && data.defaultPrice >= 0
+      && data.unitLabel is string && data.unitLabel.size() <= 60
+      && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+      && data.image is string && data.image.size() <= 500
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidRealEstateAd(data) {
+      return data.keys().hasAll([
+        'trackingCode', 'publisherId', 'publisherName', 'title', 'description',
+        'category', 'listingType', 'price', 'governorate', 'district', 'address',
+        'listingFee', 'feeWalletProvider', 'feePaymentReference', 'durationDays',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'trackingCode', 'publisherId', 'publisherName', 'title', 'description',
+        'category', 'listingType', 'price', 'governorate', 'district', 'address',
+        'listingFee', 'feeWalletProvider', 'feePaymentReference', 'durationDays',
+        'status', 'verified', 'rejectionReason', 'createdAt', 'updatedAt'
+      ])
+      && data.trackingCode is string && data.trackingCode.size() >= 4 && data.trackingCode.size() <= 32
+      && isValidId(data.publisherId)
+      && data.publisherName is string && data.publisherName.size() >= 2 && data.publisherName.size() <= 120
+      && data.title is string && data.title.size() >= 4 && data.title.size() <= 200
+      && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+      && data.category in ['apartment', 'shop', 'warehouse', 'farm', 'land', 'villa', 'office', 'general']
+      && data.listingType in ['rent_monthly', 'rent_yearly', 'rent_daily', 'sale']
+      && data.price is number && data.price >= 500
+      && data.governorate is string && data.governorate.size() >= 2 && data.governorate.size() <= 80
+      && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+      && data.address is string && data.address.size() >= 2 && data.address.size() <= 300
+      && data.listingFee is number && data.listingFee >= 0
+      && data.feeWalletProvider is string && data.feeWalletProvider.size() >= 2 && data.feeWalletProvider.size() <= 40
+      && data.feePaymentReference is string && data.feePaymentReference.size() >= 3 && data.feePaymentReference.size() <= 80
+      && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 365
+      && data.status in ['pending_payment_approval', 'active', 'expired', 'rejected', 'terminated']
+      && (!('verified' in data) || data.verified is bool)
+      && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().role in ['customer', 'driver', 'merchant', 'craftsman']
+            && incoming().accountStatus == 'pending_approval'
+            && incoming().isVerified == false
+            && incoming().walletBalance == 0
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().isVerified == existing().isVerified
+            && incoming().walletBalance == existing().walletBalance
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'governorate', 'district', 'preferredWallet', 'walletNumber', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId);
+      allow list: if true;
+
+      allow create: if isValidId(storeId)
+        && isVerifiedUser()
+        && isValidStoreVendor(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().verified == false);
+
+      allow update: if isValidId(storeId)
+        && isVerifiedUser()
+        && isValidStoreVendor(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'governorate', 'district', 'description', 'isOpen', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(storeId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      function isOrderParticipant(orderData) {
+        return isSignedIn() && (
+          orderData.customerId == request.auth.uid ||
+          orderData.storeOwnerId == request.auth.uid ||
+          (('driverId' in orderData) && orderData.driverId == request.auth.uid)
+        );
+      }
+
+      allow get: if isValidId(orderId) && (isAdmin() || isOrderParticipant(existing()));
+      allow list: if isAdmin() || (isSignedIn() && (
+        resource.data.customerId == request.auth.uid ||
+        resource.data.storeOwnerId == request.auth.uid ||
+        resource.data.driverId == request.auth.uid
+      ));
+
+      allow create: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidPlatformOrder(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status == 'pending_review'
+        && incoming().settlementStatus == 'pending'
+        && exists(/databases/$(database)/documents/stores/$(incoming().storeId));
+
+      allow update: if isValidId(orderId)
+        && isVerifiedUser()
+        && isValidPlatformOrder(incoming())
+        && incoming().customerId == existing().customerId
+        && incoming().storeOwnerId == existing().storeOwnerId
+        && incoming().storeId == existing().storeId
+        && incoming().orderSubtotal == existing().orderSubtotal
+        && incoming().deliveryFee == existing().deliveryFee
+        && incoming().totalCustomerPayable == existing().totalCustomerPayable
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            !(existing().status in ['delivered', 'cancelled']) && (
+              (existing().storeOwnerId == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && incoming().status in ['merchant_confirmed', 'awaiting_driver']) ||
+              ((!('driverId' in existing()) || existing().driverId == null)
+                && existing().status in ['merchant_confirmed', 'awaiting_driver']
+                && incoming().driverId == request.auth.uid
+                && incoming().status == 'driver_assigned'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'status', 'updatedAt'])) ||
+              (('driverId' in existing())
+                && existing().driverId == request.auth.uid
+                && incoming().driverId == existing().driverId
+                && incoming().status in ['picked_up', 'in_transit', 'delivered']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'settlementStatus', 'updatedAt']))
+            )
+          )
+        );
+
+      allow delete: if isValidId(orderId) && isAdmin();
+
+      match /messages/{messageId} {
+        function parentOrder() {
+          return get(/databases/$(database)/documents/orders/$(orderId)).data;
+        }
+
+        allow get: if isValidId(orderId) && isValidId(messageId) && (isAdmin() || isOrderParticipant(parentOrder()));
+        allow list: if isValidId(orderId) && (isAdmin() || isOrderParticipant(parentOrder()));
+
+        allow create: if isValidId(orderId)
+          && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidOrderChatMessage(incoming())
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && (isAdmin() || isOrderParticipant(parentOrder()));
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidPlatformConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /paymentMethods/{methodId} {
+      allow get: if isValidId(methodId) && (isAdmin() || existing().enabled == true);
+      allow list: if isAdmin() || resource.data.enabled == true;
+      allow create, update: if isValidId(methodId)
+        && isAdmin()
+        && isValidPaymentMethodConfig(incoming())
+        && incoming().code == methodId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    match /barcodeCatalog/{barcode} {
+      allow get: if isValidId(barcode);
+      allow list: if true;
+      allow create: if isValidId(barcode)
+        && isVerifiedUser()
+        && isValidBarcodeCatalog(incoming())
+        && incoming().barcode == barcode
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(barcode)
+        && isAdmin()
+        && isValidBarcodeCatalog(incoming())
+        && incoming().barcode == barcode
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(barcode) && isAdmin();
+    }
+
+    match /real_estate_ads/{adId} {
+      allow get: if isValidId(adId) && (
+        isAdmin() ||
+        existing().status == 'active' ||
+        (isSignedIn() && existing().publisherId == request.auth.uid)
+      );
+      allow list: if isAdmin() ||
+        resource.data.status == 'active' ||
+        (isSignedIn() && resource.data.publisherId == request.auth.uid);
+
+      allow create: if isValidId(adId)
+        && isVerifiedUser()
+        && isValidRealEstateAd(incoming())
+        && incoming().publisherId == request.auth.uid
+        && incoming().status == 'pending_payment_approval'
+        && (!('verified' in incoming()) || incoming().verified == false)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(adId)
+        && isVerifiedUser()
+        && isValidRealEstateAd(incoming())
+        && incoming().publisherId == existing().publisherId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().publisherId == request.auth.uid
+            && ((!('verified' in incoming()) && !('verified' in existing())) || incoming().verified == existing().verified)
+            && (
+              (existing().status == 'active'
+                && incoming().status == 'terminated'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+              (existing().status in ['expired', 'rejected']
+                && incoming().status == 'pending_payment_approval'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['feeWalletProvider', 'feePaymentReference', 'status', 'updatedAt']))
+            )
+          )
+        );
+
+      allow delete: if isValidId(adId) && (isAdmin() || (isVerifiedUser() && existing().publisherId == request.auth.uid && existing().status in ['terminated', 'rejected']));
+    }
+  }
+}
