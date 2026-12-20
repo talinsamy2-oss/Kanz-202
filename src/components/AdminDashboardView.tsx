@@ -41,11 +41,19 @@ import {
   Cpu,
   GitBranch,
   CloudDownload,
+  BarChart3,
+  ShieldAlert,
+  Stethoscope,
 } from 'lucide-react';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
+import { EngagementAnalyticsPanel } from './admin/EngagementAnalyticsPanel';
+import { ContentModerationPanel } from './admin/ContentModerationPanel';
+import { AdminCommunityHubPanel } from './admin/AdminCommunityHubPanel';
 import type {
   ChatMessage,
   CommissionConfig,
+  ContentReport,
+  ContentReportTargetType,
   CraftQuote,
   CustomerTrustScore,
   CustomPaymentMethod,
@@ -53,6 +61,7 @@ import type {
   DriverWallet,
   HarajListing,
   HarajReport,
+  ModerationSettings,
   OrderStatus,
   OtpGatewayAdminSummary,
   PendingWhatsappOtp,
@@ -106,6 +115,21 @@ import {
   getEffectivePermissions,
   hasPermission,
 } from '../utils/permissions';
+import {
+  NON_ADMIN_ROLES,
+  PERMISSION_DESCRIPTIONS,
+  PERMISSION_GROUPS,
+  ROLE_CATALOG,
+  ROLE_LABELS as ARCH_ROLE_LABELS,
+  ROLE_ORDER,
+  STAFF_ROLE_TEMPLATES,
+  buildCompleteRoleMatrix,
+} from '../utils/roleArchitecture';
+import {
+  getMedicalDocRequirements,
+  isMedicalRole,
+  MEDICAL_SUBSCRIPTION_STATUS_LABELS,
+} from '../utils/medicalSubscriptionEngine';
 import { CRAFT_QUOTE_STATUS_LABELS } from '../utils/craftEngine';
 import {
   DEFAULT_VEHICLE_MULTIPLIERS,
@@ -169,7 +193,10 @@ type AdminTab =
   | 'payment_methods'
   | 'locations'
   | 'security'
-  | 'database';
+  | 'database'
+  | 'engagement'
+  | 'moderation'
+  | 'community_hub';
 
 interface AdminDashboardViewProps {
   currentUser: PlatformUser | null;
@@ -214,6 +241,7 @@ interface AdminDashboardViewProps {
   onAddStaff: (payload: {
     name: string;
     phone: string;
+    password?: string;
     staffTitle: string;
     governorate: string;
     district: string;
@@ -338,16 +366,29 @@ interface AdminDashboardViewProps {
       reason?: string;
     }
   ) => Promise<ProductItem>;
+  contentReports?: ContentReport[];
+  onModerateContentItem?: (
+    targetType: ContentReportTargetType,
+    targetId: string,
+    payload: {
+      action: 'approve' | 'quarantine' | 'reject';
+      moderationNote?: string;
+      issueWarning?: boolean;
+      suspendOwner?: boolean;
+    }
+  ) => Promise<void>;
+  onResolveContentReport?: (
+    reportId: string,
+    payload: {
+      action: 'dismiss' | 'quarantine' | 'reject' | 'restore';
+      moderationNote?: string;
+      issueWarning?: boolean;
+    }
+  ) => Promise<void>;
+  onSaveModerationSettings?: (next: ModerationSettings) => Promise<void>;
 }
 
-const ROLE_LABELS: Record<UserRole, string> = {
-  customer: 'عميل',
-  driver: 'سائق',
-  merchant: 'تاجر',
-  craftsman: 'صاحب مهنة',
-  staff: 'موظف عمليات',
-  admin: 'مدير عام',
-};
+const ROLE_LABELS: Record<UserRole, string> = ARCH_ROLE_LABELS;
 
 export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   currentUser,
@@ -409,6 +450,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onChangeCurrency,
   onCreateStorageRequest,
   onUpdateStorageRequest,
+  contentReports = [],
+  onModerateContentItem,
+  onResolveContentReport,
+  onSaveModerationSettings,
 }) => {
   const canCommissions = hasPermission(currentUser, 'manage_commissions');
   const canStaffRbac = hasPermission(currentUser, 'manage_staff_rbac');
@@ -429,7 +474,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (!hasPermission(currentUser, 'admin_dashboard') && currentUser.role !== 'admin') return;
+    if (!currentUser || (!hasPermission(currentUser, 'admin_dashboard') && currentUser.role !== 'admin')) return;
     let active = true;
     fetch('/api/admin/analytics/storefront', { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
@@ -474,6 +519,27 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         allowed: hasPermission(currentUser, 'admin_dashboard') || canCatalog,
       },
       {
+        id: 'moderation',
+        label: 'حماية المحتوى والرقابة',
+        group: 'ops',
+        icon: <ShieldAlert className="w-4 h-4 shrink-0" />,
+        allowed:
+          hasPermission(currentUser, 'admin_dashboard') ||
+          hasPermission(currentUser, 'manage_moderation') ||
+          canCatalog ||
+          canSecurity,
+      },
+      {
+        id: 'community_hub',
+        label: 'المستشفيات والوظائف',
+        group: 'ops',
+        icon: <Stethoscope className="w-4 h-4 shrink-0" />,
+        allowed:
+          hasPermission(currentUser, 'admin_dashboard') ||
+          hasPermission(currentUser, 'jobs_post') ||
+          canCatalog,
+      },
+      {
         id: 'vscodroid_sync',
         label: 'الربط مع VsCodroid والتحديثات',
         group: 'ops',
@@ -485,28 +551,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         label: 'هندسة الواجهات والأنماط',
         group: 'design',
         icon: <Layers className="w-4 h-4 shrink-0" />,
-        allowed: canManageSiteContent,
+        allowed: canManageSiteContent || hasPermission(currentUser, 'manage_ai_settings'),
       },
       {
         id: 'content',
         label: 'الواجهات والإعلانات',
         group: 'design',
         icon: <LayoutTemplate className="w-4 h-4 shrink-0" />,
-        allowed: canManageSiteContent,
+        allowed: canManageSiteContent || hasPermission(currentUser, 'manage_ai_settings'),
       },
       {
         id: 'ai_voice',
         label: 'أصوات وشخصيات الذكاء',
         group: 'design',
         icon: <Volume2 className="w-4 h-4 shrink-0" />,
-        allowed: canCommissions || canSecurity || canManageSiteContent,
+        allowed:
+          hasPermission(currentUser, 'manage_ai_settings') ||
+          canCommissions ||
+          canSecurity ||
+          canManageSiteContent,
       },
       {
         id: 'ai_libraries',
         label: 'مكتبات الذكاء والنموذج الخاص',
         group: 'design',
         icon: <Cpu className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'admin_dashboard') || canSecurity || canCommissions,
+        allowed:
+          hasPermission(currentUser, 'admin_dashboard') ||
+          hasPermission(currentUser, 'manage_ai_settings') ||
+          canSecurity ||
+          canCommissions,
       },
       {
         id: 'commissions',
@@ -542,6 +616,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         group: 'system',
         icon: <Scale className="w-4 h-4 shrink-0" />,
         allowed: canFinance || hasPermission(currentUser, 'admin_dashboard'),
+      },
+      {
+        id: 'engagement',
+        label: 'تحليلات التفاعل',
+        group: 'ops',
+        icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+        allowed: hasPermission(currentUser, 'admin_dashboard'),
       },
       {
         id: 'disputes',
@@ -649,23 +730,11 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [matrixRole, setMatrixRole] = useState<UserRole>('customer');
   const [roleMatrix, setRoleMatrix] = useState<
     Partial<Record<UserRole, PermissionKey[]>>
-  >(() => ({
-    customer: getDefaultPermissionsForRole('customer', config.roleEntryPermissions),
-    driver: getDefaultPermissionsForRole('driver', config.roleEntryPermissions),
-    merchant: getDefaultPermissionsForRole('merchant', config.roleEntryPermissions),
-    craftsman: getDefaultPermissionsForRole('craftsman', config.roleEntryPermissions),
-    staff: getDefaultPermissionsForRole('staff', config.roleEntryPermissions),
-  }));
+  >(() => buildCompleteRoleMatrix(config.roleEntryPermissions));
   const [applyMatrixToExisting, setApplyMatrixToExisting] = useState(true);
   const lastConfigJsonRef = useRef<string>(JSON.stringify(config));
   const lastMatrixJsonRef = useRef<string>(
-    JSON.stringify({
-      customer: getDefaultPermissionsForRole('customer', config.roleEntryPermissions),
-      driver: getDefaultPermissionsForRole('driver', config.roleEntryPermissions),
-      merchant: getDefaultPermissionsForRole('merchant', config.roleEntryPermissions),
-      craftsman: getDefaultPermissionsForRole('craftsman', config.roleEntryPermissions),
-      staff: getDefaultPermissionsForRole('staff', config.roleEntryPermissions),
-    })
+    JSON.stringify(buildCompleteRoleMatrix(config.roleEntryPermissions))
   );
 
   useEffect(() => {
@@ -676,13 +745,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       JSON.stringify(prev) === lastConfigJsonRef.current ? config : prev
     );
 
-    const nextMatrix = {
-      customer: getDefaultPermissionsForRole('customer', config.roleEntryPermissions),
-      driver: getDefaultPermissionsForRole('driver', config.roleEntryPermissions),
-      merchant: getDefaultPermissionsForRole('merchant', config.roleEntryPermissions),
-      craftsman: getDefaultPermissionsForRole('craftsman', config.roleEntryPermissions),
-      staff: getDefaultPermissionsForRole('staff', config.roleEntryPermissions),
-    };
+    const nextMatrix = buildCompleteRoleMatrix(config.roleEntryPermissions);
     setRoleMatrix((prev) =>
       JSON.stringify(prev) === lastMatrixJsonRef.current ? nextMatrix : prev
     );
@@ -705,12 +768,13 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   // Staff creation form
   const [staffName, setStaffName] = useState('');
   const [staffPhone, setStaffPhone] = useState('');
-  const [staffTitle, setStaffTitle] = useState('مشرف عمليات ومطابقة');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [staffTitle, setStaffTitle] = useState(STAFF_ROLE_TEMPLATES[0].title);
   const [staffGov, setStaffGov] = useState(
     governorates[0]?.name || 'أمانة العاصمة'
   );
   const [staffPermissions, setStaffPermissions] = useState<PermissionKey[]>(
-    getDefaultPermissionsForRole('staff')
+    STAFF_ROLE_TEMPLATES[0].permissions
   );
 
   // User filter & Full Editor Modal
@@ -1146,6 +1210,23 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const tabBadges = useMemo<Partial<Record<AdminTab, number>>>(() => {
     const unverifiedOtp = otpQueue.filter((q) => !q.verified).length;
     const openReports = harajReports.filter((r) => r.status === 'open').length;
+    const openContentReports = contentReports.filter((r) => r.status === 'open').length;
+    const flaggedQueueCount =
+      products.filter(
+        (p) =>
+          p.moderationStatus === 'pending_review' ||
+          p.moderationStatus === 'quarantined'
+      ).length +
+      harajListings.filter(
+        (h) =>
+          h.moderationStatus === 'pending_review' ||
+          h.moderationStatus === 'quarantined'
+      ).length +
+      realEstateAds.filter(
+        (r) =>
+          r.moderationStatus === 'pending_review' ||
+          r.moderationStatus === 'quarantined'
+      ).length;
     const pendingRe = realEstateAds.filter((a) => a.status === 'pending_payment_approval').length;
     return {
       accounts: pendingUsers.length,
@@ -1156,10 +1237,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       disputes: openDisputeOrders.length,
       security: unverifiedOtp,
       catalog: openReports + pendingRe,
+      moderation: flaggedQueueCount + openContentReports,
     };
   }, [
     otpQueue,
     harajReports,
+    contentReports,
+    products,
+    harajListings,
     realEstateAds,
     pendingUsers.length,
     pendingEscrowVerifications.length,
@@ -1182,6 +1267,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     const keywordsByTab: Partial<Record<AdminTab, string>> = {
       overview: 'إحصائيات مبيعات ملخص طلبات موافقات',
       live_ops: 'عمليات مباشرة مراقبة طوارئ',
+      moderation: 'حماية محتوى رقابة بلاغات حظر اخلاقية عبثية عزل انذار',
       vscodroid_sync: 'vscodroid github git مزامنة سحب تحديثات رابط سكربت',
       marketplace_styles: 'ثيم الوان واجهة شريط سفلي تكبير عرض',
       content: 'شعار بنرات نصوص محتوى ترويجي',
@@ -1234,7 +1320,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
     setEditUserWalletNum(user.walletNumber);
     setEditUserBalance(String(user.walletBalance));
     setEditUserStatus(user.accountStatus);
-    setEditUserPermissions(getEffectivePermissions(user));
+    setEditUserPermissions(
+      getEffectivePermissions(user, config.roleEntryPermissions)
+    );
     setErrorNote('');
   };
 
@@ -1303,14 +1391,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffName.trim() || !staffPhone.trim()) return;
+    if (staffPassword.trim() && staffPassword.trim().length < 8) {
+      setErrorNote('كلمة مرور الموظف يجب أن تتكون من 8 أحرف على الأقل.');
+      return;
+    }
     setSaving(true);
     setStatusNote('');
     setErrorNote('');
     try {
       const govObj = governorates.find((g) => g.name === staffGov);
       await onAddStaff({
-        name: staffName,
-        phone: staffPhone,
+        name: staffName.trim(),
+        phone: staffPhone.trim(),
+        password: staffPassword.trim() || undefined,
         staffTitle,
         governorate: staffGov,
         district: govObj?.districts[0] || 'التحرير',
@@ -1318,7 +1411,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
       });
       setStaffName('');
       setStaffPhone('');
-      setStatusNote('تمت إضافة الموظف ومنحه الصلاحيات المحددة.');
+      setStaffPassword('');
+      setStatusNote('تمت إضافة الموظف ومنحه الصلاحيات المحددة بنجاح.');
     } catch (err) {
       setErrorNote(
         err instanceof Error ? err.message : 'تعذر إضافة الموظف.'
@@ -2562,7 +2656,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 className="w-full px-3.5 py-2.5 text-sm bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg font-mono-num text-left"
               />
               <p className="text-[11px] text-[#4B5563] mt-1">
-                عند إضافة رابط APK موقّع يبدأ بـ <span className="font-mono-num">https://</span> أو مسار محلي، يصبح زر «تحميل تطبيق APK» أعلى الصفحة الرئيسية رابط تنزيل مباشر للجميع.
+                يُحفظ الرابط لواجهة الخادم البرمجية <span className="font-mono-num">/api/app/apk-info</span> فقط. تم إلغاء زر «تحميل التطبيق» من الشريط العلوي، ويظهر للمستخدمين زر «تنزيل التحديثات» تلقائياً عند توفر تحديث جديد.
               </p>
             </div>
 
@@ -3026,60 +3120,129 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
           {canStaffRbac && (
             <div className="bg-white border border-[#E2DFD7] rounded-xl p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2DFD7] pb-3">
-                <div>
-                  <h2 className="text-base font-bold text-[#121619]">
-                    تحديد صلاحيات بداية الدخول للأدوار (من لحظة التسجيل والدخول)
-                  </h2>
-                  <p className="text-xs text-[#4B5563]">
-                    تتحكم هذه المصفوفة بالصلاحيات التي يحصل عليها كل دور فور إنشاء الحساب أو الدخول.
-                  </p>
+              <div className="flex flex-col gap-3 border-b border-[#E2DFD7] pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-[#121619]">
+                      مصفوفة صلاحيات بداية الدخول والأقسام والمهام لجميع الأدوار
+                    </h2>
+                    <p className="text-xs text-[#4B5563]">
+                      اختر أي دور لتحديد الصلاحيات والأقسام التي يحصل عليها من لحظة الاشتراك والدخول (تشمل القطاع الطبي والتجارة والموظفين).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRoleMatrix((prev) => ({
+                        ...prev,
+                        [matrixRole]: getDefaultPermissionsForRole(matrixRole),
+                      }))
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold border border-[#D1CEC5] bg-[#F7F6F2] text-[#121619] rounded-lg hover:border-[#0E7C5B] cursor-pointer"
+                  >
+                    استعادة الافتراضي لدور ({ROLE_LABELS[matrixRole]})
+                  </button>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {(['customer', 'driver', 'merchant', 'craftsman', 'staff'] as UserRole[]).map(
-                    (r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setMatrixRole(r)}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
-                          matrixRole === r
-                            ? 'bg-[#121619] text-white'
-                            : 'bg-[#F7F6F2] text-[#4B5563]'
-                        }`}
-                      >
-                        {ROLE_LABELS[r]}
-                      </button>
-                    )
-                  )}
+
+                <div className="flex flex-wrap gap-1.5" data-testid="rbac-matrix-role-tabs">
+                  {NON_ADMIN_ROLES.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      data-testid={`rbac-matrix-role-${r}`}
+                      onClick={() => setMatrixRole(r)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-lg border cursor-pointer transition-colors ${
+                        matrixRole === r
+                          ? 'bg-[#121619] text-white border-[#121619]'
+                          : 'bg-[#F7F6F2] text-[#4B5563] border-[#E2DFD7] hover:border-[#0E7C5B]'
+                      }`}
+                    >
+                      {ROLE_LABELS[r]} ({(roleMatrix[r] || []).length})
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {(Object.keys(ALL_PERMISSION_LABELS) as PermissionKey[]).map(
-                  (perm) => (
-                    <label
-                      key={perm}
-                      className="flex items-center gap-2 text-xs text-[#121619] p-2 rounded-lg bg-[#F7F6F2] border border-[#E2DFD7] cursor-pointer"
+              {/* Active Matrix Role Summary */}
+              {(() => {
+                const def = ROLE_CATALOG[matrixRole];
+                const selectedPerms = roleMatrix[matrixRole] || [];
+                return (
+                  <div className="bg-[#0E7C5B]/5 border border-[#0E7C5B]/20 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-bold text-[#0B6449]">{def.labelAr}</span>
+                      <span className="text-[#4B5563]"> · البوابة الافتراضية: </span>
+                      <strong className="text-[#121619]">{def.workspaceLabelAr}</strong>
+                      <div className="text-[11px] text-[#4B5563] mt-0.5">{def.descriptionAr}</div>
+                    </div>
+                    <span className="font-mono-num font-bold text-[#0E7C5B] bg-white border border-[#0E7C5B]/25 px-2.5 py-1 rounded-lg">
+                      {selectedPerms.length} / {ALL_PERMISSIONS.length} صلاحية مفعلة
+                    </span>
+                  </div>
+                );
+              })()}
+
+              <div className="space-y-3">
+                {PERMISSION_GROUPS.map((grp) => {
+                  const curr = roleMatrix[matrixRole] || [];
+                  const selectedInGroup = grp.permissions.filter((p) => curr.includes(p)).length;
+                  const allGroupSelected = selectedInGroup === grp.permissions.length;
+                  return (
+                    <div
+                      key={grp.id}
+                      className="border border-[#E2DFD7] rounded-xl p-3 space-y-2 bg-[#F7F6F2]/50"
                     >
-                      <input
-                        type="checkbox"
-                        checked={(roleMatrix[matrixRole] || []).includes(perm)}
-                        onChange={() =>
-                          setRoleMatrix((prev) => {
-                            const curr = prev[matrixRole] || [];
-                            const next = curr.includes(perm)
-                              ? curr.filter((p) => p !== perm)
-                              : [...curr, perm];
-                            return { ...prev, [matrixRole]: next };
-                          })
-                        }
-                        className="w-3.5 h-3.5 accent-[#0E7C5B]"
-                      />
-                      <span>{ALL_PERMISSION_LABELS[perm]}</span>
-                    </label>
-                  )
-                )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-[#121619]">{grp.labelAr}</div>
+                          <div className="text-[11px] text-[#4B5563]">{grp.descriptionAr}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRoleMatrix((prev) => {
+                              const currentList = prev[matrixRole] || [];
+                              const nextList = allGroupSelected
+                                ? currentList.filter((p) => !grp.permissions.includes(p))
+                                : Array.from(new Set([...currentList, ...grp.permissions]));
+                              return { ...prev, [matrixRole]: nextList };
+                            })
+                          }
+                          className="text-[11px] font-semibold text-[#0E7C5B] hover:underline cursor-pointer"
+                        >
+                          {allGroupSelected
+                            ? `إلغاء تحديد الكل (${selectedInGroup})`
+                            : `تحديد كل المجموعة (${selectedInGroup}/${grp.permissions.length})`}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                        {grp.permissions.map((perm) => (
+                          <label
+                            key={perm}
+                            title={PERMISSION_DESCRIPTIONS[perm]}
+                            className="flex items-start gap-2 text-xs text-[#121619] p-2 rounded-lg bg-white border border-[#E2DFD7] hover:border-[#0E7C5B] cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={curr.includes(perm)}
+                              onChange={() =>
+                                setRoleMatrix((prev) => {
+                                  const list = prev[matrixRole] || [];
+                                  const next = list.includes(perm)
+                                    ? list.filter((p) => p !== perm)
+                                    : [...list, perm];
+                                  return { ...prev, [matrixRole]: next };
+                                })
+                              }
+                              className="w-3.5 h-3.5 mt-0.5 accent-[#0E7C5B]"
+                            />
+                            <span className="leading-snug">{ALL_PERMISSION_LABELS[perm]}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E2DFD7]">
@@ -3108,7 +3271,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         applyToExisting: applyMatrixToExisting,
                       });
                       setStatusNote(
-                        `تم اعتماد صلاحيات بداية الدخول لدور (${ROLE_LABELS[matrixRole]}) بنجاح.`
+                        `تم اعتماد صلاحيات بداية الدخول والأقسام لدور (${ROLE_LABELS[matrixRole]}) بنجاح.`
                       );
                     } catch (err) {
                       setErrorNote(
@@ -3122,7 +3285,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   }}
                   className="px-5 py-2 bg-[#0E7C5B] text-white text-xs font-semibold rounded-lg hover:bg-[#0B6449] cursor-pointer"
                 >
-                  حفظ صلاحيات بداية الدخول
+                  حفظ مصفوفة الصلاحيات لجميع الأدوار
                 </button>
               </div>
             </div>
@@ -3138,8 +3301,34 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 <div className="flex items-center gap-2 border-b border-[#E2DFD7] pb-3">
                   <UserPlus className="w-5 h-5 text-[#0E7C5B]" />
                   <h2 className="text-base font-bold text-[#121619]">
-                    تعيين موظف بصلاحيات مخصصة
+                    تعيين موظف بصلاحيات وقالب مهام
                   </h2>
+                </div>
+
+                <div>
+                  <div className="text-xs font-semibold text-[#121619] mb-1.5">
+                    قوالب مهام سريعة (اضغط للتطبيق):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STAFF_ROLE_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setStaffTitle(tpl.title);
+                          setStaffPermissions([...tpl.permissions]);
+                        }}
+                        title={tpl.descriptionAr}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border cursor-pointer ${
+                          staffTitle === tpl.title
+                            ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
+                            : 'bg-[#F7F6F2] text-[#121619] border-[#E2DFD7] hover:border-[#0E7C5B]'
+                        }`}
+                      >
+                        {tpl.title}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div>
@@ -3180,27 +3369,36 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
                 <div>
                   <label
+                    htmlFor="stf-pass"
+                    className="block text-xs font-semibold text-[#121619] mb-1"
+                  >
+                    كلمة مرور أولية (اختياري، 8 أحرف+)
+                  </label>
+                  <input
+                    id="stf-pass"
+                    type="password"
+                    value={staffPassword}
+                    onChange={(e) => setStaffPassword(e.target.value)}
+                    placeholder="اتركه فارغاً للتعيين عند أول دخول"
+                    className="w-full px-3 py-2 text-sm bg-white border border-[#D1CEC5] rounded-lg font-mono-num"
+                  />
+                </div>
+
+                <div>
+                  <label
                     htmlFor="stf-title"
                     className="block text-xs font-semibold text-[#121619] mb-1"
                   >
                     المسمى الوظيفي
                   </label>
-                  <select
+                  <input
                     id="stf-title"
+                    type="text"
+                    required
                     value={staffTitle}
                     onChange={(e) => setStaffTitle(e.target.value)}
                     className="w-full px-3 py-2 text-sm bg-white border border-[#D1CEC5] rounded-lg"
-                  >
-                    <option value="مشرف عمليات ومطابقة">
-                      مشرف عمليات ومطابقة مالية
-                    </option>
-                    <option value="مدقق حسابات وتجار">
-                      مدقق حسابات وتجار وسائقين
-                    </option>
-                    <option value="موظف دعم فني وواتساب">
-                      موظف دعم فني وواتساب
-                    </option>
-                  </select>
+                  />
                 </div>
 
                 <div>
@@ -3224,33 +3422,38 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   </select>
                 </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-[#E2DFD7]">
-                  <div className="text-xs font-bold text-[#121619]">
-                    تحديد الصلاحيات للموظف الجديد:
+                <div className="space-y-2 pt-2 border-t border-[#E2DFD7]">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#121619]">
+                    <span>صلاحيات الموظف ({staffPermissions.length})</span>
                   </div>
-                  <div className="max-h-44 overflow-y-auto space-y-1.5 pl-1">
-                    {(Object.keys(ALL_PERMISSION_LABELS) as PermissionKey[]).map(
-                      (perm) => (
-                        <label
-                          key={perm}
-                          className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={staffPermissions.includes(perm)}
-                            onChange={() =>
-                              setStaffPermissions((prev) =>
-                                prev.includes(perm)
-                                  ? prev.filter((p) => p !== perm)
-                                  : [...prev, perm]
-                              )
-                            }
-                            className="w-3.5 h-3.5 accent-[#0E7C5B]"
-                          />
-                          <span>{ALL_PERMISSION_LABELS[perm]}</span>
-                        </label>
-                      )
-                    )}
+                  <div className="max-h-56 overflow-y-auto space-y-2 pl-1">
+                    {PERMISSION_GROUPS.map((grp) => (
+                      <div key={grp.id} className="space-y-1">
+                        <div className="text-[11px] font-bold text-[#0B6449]">
+                          {grp.labelAr}
+                        </div>
+                        {grp.permissions.map((perm) => (
+                          <label
+                            key={perm}
+                            className="flex items-center gap-2 text-xs text-[#4B5563] cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={staffPermissions.includes(perm)}
+                              onChange={() =>
+                                setStaffPermissions((prev) =>
+                                  prev.includes(perm)
+                                    ? prev.filter((p) => p !== perm)
+                                    : [...prev, perm]
+                                )
+                              }
+                              className="w-3.5 h-3.5 accent-[#0E7C5B]"
+                            />
+                            <span>{ALL_PERMISSION_LABELS[perm]}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -3283,17 +3486,18 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   className="px-3 py-1.5 text-xs bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg"
                 />
                 <select
+                  data-testid="accounts-role-filter"
+                  aria-label="تصفية حسب الدور"
                   value={userRoleFilter}
                   onChange={(e) => setUserRoleFilter(e.target.value)}
                   className="px-3 py-1.5 text-xs bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg"
                 >
                   <option value="all">جميع الأدوار</option>
-                  <option value="customer">العملاء</option>
-                  <option value="driver">السائقون</option>
-                  <option value="merchant">التجار</option>
-                  <option value="craftsman">أصحاب المهن</option>
-                  <option value="staff">الموظفون</option>
-                  <option value="admin">المدير العام</option>
+                  {ROLE_ORDER.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
                 </select>
                 <select
                   data-testid="accounts-status-filter"
@@ -7558,6 +7762,45 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         <FinancialReconciliationPanel />
       )}
 
+      {/* TAB: Live Engagement Analytics & Conversion Funnel */}
+      {tab === 'engagement' && hasPermission(currentUser, 'admin_dashboard') && (
+        <EngagementAnalyticsPanel />
+      )}
+
+      {/* TAB: Unified Content Safety & Anti-Spam Moderation */}
+      {tab === 'moderation' && (hasPermission(currentUser, 'admin_dashboard') || canCatalog || canSecurity) && (
+        <ContentModerationPanel
+          products={products}
+          harajListings={harajListings}
+          realEstateAds={realEstateAds}
+          contentReports={contentReports}
+          settings={config.moderationSettings}
+          onModerateItem={async (targetType, targetId, payload) => {
+            if (onModerateContentItem) {
+              await onModerateContentItem(targetType, targetId, payload);
+            }
+          }}
+          onResolveReport={async (reportId, payload) => {
+            if (onResolveContentReport) {
+              await onResolveContentReport(reportId, payload);
+            }
+          }}
+          onSaveSettings={async (next) => {
+            if (onSaveModerationSettings) {
+              await onSaveModerationSettings(next);
+            } else {
+              await onSaveConfig({ moderationSettings: next });
+            }
+          }}
+        />
+      )}
+
+      {/* TAB: Healthcare Facilities, Appointments, Jobs & Applications */}
+      {tab === 'community_hub' &&
+        (hasPermission(currentUser, 'admin_dashboard') || canCatalog) && (
+          <AdminCommunityHubPanel />
+        )}
+
       {/* Full User & RBAC Permissions Editor Modal */}
       {editingUser && (
         <div
@@ -7580,7 +7823,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                   تعديل الحساب والصلاحيات: {editingUser.name}
                 </h2>
                 <p className="text-xs text-[#4B5563]">
-                  تعديل كامل للبيانات الشخصية، الدور، رصيد المحفظة، وصلاحيات النظام الـ 15
+                  تعديل كامل للبيانات الشخصية، الدور، رصيد المحفظة، وصلاحيات النظام ({ALL_PERMISSIONS.length} صلاحية)
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -7674,17 +7917,19 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       const nextRole = e.target.value as UserRole;
                       setEditUserRole(nextRole);
                       setEditUserPermissions(
-                        getDefaultPermissionsForRole(nextRole)
+                        getDefaultPermissionsForRole(
+                          nextRole,
+                          config.roleEntryPermissions
+                        )
                       );
                     }}
                     className="w-full px-3 py-2 text-sm bg-white border border-[#D1CEC5] rounded-lg"
                   >
-                    <option value="customer">عميل</option>
-                    <option value="driver">سائق</option>
-                    <option value="merchant">تاجر</option>
-                    <option value="craftsman">صاحب مهنة</option>
-                    <option value="staff">موظف عمليات</option>
-                    <option value="admin">مدير عام</option>
+                    {ROLE_ORDER.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_CATALOG[r].labelAr}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -7875,41 +8120,139 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </div>
               )}
 
+              {(isMedicalRole(editingUser.role) ||
+                editingUser.medicalEntityName ||
+                editingUser.medicalLicenseNumber) && (
+                <div className="bg-white border border-[#0E7C5B]/30 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] pb-2">
+                    <span className="text-xs font-bold text-[#0B6449]">
+                      بيانات الترخيص والوثائق القانونية للمنشأة الطبية
+                    </span>
+                    {editingUser.medicalSubscriptionStatus && (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#0E7C5B]/10 text-[#0B6449]">
+                        {MEDICAL_SUBSCRIPTION_STATUS_LABELS[editingUser.medicalSubscriptionStatus]}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-[#4B5563]">اسم المنشأة: </span>
+                      <strong>{editingUser.medicalEntityName || editingUser.name}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#4B5563]">رقم الترخيص: </span>
+                      <strong className="font-mono-num">
+                        {editingUser.medicalLicenseNumber || 'غير مدخل'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-[#4B5563]">المدير الطبي / المسؤول: </span>
+                      <strong>{editingUser.medicalDirectorName || 'غير محدد'}</strong>
+                    </div>
+                    <div>
+                      <span className="text-[#4B5563]">انتهاء الترخيص: </span>
+                      <strong className="font-mono-num">
+                        {editingUser.medicalLicenseExpiry || 'غير محدد'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {isMedicalRole(editingUser.role) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {getMedicalDocRequirements(editingUser.role).map((reqDoc) => {
+                        const docVal = editingUser.medicalDocs?.[reqDoc.key];
+                        const isPdf = Boolean(docVal?.startsWith('data:application/pdf'));
+                        return (
+                          <div
+                            key={reqDoc.key}
+                            className="bg-[#F7F6F2] border border-[#E2DFD7] rounded-lg p-2.5 space-y-1.5"
+                          >
+                            <div className="text-[11px] font-semibold text-[#121619]">
+                              {reqDoc.label}
+                            </div>
+                            {docVal ? (
+                              isPdf ? (
+                                <span className="text-[11px] font-semibold text-[#0B6449]">
+                                  مستند PDF مرفق وموثق
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInspectedDocImage({
+                                      title: `${reqDoc.label} - ${editingUser.name}`,
+                                      src: docVal,
+                                    })
+                                  }
+                                  className="w-full text-right cursor-pointer space-y-1"
+                                >
+                                  <img
+                                    src={docVal}
+                                    alt={reqDoc.label}
+                                    className="w-full h-24 object-cover rounded border border-[#D1CEC5]"
+                                  />
+                                  <span className="block text-[11px] font-semibold text-[#0E7C5B]">
+                                    اضغط لتكبير الوثيقة
+                                  </span>
+                                </button>
+                              )
+                            ) : (
+                              <div className="text-[11px] text-[#6B7280]">غير مرفق</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="bg-white border border-[#E2DFD7] rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2DFD7] pb-2">
                   <span className="text-xs font-bold text-[#121619]">
-                    مصفوفة الصلاحيات الفردية (RBAC)
+                    مصفوفة الصلاحيات الفردية (RBAC) — {editUserPermissions.length} صلاحية مفعلة
                   </span>
                   <button
                     type="button"
                     onClick={() =>
                       setEditUserPermissions(
-                        getDefaultPermissionsForRole(editUserRole)
+                        getDefaultPermissionsForRole(
+                          editUserRole,
+                          config.roleEntryPermissions
+                        )
                       )
                     }
                     className="text-xs font-semibold text-[#0E7C5B] hover:underline cursor-pointer"
                   >
-                    استعادة الصلاحيات الافتراضية للدور
+                    استعادة الصلاحيات المعتمدة لدور ({ROLE_LABELS[editUserRole]})
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {(Object.keys(ALL_PERMISSION_LABELS) as PermissionKey[]).map(
-                    (perm) => (
-                      <label
-                        key={perm}
-                        className="flex items-center gap-2 text-xs text-[#121619] p-1.5 rounded hover:bg-[#F7F6F2] cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={editUserPermissions.includes(perm)}
-                          onChange={() => toggleEditUserPermission(perm)}
-                          className="w-3.5 h-3.5 accent-[#0E7C5B]"
-                        />
-                        <span>{ALL_PERMISSION_LABELS[perm]}</span>
-                      </label>
-                    )
-                  )}
+                <div className="space-y-3">
+                  {PERMISSION_GROUPS.map((grp) => (
+                    <div key={grp.id} className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-[#0B6449]">
+                        {grp.labelAr}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {grp.permissions.map((perm) => (
+                          <label
+                            key={perm}
+                            title={PERMISSION_DESCRIPTIONS[perm]}
+                            className="flex items-center gap-2 text-xs text-[#121619] p-1.5 rounded bg-[#F7F6F2] hover:bg-[#EEECE6] cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={editUserPermissions.includes(perm)}
+                              onChange={() => toggleEditUserPermission(perm)}
+                              className="w-3.5 h-3.5 accent-[#0E7C5B]"
+                            />
+                            <span>{ALL_PERMISSION_LABELS[perm]}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 

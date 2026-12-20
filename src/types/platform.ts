@@ -3,7 +3,26 @@ export type UserRole =
   | 'driver'
   | 'merchant'
   | 'craftsman'
+  | 'hospital'
+  | 'clinic'
+  | 'pharmacy'
+  | 'medical_wholesaler'
   | 'staff'
+  | 'admin';
+
+export type PlatformSectionId =
+  | 'storefront'
+  | 'transport'
+  | 'haraj'
+  | 'real_estate'
+  | 'healthcare'
+  | 'jobs'
+  | 'tracking'
+  | 'driver'
+  | 'merchant'
+  | 'business'
+  | 'craftsman'
+  | 'medical'
   | 'admin';
 
 export type PermissionKey =
@@ -12,7 +31,12 @@ export type PermissionKey =
   | 'track_orders'
   | 'driver_portal'
   | 'merchant_portal'
+  | 'business_erp'
   | 'craftsman_portal'
+  | 'medical_portal'
+  | 'healthcare_directory'
+  | 'jobs_board'
+  | 'jobs_post'
   | 'admin_dashboard'
   | 'manage_commissions'
   | 'manage_staff_rbac'
@@ -21,6 +45,8 @@ export type PermissionKey =
   | 'manage_locations'
   | 'manage_catalog'
   | 'manage_merchant_categories'
+  | 'manage_moderation'
+  | 'manage_ai_settings'
   | 'manage_security'
   | 'edit_own_profile'
   | 'edit_any_user'
@@ -352,8 +378,22 @@ export interface PlatformUser {
   craftWarrantyDays?: number;
   craftWorkingHours?: string;
   craftEmergencyAvailable?: boolean;
+  medicalEntityName?: string;
+  medicalLicenseNumber?: string;
+  medicalDirectorName?: string;
+  medicalLicenseExpiry?: string;
+  medicalDocs?: {
+    commercialRegisterPhoto?: string;
+    healthMinistryLicensePhoto?: string;
+    practicePermitPhoto?: string;
+    ownerNationalIdPhoto?: string;
+  };
+  medicalSubscriptionStatus?: 'pending_docs' | 'under_review' | 'approved' | 'rejected';
+  medicalVerificationNote?: string;
   isVerified?: boolean;
   rating: number;
+  warningsCount?: number;
+  postingRestrictedUntil?: string;
   createdAt: string;
 }
 
@@ -478,6 +518,14 @@ export interface ProductItem {
   isService?: boolean;
   estimatedDurationMinutes?: number;
   warrantyIncluded?: boolean;
+  moderationStatus?: ModerationStatus;
+  moderationReason?: string;
+  moderationFlags?: string[];
+  reportsCount?: number;
+  moderatedAt?: string;
+  moderatedByName?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface BarcodeCatalogItem {
@@ -860,6 +908,18 @@ export interface SiteContentConfig {
   realEstateSubtitle: string;
   realEstateBannerImage: string;
   promotionalBanners: InterfacePromoBanner[];
+  todayPick?: TodayPickConfig;
+}
+
+export interface TodayPickConfig {
+  enabled: boolean;
+  badgeText: string;
+  productId?: string;
+  storeId?: string;
+  customTitle?: string;
+  customDescription?: string;
+  customImage?: string;
+  ctaLabel?: string;
 }
 
 export type GeminiPrebuiltVoiceName =
@@ -953,6 +1013,7 @@ export interface CommissionConfig {
   realEstateListingFee?: number;
   realEstateAdDurationDays?: number;
   realEstatePermissionSeeded?: boolean;
+  granularPermissionsV2Seeded?: boolean;
   taxVatPercent?: number;
   paymentMethods?: CustomPaymentMethod[];
   siteContent?: SiteContentConfig;
@@ -960,6 +1021,7 @@ export interface CommissionConfig {
   privateAiConfig?: import('../lib/ai/privateModelCore').PrivateAiPublicConfig;
   vscodroidSync?: VsCodroidSyncConfig;
   currencyConfig?: CurrencyConfig;
+  moderationSettings?: ModerationSettings;
 }
 
 export type OtpDeliveryMode =
@@ -1554,7 +1616,11 @@ export interface HarajListing {
   escrowOrderId?: string;
   viewsCount: number;
   reportsCount: number;
+  moderationStatus?: ModerationStatus;
   moderationNote?: string;
+  moderationFlags?: string[];
+  moderatedAt?: string;
+  moderatedByName?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1652,7 +1718,12 @@ export interface RealEstateAd {
   status: RealEstateAdStatus;
   verified?: boolean;
   rejectionReason?: string;
+  moderationStatus?: ModerationStatus;
   moderationNote?: string;
+  moderationFlags?: string[];
+  reportsCount?: number;
+  moderatedAt?: string;
+  moderatedByName?: string;
   approvedAt?: string;
   approvedByName?: string;
   expiresAt?: string;
@@ -1661,6 +1732,48 @@ export interface RealEstateAd {
   viewsCount: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ModerationStatus =
+  | 'approved'
+  | 'pending_review'
+  | 'quarantined'
+  | 'rejected';
+
+export type ContentReportTargetType = 'product' | 'haraj' | 'real_estate';
+
+export type ContentReportStatus = 'open' | 'dismissed' | 'action_taken';
+
+export interface ContentReport {
+  id: string;
+  targetType: ContentReportTargetType;
+  targetId: string;
+  targetTitle: string;
+  storeId?: string;
+  ownerUserId?: string;
+  ownerName?: string;
+  reporterId: string;
+  reporterName: string;
+  reason: string;
+  details?: string;
+  status: ContentReportStatus;
+  actionTaken?: 'none' | 'quarantined' | 'rejected' | 'restored';
+  moderationNote?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+export interface ModerationSettings {
+  enabled: boolean;
+  autoQuarantineReportThreshold: number;
+  requireReviewForUnverifiedMerchants: boolean;
+  aiVisionModerationEnabled: boolean;
+  maxPostsPerHourPerUser: number;
+  minTitleLength: number;
+  minDescriptionLength: number;
+  maxPriceYer: number;
+  customBannedKeywords: string[];
 }
 
 

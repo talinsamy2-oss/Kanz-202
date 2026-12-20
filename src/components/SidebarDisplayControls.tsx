@@ -17,11 +17,15 @@ import {
   toggleBottomNavItemPreference,
   type UserDisplayPreferences,
 } from '../utils/displayPreferences';
-import { hasPermission } from '../utils/permissions';
+import {
+  canUserAccessSection,
+  resolvePrimaryPortalTarget,
+} from '../utils/roleArchitecture';
 import {
   getStoredVoiceSpeed,
   setStoredVoiceSpeed,
 } from '../utils/arabicSpeechPlayer';
+import { AppManualUpdateControl } from './PWAInstallButton';
 
 interface SidebarDisplayControlsProps {
   prefs: UserDisplayPreferences;
@@ -41,22 +45,13 @@ function isBottomNavItemPermitted(
   currentUser: PlatformUser | null,
   hasBusinessAccess: boolean
 ): boolean {
-  if (id === 'storefront') return hasPermission(currentUser, 'view_storefront');
-  if (id === 'haraj') return hasPermission(currentUser, 'haraj_market');
-  if (id === 'real_estate') return hasPermission(currentUser, 'real_estate_market');
-  if (id === 'transport') return hasPermission(currentUser, 'direct_transport');
-  if (id === 'tracking') return hasPermission(currentUser, 'track_orders');
+  if (id === 'storefront') return canUserAccessSection(currentUser, 'storefront', hasBusinessAccess);
+  if (id === 'haraj') return canUserAccessSection(currentUser, 'haraj', hasBusinessAccess);
+  if (id === 'real_estate') return canUserAccessSection(currentUser, 'real_estate', hasBusinessAccess);
+  if (id === 'transport') return canUserAccessSection(currentUser, 'transport', hasBusinessAccess);
+  if (id === 'tracking') return canUserAccessSection(currentUser, 'tracking', hasBusinessAccess);
   if (id === 'portal') {
-    if (!currentUser) return false;
-    return (
-      hasPermission(currentUser, 'admin_dashboard') ||
-      (hasPermission(currentUser, 'merchant_portal') &&
-        currentUser.role !== 'craftsman') ||
-      hasPermission(currentUser, 'craftsman_portal') ||
-      currentUser.role === 'craftsman' ||
-      hasPermission(currentUser, 'driver_portal') ||
-      hasBusinessAccess
-    );
+    return resolvePrimaryPortalTarget(currentUser, hasBusinessAccess).allowed;
   }
   return true;
 }
@@ -101,7 +96,7 @@ export const SidebarDisplayControls: React.FC<SidebarDisplayControlsProps> = ({
           type="button"
           onClick={onResetPrefs}
           title="استعادة الإعدادات الافتراضية"
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10px] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
           style={{ borderColor, color: mutedColor }}
         >
           <RotateCcw className="w-3 h-3" />
@@ -274,7 +269,7 @@ export const SidebarDisplayControls: React.FC<SidebarDisplayControlsProps> = ({
             </div>
 
             <div className="space-y-1">
-              <div className="text-[10px] font-semibold" style={{ color: mutedColor }}>
+              <div className="text-[11px] font-semibold" style={{ color: mutedColor }}>
                 عناصر الشريط السفلي (تفعيل / إيقاف)
               </div>
               <div className="space-y-1">
@@ -346,7 +341,7 @@ export const SidebarDisplayControls: React.FC<SidebarDisplayControlsProps> = ({
                 setVoiceSpeed(s.rate);
                 setStoredVoiceSpeed(s.rate);
               }}
-              className={`py-1 rounded-md text-[10px] font-bold border cursor-pointer transition-colors ${
+              className={`py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
                 Math.abs(voiceSpeed - s.rate) < 0.04
                   ? 'bg-white shadow-xs'
                   : 'bg-transparent hover:bg-white/60'
@@ -374,6 +369,11 @@ export const SidebarDisplayControls: React.FC<SidebarDisplayControlsProps> = ({
           }}
           className="w-full accent-[#0E7C5B] h-6 cursor-pointer"
         />
+      </div>
+
+      {/* 5. Cross-Device App Update Check */}
+      <div className="pt-2.5 border-t" style={{ borderColor }}>
+        <AppManualUpdateControl mode="card" compact />
       </div>
     </div>
   );

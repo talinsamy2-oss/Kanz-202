@@ -5,6 +5,7 @@ import {
   Compass,
   PackageCheck,
   Shield,
+  Stethoscope,
   Store,
   Tag,
   Truck,
@@ -21,10 +22,14 @@ import {
   resolveBottomNavVisibility,
   type UserDisplayPreferences,
 } from '../utils/displayPreferences';
-import { hasPermission } from '../utils/permissions';
+import {
+  canUserAccessSection,
+  resolvePrimaryPortalTarget,
+} from '../utils/roleArchitecture';
 import { mergeSiteContent } from '../utils/siteContentEngine';
 import { resolvePlatformSurfaceTheme } from '../utils/storefrontLayoutEngine';
 import { preloadSectionBundle } from '../utils/sectionLoader';
+import { PORTAL_LABELS } from '../utils/arabicTextHelper';
 import type { AppSection } from './TopNavbar';
 
 interface MobileBottomNavProps {
@@ -65,66 +70,20 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   );
 
   const navItems = useMemo(() => {
-    const portalTarget: {
-      section: AppSection;
-      label: string;
-      icon: React.ReactNode;
-      allowed: boolean;
-    } = (() => {
-      if (currentUser && hasPermission(currentUser, 'admin_dashboard')) {
-        return {
-          section: 'admin',
-          label: 'الإدارة',
-          icon: <Shield className="w-4 h-4 shrink-0" />,
-          allowed: true,
-        };
+    const resolvedPortal = resolvePrimaryPortalTarget(currentUser, hasBusinessAccess);
+    const portalIcon = (() => {
+      switch (resolvedPortal.section) {
+        case 'admin':
+          return <Shield className="w-4 h-4 shrink-0" />;
+        case 'medical':
+          return <Stethoscope className="w-4 h-4 shrink-0" />;
+        case 'craftsman':
+          return <Wrench className="w-4 h-4 shrink-0" />;
+        case 'driver':
+          return <Compass className="w-4 h-4 shrink-0" />;
+        default:
+          return <Briefcase className="w-4 h-4 shrink-0" />;
       }
-      if (
-        currentUser &&
-        hasPermission(currentUser, 'merchant_portal') &&
-        currentUser.role !== 'craftsman'
-      ) {
-        return {
-          section: 'merchant',
-          label: 'متجري',
-          icon: <Briefcase className="w-4 h-4 shrink-0" />,
-          allowed: true,
-        };
-      }
-      if (
-        currentUser &&
-        (hasPermission(currentUser, 'craftsman_portal') ||
-          currentUser.role === 'craftsman')
-      ) {
-        return {
-          section: 'craftsman',
-          label: 'مهنتي',
-          icon: <Wrench className="w-4 h-4 shrink-0" />,
-          allowed: true,
-        };
-      }
-      if (currentUser && hasPermission(currentUser, 'driver_portal')) {
-        return {
-          section: 'driver',
-          label: 'توصيلي',
-          icon: <Compass className="w-4 h-4 shrink-0" />,
-          allowed: true,
-        };
-      }
-      if (hasBusinessAccess) {
-        return {
-          section: 'business',
-          label: 'أعمالي',
-          icon: <Briefcase className="w-4 h-4 shrink-0" />,
-          allowed: true,
-        };
-      }
-      return {
-        section: 'storefront',
-        label: 'حسابي',
-        icon: <Briefcase className="w-4 h-4 shrink-0" />,
-        allowed: false,
-      };
     })();
 
     const candidates: {
@@ -138,45 +97,45 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       {
         id: 'storefront',
         section: 'storefront',
-        label: 'متاجر وخدمات',
+        label: PORTAL_LABELS.storefront.short,
         icon: <Store className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'view_storefront'),
+        allowed: canUserAccessSection(currentUser, 'storefront', hasBusinessAccess),
       },
       {
         id: 'haraj',
         section: 'haraj',
-        label: 'بيع وشراء',
+        label: PORTAL_LABELS.haraj.short,
         icon: <Tag className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'haraj_market'),
+        allowed: canUserAccessSection(currentUser, 'haraj', hasBusinessAccess),
       },
       {
         id: 'real_estate',
         section: 'real_estate',
-        label: 'عقارات',
+        label: PORTAL_LABELS.realEstate.short,
         icon: <Building2 className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'real_estate_market'),
+        allowed: canUserAccessSection(currentUser, 'real_estate', hasBusinessAccess),
       },
       {
         id: 'transport',
         section: 'transport',
-        label: 'النقل',
+        label: PORTAL_LABELS.transport.short,
         icon: <Truck className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'direct_transport'),
+        allowed: canUserAccessSection(currentUser, 'transport', hasBusinessAccess),
       },
       {
         id: 'tracking',
         section: 'tracking',
-        label: 'طلباتي',
+        label: PORTAL_LABELS.orders.short,
         icon: <PackageCheck className="w-4 h-4 shrink-0" />,
-        allowed: hasPermission(currentUser, 'track_orders'),
+        allowed: canUserAccessSection(currentUser, 'tracking', hasBusinessAccess),
         badge: activeOrdersCount > 0 ? activeOrdersCount : undefined,
       },
       {
         id: 'portal',
-        section: portalTarget.section,
-        label: portalTarget.label,
-        icon: portalTarget.icon,
-        allowed: portalTarget.allowed,
+        section: resolvedPortal.section,
+        label: resolvedPortal.shortLabelAr,
+        icon: portalIcon,
+        allowed: resolvedPortal.allowed,
       },
     ];
 
@@ -242,7 +201,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               {item.icon}
               {item.badge !== undefined && (
                 <span
-                  className="absolute -top-1.5 -left-2.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold text-white flex items-center justify-center font-mono-num"
+                  className="absolute -top-1.5 -left-2.5 min-w-[17px] h-[17px] px-1 rounded-full text-[11px] leading-none font-bold text-white flex items-center justify-center font-mono-num"
                   style={{ backgroundColor: surfaceTheme.accentColor }}
                 >
                   {item.badge > 9 ? '9+' : item.badge}
@@ -250,8 +209,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               )}
             </div>
             <span
-              className={`text-[10px] leading-tight truncate ${
-                isActive ? 'font-extrabold' : 'font-semibold'
+              className={`text-[11px] leading-tight truncate ${
+                isActive ? 'font-bold' : 'font-semibold'
               }`}
             >
               {item.label}

@@ -37,6 +37,7 @@ import type {
   BusinessOffer,
   ChatMessage,
   CommissionConfig,
+  ContentReport,
   CraftQuote,
   CraftQuoteStatus,
   CustomerTrustScore,
@@ -114,11 +115,23 @@ import {
   hasPermission,
 } from '../src/utils/permissions';
 import {
+  ROLE_ORDER,
+  mergeMissingBaselinePermissions,
+  sanitizePermissionList,
+} from '../src/utils/roleArchitecture';
+import {
   lookupBarcodeInCatalog,
   normalizeBarcode,
   upsertBarcodeCatalogItem,
   validateDriverRegistrationDocs,
 } from '../src/utils/catalogBarcode';
+import {
+  getFacilityTypeForMedicalRole,
+  isMedicalRole,
+  sanitizeMedicalDocs,
+  shouldCreateMarketplaceStoreForMedicalRole,
+  validateMedicalRegistrationDocs,
+} from '../src/utils/medicalSubscriptionEngine';
 import {
   buildOrderRouteCoordinates,
   computeDriverTier,
@@ -231,6 +244,25 @@ import { registerVsCodroidSyncRoutes } from './vscodroidSyncRoutes';
 import { registerGrowthRoutes } from './growthRoutes';
 import { registerReconciliationRoutes } from './reconciliationRoutes';
 import { registerAiIntelligenceRoutes } from './aiIntelligenceRoutes';
+import { registerEngagementRoutes, recordAnalyticsEventSql } from './engagementRoutes';
+import { registerModerationRoutes } from './moderationRoutes';
+import { registerMediaSearchRoutes } from './mediaSearchRoutes';
+import {
+  registerCommunityHubRoutes,
+  syncMedicalFacilityStatus,
+  upsertMedicalEntityFacilityDraft,
+} from './communityHubRoutes';
+import { registerMedicalSubscriptionRoutes } from './medicalSubscriptionRoutes';
+import { globalInlineMediaStore, registerInlineMediaRoutes } from './inlineMediaOptimizer';
+import {
+  isUserPostingRestricted,
+  screenPublishedContent,
+} from './moderationService';
+import {
+  detectDuplicateTitleInList,
+  mergeModerationSettings,
+  type ContentModerationResult,
+} from '../src/utils/contentModerationEngine';
 import {
   isValidImagePayload,
   isValidVideoPayload,
@@ -330,6 +362,7 @@ export interface PlatformDatabase {
   harajListings: HarajListing[];
   harajMessages: HarajMessage[];
   harajReports: HarajReport[];
+  contentReports: ContentReport[];
   realEstateAds: RealEstateAd[];
   driverWallets: DriverWallet[];
   customerTrustScores: CustomerTrustScore[];
@@ -439,6 +472,7 @@ function createInitialDb(): PlatformDatabase {
     harajListings: structuredClone(INITIAL_HARAJ_LISTINGS),
     harajMessages: structuredClone(INITIAL_HARAJ_MESSAGES),
     harajReports: structuredClone(INITIAL_HARAJ_REPORTS),
+    contentReports: [],
     realEstateAds: structuredClone(INITIAL_REAL_ESTATE_ADS),
     driverWallets: INITIAL_USERS.filter((u) => u.role === 'driver').map((d) => ({
       driverId: d.id,
@@ -629,6 +663,9 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
   if (!Array.isArray(parsed.harajReports)) {
     parsed.harajReports = structuredClone(INITIAL_HARAJ_REPORTS);
   }
+  if (!Array.isArray(parsed.contentReports)) {
+    parsed.contentReports = [];
+  }
   if (!Array.isArray(parsed.realEstateAds)) {
     parsed.realEstateAds = structuredClone(INITIAL_REAL_ESTATE_ADS);
   }
@@ -695,6 +732,8 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     parsed.config?.transportHarajPermissionSeeded !== true;
   const needsRealEstateSeed =
     parsed.config?.realEstatePermissionSeeded !== true;
+  const needsGranularV2Seed =
+    parsed.config?.granularPermissionsV2Seeded !== true;
   const entryPerms = {
     ...INITIAL_COMMISSION_CONFIG.roleEntryPermissions,
     ...(parsed.config?.roleEntryPermissions || {}),
@@ -734,6 +773,35 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       'craftsman_portal',
     ];
   }
+  const V2_GRANULAR_KEYS: PermissionKey[] = [
+    'healthcare_directory',
+    'jobs_board',
+    'jobs_post',
+    'business_erp',
+    'manage_moderation',
+    'manage_ai_settings',
+  ];
+  for (const r of ROLE_ORDER) {
+    entryPerms[r] = needsGranularV2Seed
+      ? mergeMissingBaselinePermissions(entryPerms[r], r, V2_GRANULAR_KEYS)
+      : sanitizePermissionList(entryPerms[r]);
+    if (entryPerms[r]!.length === 0) {
+      entryPerms[r] = getDefaultPermissionsForRole(r);
+    }
+  }
+  if (needsGranularV2Seed) {
+    parsed.users.forEach((u) => {
+      if (u.role === 'admin') {
+        u.permissions = [...ALL_PERMISSIONS];
+      } else {
+        u.permissions = mergeMissingBaselinePermissions(
+          u.permissions,
+          u.role,
+          V2_GRANULAR_KEYS
+        );
+      }
+    });
+  }
   const defaultMultipliers: Record<TransportVehicleType, number> =
     INITIAL_COMMISSION_CONFIG.transportVehicleMultipliers ||
     DEFAULT_VEHICLE_MULTIPLIERS;
@@ -757,6 +825,7 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
     transportHarajPermissionSeeded: true,
     harajInitialSeeded: true,
     realEstatePermissionSeeded: true,
+    granularPermissionsV2Seeded: true,
     taxVatPercent:
       typeof parsed.config?.taxVatPercent === 'number'
         ? Math.min(30, Math.max(0, parsed.config.taxVatPercent))
@@ -1166,8 +1235,36 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     return run;
   }
 
-  const serverBuildId =
-    process.env.APP_BUILD_ID?.trim() || Math.floor(Date.now() / 1000).toString(36);
+  function resolveServerBuildId(): string {
+    const envBuildId = process.env.APP_BUILD_ID?.trim();
+    if (envBuildId) return envBuildId;
+    if (process.env.NODE_ENV === 'production') {
+      try {
+        const metaPath = path.resolve(process.cwd(), 'dist', 'build-meta.json');
+        if (fs.existsSync(metaPath)) {
+          const raw = fs.readFileSync(metaPath, 'utf8');
+          const parsed = JSON.parse(raw) as { buildId?: unknown };
+          if (typeof parsed?.buildId === 'string' && parsed.buildId.trim()) {
+            return parsed.buildId.trim();
+          }
+        }
+      } catch {
+        // Fallback to index.html digest below
+      }
+      try {
+        const indexPath = path.resolve(process.cwd(), 'dist', 'index.html');
+        if (fs.existsSync(indexPath)) {
+          const html = fs.readFileSync(indexPath);
+          return crypto.createHash('sha1').update(html).digest('hex').slice(0, 12);
+        }
+      } catch {
+        // Fallback to boot timestamp
+      }
+    }
+    return Math.floor(Date.now() / 1000).toString(36);
+  }
+
+  const serverBuildId = resolveServerBuildId();
   let stateRevision = 1;
   const sseClients = new Set<express.Response>();
 
@@ -1368,6 +1465,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       harajListings: source.harajListings,
       harajMessages: source.harajMessages,
       harajReports: source.harajReports,
+      contentReports: source.contentReports || [],
       realEstateAds: source.realEstateAds || [],
     };
   }
@@ -1840,6 +1938,21 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       };
       fs.mkdirSync(path.dirname(storefrontAnalyticsFile), { recursive: true });
       fs.appendFileSync(storefrontAnalyticsFile, `${JSON.stringify(record)}\n`, 'utf8');
+      const actor = resolveActor(req);
+      void recordAnalyticsEventSql({
+        name: record.name,
+        sessionId: typeof req.body?.sessionId === 'string' ? req.body.sessionId : null,
+        userId: actor?.id || null,
+        storeId: record.properties.storeId || null,
+        productId: record.properties.productId || null,
+        categoryId: record.properties.categoryId || null,
+        searchQuery: record.properties.searchQuery || null,
+        resultCount: record.properties.resultCount ?? null,
+        qty: record.properties.qty ?? null,
+        value: record.properties.value ?? null,
+        reason: record.properties.reason || null,
+        occurredAt: record.occurredAt,
+      });
       res.status(202).json({ ok: true });
     } catch {
       res.status(500).json({ error: 'تعذر حفظ حدث التجربة.' });
@@ -2059,7 +2172,9 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   });
 
   app.get('/api/sync/version', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json({
       revision: stateRevision,
       buildId: serverBuildId,
@@ -2128,11 +2243,18 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         };
       })
       .filter(
-        (o) =>
-          o.publishedToStorefront &&
-          o.status === 'active' &&
-          openStoreIds.has(o.storeId) &&
-          o.maxQuantity - o.soldQuantity > 0
+        (o) => {
+          const prod = db.products.find((p) => p.id === o.productId);
+          const isApprovedProd =
+            !prod?.moderationStatus || prod.moderationStatus === 'approved';
+          return (
+            isApprovedProd &&
+            o.publishedToStorefront &&
+            o.status === 'active' &&
+            openStoreIds.has(o.storeId) &&
+            o.maxQuantity - o.soldQuantity > 0
+          );
+        }
       );
   }
 
@@ -2179,11 +2301,18 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const entry = responseCache.getOrCompute(cacheKey, stateRevision, () => {
       const apkInfo = getResolvedApkInfo();
       const rawStores = db.stores.filter((s) => s.isOpen).map(sanitizeStoreForPublic);
-      const rawProducts = db.products.map((p) => sanitizeProductForViewer(p, false));
-      const rawHaraj = db.harajListings.filter((l) => l.status !== 'suspended');
+      const rawProducts = db.products
+        .filter((p) => !p.moderationStatus || p.moderationStatus === 'approved')
+        .map((p) => sanitizeProductForViewer(p, false));
+      const rawHaraj = db.harajListings.filter(
+        (l) =>
+          l.status !== 'suspended' &&
+          (!l.moderationStatus || l.moderationStatus === 'approved')
+      );
       const rawRealEstate = (db.realEstateAds || []).filter(
         (a) =>
           a.status === 'active' &&
+          (!a.moderationStatus || a.moderationStatus === 'approved') &&
           (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now())
       );
 
@@ -2191,7 +2320,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const includeHaraj = !sections || sections.has('all') || sections.has('haraj');
       const includeRealEstate = !sections || sections.has('all') || sections.has('real_estate');
 
-      return {
+      const rawCatalogPayload = {
         revision: stateRevision,
         lite,
         categories: omitStatic ? undefined : getActivePublicCategories(),
@@ -2266,6 +2395,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           ),
         },
       };
+      return globalInlineMediaStore.externalizeInValue(rawCatalogPayload).value;
     });
 
     negotiateAndSendCachedPayload(req, res, entry, responseCache);
@@ -2367,7 +2497,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const scopedHarajListings = isAdminOrStaff
         ? db.harajListings
         : db.harajListings.filter(
-            (l) => l.status !== 'suspended' || l.sellerId === actor.id
+            (l) =>
+              l.sellerId === actor.id ||
+              (l.status !== 'suspended' &&
+                (!l.moderationStatus || l.moderationStatus === 'approved'))
           );
       const visibleHarajIds = new Set(scopedHarajListings.map((l) => l.id));
       const scopedHarajMessages = db.harajMessages.filter((m) =>
@@ -2383,6 +2516,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
             (a) =>
               a.publisherId === actor.id ||
               (a.status === 'active' &&
+                (!a.moderationStatus || a.moderationStatus === 'approved') &&
                 (!a.expiresAt || new Date(a.expiresAt).getTime() > Date.now()))
           );
 
@@ -2396,12 +2530,20 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           : db.stores.map((s) =>
               accessibleStoreIds.has(s.id) ? s : sanitizeStoreForPublic(s)
             ),
-        products: db.products.map((p) =>
-          sanitizeProductForViewer(
-            p,
-            isAdminOrStaff || accessibleStoreIds.has(p.storeId)
+        products: db.products
+          .filter(
+            (p) =>
+              isAdminOrStaff ||
+              accessibleStoreIds.has(p.storeId) ||
+              !p.moderationStatus ||
+              p.moderationStatus === 'approved'
           )
-        ),
+          .map((p) =>
+            sanitizeProductForViewer(
+              p,
+              isAdminOrStaff || accessibleStoreIds.has(p.storeId)
+            )
+          ),
         publishedOffers: getActivePublishedOffers(),
         reviews: (db.reviews || []).slice(0, 400).map((r) => ({
           id: r.id,
@@ -2437,6 +2579,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         harajListings: scopedHarajListings,
         harajMessages: scopedHarajMessages,
         harajReports: scopedHarajReports,
+        contentReports:
+          canViewAllCategories || canViewAuditLogs
+            ? db.contentReports || []
+            : (db.contentReports || []).filter(
+                (r) => r.reporterId === actor.id || r.ownerUserId === actor.id
+              ),
         realEstateAds: scopedRealEstateAds,
         driverWallet:
           actor.role === 'driver' ? getOrCreateDriverWallet(actor) : undefined,
@@ -2466,7 +2614,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         scopes: requestedScopes,
         lite,
         omitStatic,
-        data: rawFullData,
+        data: globalInlineMediaStore.externalizeInValue(rawFullData).value,
       });
     });
   }
@@ -2858,12 +3006,23 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     res.json({
       needsAdminBootstrap: !hasAdminWithPassword,
       hasAdminAccount: adminUsers.length > 0,
-      adminIdentifierHint: adminUsers[0]?.username || adminUsers[0]?.phone || 'admin.demo',
+      adminIdentifierHint: !hasAdminWithPassword
+        ? adminUsers[0]?.username || adminUsers[0]?.phone || 'admin.demo'
+        : undefined,
     });
   });
 
-  // Reset Admin Bootstrap State (Re-enables one-time setup message)
-  app.post('/api/auth/reset-bootstrap', async (_req, res) => {
+  // Reset Admin Bootstrap State (Restricted to authenticated admin with manage_security)
+  app.post('/api/auth/reset-bootstrap', async (req, res) => {
+    const actor = enforcePermission(req, res, 'manage_security');
+    if (!actor) return;
+    if (actor.role !== 'admin') {
+      res.status(403).json({
+        error: 'هذا الإجراء محصور بحساب المدير العام فقط.',
+      });
+      return;
+    }
+    if (!checkRateLimit(req, res, 'reset-bootstrap', 4, 60_000, actor.id)) return;
     await withDbLock(() => {
       for (const u of db.users) {
         if (u.role === 'admin') {
@@ -2871,6 +3030,13 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           u.mustResetPassword = true;
         }
       }
+      appendAudit(
+        actor.name,
+        actor.role,
+        'إعادة تعيين حالة تهيئة كلمة مرور الإدارة',
+        actor.phone,
+        'critical'
+      );
       saveDb();
       res.json({ ok: true, message: 'تمت إعادة تعيين رسالة وضبط الإدارة لمرة واحدة بنجاح.' });
     });
@@ -4345,9 +4511,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const pool = createPool();
       const client = await pool.connect();
       try {
-        await client.query({ text: 'BEGIN', query_timeout: 10_000 });
-        await client.query({ text: sqlText, query_timeout: 60_000 });
-        await client.query({ text: 'COMMIT', query_timeout: 10_000 });
+        await client.query('BEGIN');
+        await client.query("SET LOCAL statement_timeout = '60s'");
+        await client.query(sqlText);
+        await client.query('COMMIT');
 
         const restoredState = await loadPlatformStateFromSql();
         if (restoredState) {
@@ -5040,6 +5207,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
 
       const otpEntry = otpStore.get(normalizedPhone);
+      let otpVerified = false;
       if (db.config.requireWhatsappOtp) {
         if (
           !otpEntry ||
@@ -5079,11 +5247,21 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           });
           return;
         }
+        otpVerified = true;
       }
 
       const allowedRole: UserRole =
         body.role &&
-        ['customer', 'driver', 'merchant', 'craftsman'].includes(body.role)
+        [
+          'customer',
+          'driver',
+          'merchant',
+          'craftsman',
+          'hospital',
+          'clinic',
+          'pharmacy',
+          'medical_wholesaler',
+        ].includes(body.role)
           ? body.role
           : 'customer';
 
@@ -5097,9 +5275,27 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         return;
       }
 
+      const medicalValidation = validateMedicalRegistrationDocs({
+        role: allowedRole,
+        medicalEntityName: body.medicalEntityName,
+        medicalLicenseNumber: body.medicalLicenseNumber,
+        medicalDirectorName: body.medicalDirectorName,
+        medicalDocs: body.medicalDocs,
+      });
+      if (!medicalValidation.valid) {
+        res.status(400).json({ error: medicalValidation.error });
+        return;
+      }
+
+      const isMedicalEntity = isMedicalRole(allowedRole);
       const needsAdminApproval =
+        isMedicalEntity ||
         db.config.requireAdminApprovalForAll !== false ||
         allowedRole !== 'customer';
+
+      const sanitizedMedDocs = isMedicalEntity
+        ? sanitizeMedicalDocs(body.medicalDocs)
+        : undefined;
 
       const newUser: PlatformUser = {
         id: `usr-${Date.now()}`,
@@ -5124,7 +5320,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           typeof body.savedAddress === 'string'
             ? body.savedAddress.trim()
             : undefined,
-        whatsappVerified: true,
+        whatsappVerified: otpVerified,
         accountStatus: needsAdminApproval ? 'pending_approval' : 'active',
         walletBalance: 0,
         preferredWallet: body.preferredWallet || 'jaib',
@@ -5138,44 +5334,93 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           allowedRole === 'driver' ? body.vehicleDocsPhoto?.trim() : undefined,
         craftSpecialty:
           allowedRole === 'craftsman' ? body.craftSpecialty : undefined,
+        medicalEntityName: isMedicalEntity
+          ? String(body.medicalEntityName || body.name).trim()
+          : undefined,
+        medicalLicenseNumber: isMedicalEntity
+          ? String(body.medicalLicenseNumber || '').trim()
+          : undefined,
+        medicalDirectorName: isMedicalEntity
+          ? String(body.medicalDirectorName || '').trim()
+          : undefined,
+        medicalLicenseExpiry:
+          isMedicalEntity && typeof body.medicalLicenseExpiry === 'string'
+            ? body.medicalLicenseExpiry.trim()
+            : undefined,
+        medicalDocs: sanitizedMedDocs,
+        medicalSubscriptionStatus: isMedicalEntity ? 'under_review' : undefined,
         rating: 5.0,
         createdAt: new Date().toISOString(),
       };
 
       db.users.unshift(newUser);
 
-      if (allowedRole === 'merchant' || allowedRole === 'craftsman') {
+      if (
+        allowedRole === 'merchant' ||
+        allowedRole === 'craftsman' ||
+        (isMedicalEntity && shouldCreateMarketplaceStoreForMedicalRole(allowedRole))
+      ) {
+        const isWholesaler = allowedRole === 'medical_wholesaler';
+        const isPharmacy = allowedRole === 'pharmacy';
         const newStore: StoreVendor = {
           id: `store-${Date.now()}`,
           ownerId: newUser.id,
-          name:
-            allowedRole === 'craftsman'
+          name: isMedicalEntity
+            ? newUser.medicalEntityName || newUser.name
+            : allowedRole === 'craftsman'
               ? `${newUser.name} — ${newUser.craftSpecialty || 'خدمات مهنية'}`
               : `متجر ${newUser.name}`,
           vendorType: allowedRole === 'craftsman' ? 'craftsman' : 'store',
-          category:
-            allowedRole === 'craftsman'
-              ? newUser.craftSpecialty || 'صيانة ومهن تقنية'
-              : 'تجارة عامة',
+          storeType: isWholesaler ? 'wholesale_hub' : isPharmacy ? 'retail_market' : undefined,
+          displayLayout: isWholesaler ? 'table_wholesale' : undefined,
+          category: isWholesaler
+            ? 'جملة أدوية ومستلزمات طبية'
+            : isPharmacy
+              ? 'صيدليات ومستلزمات طبية'
+              : allowedRole === 'craftsman'
+                ? newUser.craftSpecialty || 'صيانة ومهن تقنية'
+                : 'تجارة عامة',
           governorate: newUser.governorate,
           district: newUser.district,
-          description: 'حساب مسجل وموثق عبر واتساب — جاهز لاستقبال الطلبات.',
-          image:
-            allowedRole === 'craftsman'
+          description: isWholesaler
+            ? 'مورد جملة أدوية ومستلزمات طبية معتمد للصيدليات والمستشفيات والعيادات.'
+            : isPharmacy
+              ? 'صيدلية مرخصة ومرتبطة بالسوق العام لبيع المستلزمات والمنتجات الطبية.'
+              : 'حساب مسجل وموثق عبر واتساب — جاهز لاستقبال الطلبات.',
+          image: isMedicalEntity
+            ? '/src/assets/images/hero_yemen_commerce_1794956798825.jpg'
+            : allowedRole === 'craftsman'
               ? '/src/assets/images/store_tech_craft_1794956799799.jpg'
               : '/src/assets/images/store_mocha_coffee_1794956799801.jpg',
           rating: 5.0,
           deliveryMinutes: 40,
           verified: false,
-          isOpen: true,
+          isOpen: !isMedicalEntity,
         };
         db.stores.unshift(newStore);
+      }
+
+      if (isMedicalEntity) {
+        const facType = getFacilityTypeForMedicalRole(allowedRole);
+        if (facType) {
+          void upsertMedicalEntityFacilityDraft({
+            ownerId: newUser.id,
+            name: newUser.medicalEntityName || newUser.name,
+            facilityType: facType,
+            governorate: newUser.governorate,
+            district: newUser.district,
+            address: newUser.savedAddress,
+            phone: newUser.phone,
+          });
+        }
       }
 
       appendAudit(
         newUser.name,
         newUser.role,
-        `تسجيل حساب جديد موثق عبر واتساب (${newUser.governorate} - ${newUser.district})`,
+        otpVerified
+          ? `تسجيل حساب جديد موثق عبر واتساب (${newUser.governorate} - ${newUser.district})`
+          : `تسجيل حساب جديد بدون تحقق واتساب (${newUser.governorate} - ${newUser.district})`,
         newUser.phone,
         'info'
       );
@@ -5650,7 +5895,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
       if (staffTitle !== undefined) targetUser.staffTitle = staffTitle;
       if (Array.isArray(permissions)) {
-        targetUser.permissions = [...permissions];
+        targetUser.permissions = sanitizePermissionList(permissions);
       }
       if (governorate) targetUser.governorate = governorate;
       if (district) targetUser.district = district;
@@ -5761,8 +6006,23 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
       if (staffTitle !== undefined) user.staffTitle = staffTitle;
       if (accountStatus === 'active') {
+        if (isMedicalRole(user.role)) {
+          user.medicalSubscriptionStatus = 'approved';
+          user.isVerified = true;
+          void syncMedicalFacilityStatus(user.id, { active: true, verified: true });
+        }
         db.stores.forEach((s) => {
-          if (s.ownerId === user.id) s.verified = true;
+          if (s.ownerId === user.id) {
+            s.verified = true;
+            if (isMedicalRole(user.role)) s.isOpen = true;
+          }
+        });
+      } else if (accountStatus === 'suspended' && isMedicalRole(user.role)) {
+        user.medicalSubscriptionStatus = 'rejected';
+        user.isVerified = false;
+        void syncMedicalFacilityStatus(user.id, { active: false, verified: false });
+        db.stores.forEach((s) => {
+          if (s.ownerId === user.id) s.isOpen = false;
         });
       }
 
@@ -8274,15 +8534,36 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         applyToExisting?: boolean;
       };
 
-      if (roleEntryPermissions) {
+      if (roleEntryPermissions && typeof roleEntryPermissions === 'object') {
+        const sanitizedMatrix: Partial<Record<UserRole, PermissionKey[]>> = {};
+        const actorPerms = new Set(getEffectivePermissions(actor));
+        for (const r of ROLE_ORDER) {
+          if (r === 'admin') {
+            sanitizedMatrix.admin = [...ALL_PERMISSIONS];
+            continue;
+          }
+          const incoming = roleEntryPermissions[r];
+          if (!Array.isArray(incoming)) continue;
+          const clean = sanitizePermissionList(incoming);
+          if (actor.role !== 'admin') {
+            const disallowed = clean.find((p) => !actorPerms.has(p));
+            if (disallowed) {
+              res.status(403).json({
+                error: `لا يمكنك منح صلاحية (${disallowed}) لدور (${r}) لأنها غير متوفرة في حسابك.`,
+              });
+              return;
+            }
+          }
+          sanitizedMatrix[r] = clean;
+        }
         db.config.roleEntryPermissions = {
           ...db.config.roleEntryPermissions,
-          ...roleEntryPermissions,
+          ...sanitizedMatrix,
         };
         if (applyToExisting) {
           db.users.forEach((u) => {
-            if (u.role !== 'admin' && roleEntryPermissions[u.role]) {
-              u.permissions = [...(roleEntryPermissions[u.role] || [])];
+            if (u.role !== 'admin' && sanitizedMatrix[u.role]) {
+              u.permissions = [...(sanitizedMatrix[u.role] || [])];
             }
           });
         }
@@ -8542,6 +8823,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
                 db.config.currencyConfig,
                 DEFAULT_CURRENCY_CONFIG
               ),
+        moderationSettings:
+          incoming.moderationSettings !== undefined
+            ? mergeModerationSettings(incoming.moderationSettings)
+            : mergeModerationSettings(db.config.moderationSettings),
       };
 
       appendAudit(
@@ -8870,8 +9155,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
       let resolvedPermissions =
         Array.isArray(permissions) && permissions.length > 0
-          ? permissions
-          : getDefaultPermissionsForRole('staff');
+          ? sanitizePermissionList(permissions)
+          : getDefaultPermissionsForRole('staff', db.config.roleEntryPermissions);
       if (actor.role !== 'admin') {
         const actorPerms = new Set(getEffectivePermissions(actor));
         if (resolvedPermissions.some((p) => !actorPerms.has(p))) {
@@ -9621,6 +9906,82 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
 
+    const isAdminPre =
+      actor.role === 'admin' || hasPermission(actor, 'manage_catalog');
+    if (!isAdminPre) {
+      const restriction = isUserPostingRestricted(actor);
+      if (restriction.restricted) {
+        res.status(403).json({ error: restriction.message });
+        return;
+      }
+    }
+
+    const preBody = req.body as Partial<ProductItem>;
+    const preStore = db.stores.find((s) => s.id === preBody.storeId);
+    if (!preStore) {
+      res.status(404).json({ error: 'المتجر غير موجود.' });
+      return;
+    }
+    const allowedPre =
+      preStore.ownerId === actor.id || hasPermission(actor, 'manage_catalog');
+    if (!allowedPre) {
+      res.status(403).json({ error: 'غير مصرح بإضافة منتجات لهذا المتجر.' });
+      return;
+    }
+    if (!preBody.title || !preBody.price || preBody.price <= 0) {
+      res.status(400).json({
+        error: 'يرجى إدخال اسم المنتج/الخدمة والسعر الصحيح.',
+      });
+      return;
+    }
+    if (
+      typeof preBody.image === 'string' &&
+      preBody.image.trim().length > 0 &&
+      !isValidImagePayload(preBody.image)
+    ) {
+      res.status(400).json({
+        error: 'صيغة أو حجم الصورة غير صالح. اختر صورة JPG/PNG/WebP أو رابطاً آمناً.',
+      });
+      return;
+    }
+    if (
+      typeof preBody.videoUrl === 'string' &&
+      preBody.videoUrl.trim().length > 0 &&
+      !isValidVideoPayload(preBody.videoUrl)
+    ) {
+      res.status(400).json({
+        error: 'صيغة أو رابط الفيديو غير صالح. ارفع فيديو MP4/WebM (حتى 12 ميجابايت) أو ألصق رابط https.',
+      });
+      return;
+    }
+
+    const screening = await screenPublishedContent({
+      targetType: 'product',
+      title: preBody.title || '',
+      description: preBody.description || '',
+      price: Number(preBody.price || 0),
+      category: preBody.category || preStore.category,
+      image: preBody.image,
+      settings: db.config.moderationSettings,
+      isVerifiedPublisher: Boolean(preStore.verified || actor.whatsappVerified),
+    });
+
+    if (screening.decision === 'reject') {
+      appendAudit(
+        actor.name,
+        actor.role,
+        `منع إضافة منتج مخالف: ${String(preBody.title || '').slice(0, 60)} (${screening.reason})`,
+        preStore.id,
+        'warning'
+      );
+      saveDb();
+      res.status(400).json({
+        error: screening.reason,
+        moderationFlags: screening.flags,
+      });
+      return;
+    }
+
     await withDbLock(() => {
       const {
         storeId,
@@ -9646,7 +10007,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         isService,
         estimatedDurationMinutes,
         warrantyIncluded,
-      } = req.body as Partial<ProductItem>;
+      } = preBody;
       const store = db.stores.find((s) => s.id === storeId);
       if (!store) {
         res.status(404).json({ error: 'المتجر غير موجود.' });
@@ -9664,15 +10025,14 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         });
         return;
       }
-      if (typeof image === 'string' && image.trim().length > 0 && !isValidImagePayload(image)) {
-        res.status(400).json({
-          error: 'صيغة أو حجم الصورة غير صالح. اختر صورة JPG/PNG/WebP أو رابطاً آمناً.',
-        });
-        return;
-      }
-      if (typeof videoUrl === 'string' && videoUrl.trim().length > 0 && !isValidVideoPayload(videoUrl)) {
-        res.status(400).json({
-          error: 'صيغة أو رابط الفيديو غير صالح. ارفع فيديو MP4/WebM (حتى 12 ميجابايت) أو ألصق رابط https.',
+      if (
+        detectDuplicateTitleInList(
+          title,
+          db.products.filter((p) => p.storeId === store.id).map((p) => p.title)
+        )
+      ) {
+        res.status(409).json({
+          error: 'يوجد منتج بنفس الاسم مسجل مسبقاً في هذا المتجر.',
         });
         return;
       }
@@ -9717,6 +10077,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         res.status(400).json({ error: priceCheck.error });
         return;
       }
+      const nowIso = new Date().toISOString();
+      const requiresReview = screening.decision === 'review';
       const product: ProductItem = {
         id: `prod-${Date.now()}`,
         storeId: store.id,
@@ -9753,6 +10115,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
             : undefined,
         warrantyIncluded:
           typeof warrantyIncluded === 'boolean' ? warrantyIncluded : undefined,
+        moderationStatus: screening.moderationStatus,
+        moderationReason: requiresReview ? screening.reason : undefined,
+        moderationFlags: screening.flags.length ? screening.flags : undefined,
+        reportsCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
       db.products.unshift(product);
 
@@ -9773,7 +10141,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           reason: 'رصيد افتتاحي عند إضافة الصنف',
           createdByUserId: actor.id,
           createdByName: actor.name,
-          createdAt: new Date().toISOString(),
+          createdAt: nowIso,
         });
       }
 
@@ -9793,22 +10161,52 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         });
       }
 
-      dispatchPlatformNotification({
-        section: 'storefront',
-        eventType: 'new_product',
-        kind: 'product:created',
-        title: `منتج جديد من ${store.name}`,
-        body: `تمت إضافة "${product.title}" بسعر ${product.price.toLocaleString()} ر.ي.`,
-        entityType: 'product',
-        entityId: product.id,
-        storeId: store.id,
-        productId: product.id,
-        actorUserId: actor.id,
-        broadcastToSubscribers: true,
-      });
+      if (requiresReview) {
+        const adminIds = db.users
+          .filter(
+            (u) =>
+              u.accountStatus === 'active' &&
+              (u.role === 'admin' || hasPermission(u, 'manage_catalog'))
+          )
+          .map((u) => u.id);
+        if (adminIds.length > 0) {
+          dispatchPlatformNotification({
+            section: 'admin',
+            eventType: 'system_alert',
+            kind: 'system:alert',
+            title: `منتج بانتظار المراجعة: ${product.title}`,
+            body: `${store.name}: ${screening.reason}`,
+            entityType: 'product',
+            entityId: product.id,
+            storeId: store.id,
+            productId: product.id,
+            targetUserIds: adminIds,
+            allowSelf: false,
+          });
+        }
+      } else {
+        dispatchPlatformNotification({
+          section: 'storefront',
+          eventType: 'new_product',
+          kind: 'product:created',
+          title: `منتج جديد من ${store.name}`,
+          body: `تمت إضافة "${product.title}" بسعر ${product.price.toLocaleString()} ر.ي.`,
+          entityType: 'product',
+          entityId: product.id,
+          storeId: store.id,
+          productId: product.id,
+          actorUserId: actor.id,
+          broadcastToSubscribers: true,
+        });
+      }
 
       saveDb();
-      res.status(201).json({ product, barcodeCatalog: db.barcodeCatalog });
+      res.status(201).json({
+        product,
+        barcodeCatalog: db.barcodeCatalog,
+        requiresReview,
+        moderationMessage: requiresReview ? screening.reason : undefined,
+      });
     });
   });
 
@@ -9882,7 +10280,15 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
 
-    await withDbLock(() => {
+    if (actor.role !== 'admin' && !hasPermission(actor, 'manage_catalog')) {
+      const restriction = isUserPostingRestricted(actor);
+      if (restriction.restricted) {
+        res.status(403).json({ error: restriction.message });
+        return;
+      }
+    }
+
+    await withDbLock(async () => {
       const store = db.stores.find((s) => s.id === req.params.storeId);
       if (!store) {
         res.status(404).json({ error: 'المتجر غير موجود.' });
@@ -9960,6 +10366,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
+      const preScreenings: ContentModerationResult[] = [];
       for (let i = 0; i < items.length; i += 1) {
         const raw = items[i];
         const cleanTitle = sanitizePlainText(raw.title || '', 140);
@@ -9993,6 +10400,39 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           });
           return;
         }
+
+        const itemScreen = await screenPublishedContent({
+          targetType: 'product',
+          title: cleanTitle,
+          description: sanitizePlainText(raw.description || cleanTitle, 3000) || cleanTitle,
+          price: priceCheck.value,
+          category: store.category,
+          image: raw.image,
+          settings: db.config.moderationSettings,
+          isVerifiedPublisher: Boolean(store.verified || actor.whatsappVerified),
+          useAiWhenAvailable: false,
+        });
+        if (itemScreen.decision === 'reject') {
+          res.status(400).json({
+            error: `تم رفض الصنف رقم ${i + 1} ("${cleanTitle}"): ${itemScreen.reason}`,
+            moderationFlags: itemScreen.flags,
+          });
+          return;
+        }
+        preScreenings.push(itemScreen);
+      }
+
+      for (let i = 0; i < items.length; i += 1) {
+        const raw = items[i];
+        const itemScreen = preScreenings[i];
+        const cleanTitle = sanitizePlainText(raw.title || '', 140);
+        const priceCheck = validateMoneyAmount(raw.price, {
+          min: 1,
+          max: 100_000_000,
+          integer: true,
+          label: `سعر الصنف #${i + 1}`,
+        });
+        if (!priceCheck.valid) continue;
 
         const isSvc = store.vendorType === 'craftsman';
         const cleanBaseUnit = sanitizePlainText(raw.unitLabel || (isSvc ? 'خدمة' : 'قطعة'), 40) || 'قطعة';
@@ -10031,6 +10471,13 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           videoUrl: raw.videoUrl?.trim() || undefined,
           inStock: isSvc ? true : desiredStock > 0,
           isService: isSvc,
+          moderationStatus: itemScreen.moderationStatus,
+          moderationReason:
+            itemScreen.decision === 'review' ? itemScreen.reason : undefined,
+          moderationFlags: itemScreen.flags.length ? itemScreen.flags : undefined,
+          reportsCount: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
         };
         db.products.unshift(product);
         createdProducts.push(product);
@@ -10144,6 +10591,61 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     const actor = requireActiveActor(req, res);
     if (!actor) return;
 
+    const existingProd = db.products.find((p) => p.id === req.params.id);
+    if (!existingProd) {
+      res.status(404).json({ error: 'المنتج غير موجود.' });
+      return;
+    }
+    const existingStore = db.stores.find((s) => s.id === existingProd.storeId);
+    const isAdminOrCatalogPre = hasPermission(actor, 'manage_catalog');
+    const allowedPre =
+      existingStore?.ownerId === actor.id || isAdminOrCatalogPre;
+    if (!allowedPre) {
+      res.status(403).json({ error: 'غير مصرح بتعديل هذا الصنف.' });
+      return;
+    }
+    if (!isAdminOrCatalogPre) {
+      const restriction = isUserPostingRestricted(actor);
+      if (restriction.restricted) {
+        res.status(403).json({ error: restriction.message });
+        return;
+      }
+    }
+
+    const bodyRecordPre = req.body as Partial<ProductItem>;
+    const editTouchesContent =
+      typeof bodyRecordPre.title === 'string' ||
+      typeof bodyRecordPre.description === 'string' ||
+      typeof bodyRecordPre.price === 'number' ||
+      typeof bodyRecordPre.image === 'string';
+
+    const editScreening =
+      !isAdminOrCatalogPre && editTouchesContent
+        ? await screenPublishedContent({
+            targetType: 'product',
+            title: bodyRecordPre.title ?? existingProd.title,
+            description: bodyRecordPre.description ?? existingProd.description,
+            price:
+              typeof bodyRecordPre.price === 'number'
+                ? bodyRecordPre.price
+                : existingProd.price,
+            category: bodyRecordPre.category ?? existingProd.category,
+            image: bodyRecordPre.image ?? existingProd.image,
+            settings: db.config.moderationSettings,
+            isVerifiedPublisher: Boolean(
+              existingStore?.verified || actor.whatsappVerified
+            ),
+          })
+        : null;
+
+    if (editScreening && editScreening.decision === 'reject') {
+      res.status(400).json({
+        error: editScreening.reason,
+        moderationFlags: editScreening.flags,
+      });
+      return;
+    }
+
     await withDbLock(() => {
       const product = db.products.find((p) => p.id === req.params.id);
       if (!product) {
@@ -10157,7 +10659,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         res.status(403).json({ error: 'غير مصرح بتعديل هذا الصنف.' });
         return;
       }
-      const bodyRecord = req.body as Partial<ProductItem>;
+      const bodyRecord = bodyRecordPre;
       if (bodyRecord.stockQty !== undefined) {
         res.status(400).json({
           error: 'يُمنع تعديل رصيد المخزون مباشرة؛ استخدم حركات المخزون أو جلسة الجرد.',
@@ -10258,6 +10760,16 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         product.categoryId = hydrated.categoryId;
         product.subCategoryId = hydrated.subCategoryId;
       }
+
+      if (editScreening && !isAdminOrCatalogPre) {
+        product.moderationStatus = editScreening.moderationStatus;
+        product.moderationReason =
+          editScreening.decision === 'review' ? editScreening.reason : undefined;
+        product.moderationFlags = editScreening.flags.length
+          ? editScreening.flags
+          : undefined;
+      }
+      product.updatedAt = new Date().toISOString();
 
       if (product.barcode) {
         db.barcodeCatalog = upsertBarcodeCatalogItem(db.barcodeCatalog, {
@@ -11827,6 +12339,17 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     dispatchNotification: dispatchPlatformNotification,
   });
 
+  registerModerationRoutes({
+    app,
+    db,
+    withDbLock,
+    saveDb,
+    requireActiveActor,
+    hasPermission,
+    appendAudit,
+    dispatchNotification: dispatchPlatformNotification,
+  });
+
   registerAiRoutes({
     app,
     db,
@@ -11837,6 +12360,51 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     appendAudit,
     mediaDir: options.mediaDir,
     mediaGenerator: options.mediaGenerator,
+  });
+
+  registerInlineMediaRoutes(app, globalInlineMediaStore);
+
+  registerMediaSearchRoutes({
+    app,
+    requireActiveActor,
+    checkRateLimit,
+  });
+
+  registerCommunityHubRoutes({
+    app,
+    requireActiveActor,
+    getOptionalActor: resolveActor,
+    appendAudit,
+    dispatchNotification: (n) => {
+      dispatchPlatformNotification({
+        section: 'storefront',
+        eventType: n.type as any,
+        kind: 'system:alert',
+        title: n.title,
+        body: n.body,
+        targetUserIds: [n.userId],
+      });
+    },
+  });
+
+  registerMedicalSubscriptionRoutes({
+    app,
+    db,
+    withDbLock,
+    saveDb,
+    requireActiveActor,
+    enforcePermission,
+    appendAudit,
+    dispatchNotification: (n) => {
+      dispatchPlatformNotification({
+        section: 'storefront',
+        eventType: 'system_alert',
+        kind: 'system:alert',
+        title: n.title,
+        body: n.body,
+        targetUserIds: [n.userId],
+      });
+    },
   });
 
   const liveBridgeDeps = {
@@ -11889,5 +12457,26 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     checkRateLimit,
   });
 
-  return { app, db, sessionManager, saveDb, handleLiveAiUpgrade };
+  registerEngagementRoutes({
+    app,
+    db,
+    requireActiveActor,
+    getOptionalActor: resolveActor,
+    enforcePermission,
+    appendAudit,
+    dispatchNotification: (n) => {
+      dispatchPlatformNotification({
+        section: 'storefront',
+        eventType: n.type as any,
+        kind: 'system:alert',
+        title: n.title,
+        body: n.body,
+        storeId: n.storeId,
+        targetUserIds: [n.userId],
+        allowSelf: false,
+      });
+    },
+  });
+
+  return { app, db, sessionManager, saveDb, handleLiveAiUpgrade, serverBuildId };
 }

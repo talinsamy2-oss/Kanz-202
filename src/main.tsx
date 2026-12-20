@@ -5,37 +5,55 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { SystemToastViewport } from './components/SystemToastViewport.tsx';
 import './index.css';
 
-interface EarlyInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
 declare global {
   interface Window {
-    __waslaDeferredInstallPrompt?: EarlyInstallPromptEvent | null;
     __waslaSwRegistration?: ServiceWorkerRegistration | null;
+    __waslaSwUpdateReady?: boolean;
+    __waslaUserRequestedUpdate?: boolean;
+    __waslaApplySwUpdate?: (reloadPage?: boolean) => Promise<void>;
   }
 }
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeinstallprompt', (e: Event) => {
-    e.preventDefault();
-    window.__waslaDeferredInstallPrompt = e as EarlyInstallPromptEvent;
-  });
-
-  window.addEventListener('appinstalled', () => {
-    window.__waslaDeferredInstallPrompt = null;
-  });
+function notifyAppUpdateAvailable(reason: 'sw' | 'build' | 'version' = 'sw') {
+  if (typeof window === 'undefined') return;
+  if (reason === 'sw') {
+    window.__waslaSwUpdateReady = true;
+  }
+  window.dispatchEvent(
+    new CustomEvent('kanz:app-update-available', {
+      detail: { reason },
+    })
+  );
 }
 
 if (typeof window !== 'undefined') {
   if (import.meta.env.PROD) {
-    window.addEventListener('load', () => {
-      registerSW({
+    const initServiceWorker = () => {
+      const updateSW = registerSW({
         immediate: true,
+        onNeedRefresh() {
+          notifyAppUpdateAvailable('sw');
+        },
         onRegisteredSW(_swUrl, registration) {
           if (!registration || typeof window === 'undefined') return;
           window.__waslaSwRegistration = registration;
+
+          if (registration.waiting) {
+            notifyAppUpdateAvailable('sw');
+          }
+
+          registration.addEventListener('updatefound', () => {
+            const installing = registration.installing;
+            if (!installing) return;
+            installing.addEventListener('statechange', () => {
+              if (
+                installing.state === 'installed' &&
+                navigator.serviceWorker.controller
+              ) {
+                notifyAppUpdateAvailable('sw');
+              }
+            });
+          });
 
           const checkForUpdates = () => {
             if (navigator.onLine) {
@@ -44,8 +62,10 @@ if (typeof window !== 'undefined') {
               });
             }
           };
-          window.setInterval(checkForUpdates, 60_000);
+          checkForUpdates();
+          window.setInterval(checkForUpdates, 30_000);
           window.addEventListener('online', checkForUpdates);
+          window.addEventListener('focus', checkForUpdates);
           window.addEventListener('pageshow', checkForUpdates);
           document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
@@ -54,7 +74,17 @@ if (typeof window !== 'undefined') {
           });
         },
       });
-    });
+
+      window.__waslaApplySwUpdate = async (reloadPage = true) => {
+        await updateSW(reloadPage);
+      };
+    };
+
+    if (document.readyState === 'complete') {
+      initServiceWorker();
+    } else {
+      window.addEventListener('load', initServiceWorker);
+    }
   } else if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .getRegistrations()
@@ -69,40 +99,41 @@ if (typeof window !== 'undefined') {
   }
 }
 
-function isUserActivelyEditing(): boolean {
-  if (typeof document === 'undefined') return false;
-  if (document.querySelector('[role="dialog"]')) return true;
-  const active = document.activeElement;
-  if (!active) return false;
-  const tag = active.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-}
-
 if (typeof window !== 'undefined' && import.meta.env.PROD && 'serviceWorker' in navigator) {
   const hadControllerAtBoot = Boolean(navigator.serviceWorker.controller);
   let refreshingForSwUpdate = false;
-  let pendingSwReload = false;
-
-  const tryDeferredSwReload = () => {
-    if (!pendingSwReload || refreshingForSwUpdate || isUserActivelyEditing()) {
-      return;
-    }
-    refreshingForSwUpdate = true;
-    window.location.reload();
-  };
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadControllerAtBoot || refreshingForSwUpdate) return;
-    if (isUserActivelyEditing()) {
-      pendingSwReload = true;
-      return;
-    }
-    refreshingForSwUpdate = true;
-    window.location.reload();
-  });
+    const active = document.activeElement as HTMLElement | null;
+    const activeTag = (active?.tagName || '').toUpperCase();
+    const isTyping =
+      Boolean(active?.isContentEditable) ||
+      activeTag === 'INPUT' ||
+      activeTag === 'TEXTAREA' ||
+      activeTag === 'SELECT';
 
-  window.addEventListener('focusout', () => {
-    window.setTimeout(tryDeferredSwReload, 400);
+    let lastReloadAtMs: number | null = null;
+    try {
+      const tsRaw = window.sessionStorage.getItem('kanz_auto_update_ts');
+      const ts = tsRaw ? Number.parseInt(tsRaw, 10) : NaN;
+      if (Number.isFinite(ts)) lastReloadAtMs = ts;
+    } catch {
+      // Ignore storage access errors
+    }
+
+    const inCooldown = lastReloadAtMs !== null && Date.now() - lastReloadAtMs < 15_000;
+    if (window.__waslaUserRequestedUpdate || (!isTyping && !inCooldown)) {
+      refreshingForSwUpdate = true;
+      try {
+        window.sessionStorage.setItem('kanz_auto_update_ts', String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
+      window.location.reload();
+    } else {
+      notifyAppUpdateAvailable('sw');
+    }
   });
 }
 
