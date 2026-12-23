@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Shield,
   Sliders,
@@ -47,9 +47,22 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
-import { EngagementAnalyticsPanel } from './admin/EngagementAnalyticsPanel';
-import { ContentModerationPanel } from './admin/ContentModerationPanel';
-import { AdminCommunityHubPanel } from './admin/AdminCommunityHubPanel';
+
+const LazyEngagementAnalyticsPanel = lazy(() =>
+  import('./admin/EngagementAnalyticsPanel').then((m) => ({
+    default: m.EngagementAnalyticsPanel,
+  }))
+);
+const LazyContentModerationPanel = lazy(() =>
+  import('./admin/ContentModerationPanel').then((m) => ({
+    default: m.ContentModerationPanel,
+  }))
+);
+const LazyAdminCommunityHubPanel = lazy(() =>
+  import('./admin/AdminCommunityHubPanel').then((m) => ({
+    default: m.AdminCommunityHubPanel,
+  }))
+);
 import type {
   ChatMessage,
   CommissionConfig,
@@ -155,19 +168,78 @@ import {
   readVideoToDataUrl,
 } from '../utils/imageHelpers';
 import { FourPartyEscrowCard } from './FourPartyEscrowCard';
-import { DocumentExportModal } from './business/DocumentExportModal';
-import { DatabaseControlPanel } from './admin/DatabaseControlPanel';
-import { SiteContentManagerPanel } from './admin/SiteContentManagerPanel';
-import { LiveOperationsPanel } from './admin/LiveOperationsPanel';
-import { DisputeResolutionHub } from './admin/DisputeResolutionHub';
-import { PaymentMethodsManagerPanel } from './admin/PaymentMethodsManagerPanel';
-import { AiVoiceControlPanel } from './admin/AiVoiceControlPanel';
-import { PrivateAiLibrariesPanel } from './admin/PrivateAiLibrariesPanel';
-import { VsCodroidSyncPanel } from './admin/VsCodroidSyncPanel';
-import { FinancialReconciliationPanel } from './admin/FinancialReconciliationPanel';
-import { AdminStorageQueuePanel } from './admin/AdminStorageQueuePanel';
-import { DevNotesPanel } from './admin/DevNotesPanel';
-import { ComprehensiveSalesReportPanel } from './business/ComprehensiveSalesReportPanel';
+
+const LazyDocumentExportModal = lazy(() =>
+  import('./business/DocumentExportModal').then((m) => ({
+    default: m.DocumentExportModal,
+  }))
+);
+const LazyDatabaseControlPanel = lazy(() =>
+  import('./admin/DatabaseControlPanel').then((m) => ({
+    default: m.DatabaseControlPanel,
+  }))
+);
+const LazySiteContentManagerPanel = lazy(() =>
+  import('./admin/SiteContentManagerPanel').then((m) => ({
+    default: m.SiteContentManagerPanel,
+  }))
+);
+const LazyLiveOperationsPanel = lazy(() =>
+  import('./admin/LiveOperationsPanel').then((m) => ({
+    default: m.LiveOperationsPanel,
+  }))
+);
+const LazyDisputeResolutionHub = lazy(() =>
+  import('./admin/DisputeResolutionHub').then((m) => ({
+    default: m.DisputeResolutionHub,
+  }))
+);
+const LazyPaymentMethodsManagerPanel = lazy(() =>
+  import('./admin/PaymentMethodsManagerPanel').then((m) => ({
+    default: m.PaymentMethodsManagerPanel,
+  }))
+);
+const LazyAiVoiceControlPanel = lazy(() =>
+  import('./admin/AiVoiceControlPanel').then((m) => ({
+    default: m.AiVoiceControlPanel,
+  }))
+);
+const LazyPrivateAiLibrariesPanel = lazy(() =>
+  import('./admin/PrivateAiLibrariesPanel').then((m) => ({
+    default: m.PrivateAiLibrariesPanel,
+  }))
+);
+const LazyVsCodroidSyncPanel = lazy(() =>
+  import('./admin/VsCodroidSyncPanel').then((m) => ({
+    default: m.VsCodroidSyncPanel,
+  }))
+);
+const LazyFinancialReconciliationPanel = lazy(() =>
+  import('./admin/FinancialReconciliationPanel').then((m) => ({
+    default: m.FinancialReconciliationPanel,
+  }))
+);
+const LazyAdminStorageQueuePanel = lazy(() =>
+  import('./admin/AdminStorageQueuePanel').then((m) => ({
+    default: m.AdminStorageQueuePanel,
+  }))
+);
+const LazyDevNotesPanel = lazy(() =>
+  import('./admin/DevNotesPanel').then((m) => ({
+    default: m.DevNotesPanel,
+  }))
+);
+const LazyComprehensiveSalesReportPanel = lazy(() =>
+  import('./business/ComprehensiveSalesReportPanel').then((m) => ({
+    default: m.ComprehensiveSalesReportPanel,
+  }))
+);
+
+const AdminPanelFallback: React.FC = () => (
+  <div className="bg-white border border-[#E2DFD7] rounded-xl p-8 text-center text-sm text-[#5C666E]">
+    جاري تحميل اللوحة...
+  </div>
+);
 import { downloadFinancialExcelReport } from '../utils/excelExport';
 import { resolveAdminWorkspaceMode } from '../utils/storefrontLayoutEngine';
 import { buildAdminUrgentTasks } from '../utils/fulfillmentEnhancements';
@@ -6101,39 +6173,43 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
 
           {/* Comprehensive Multi-Currency Sales Reports */}
-          <ComprehensiveSalesReportPanel
-            orders={orders}
-            products={products}
-            storageRequests={storageRequests}
-            stores={stores}
-            config={config}
-            activeCurrency={activeCurrency}
-            onChangeCurrency={onChangeCurrency}
-            allowStoreFilter
-            scopeTitle="تقارير المبيعات الشاملة للمنصة والمتاجر"
-            onExportPdf={() =>
-              setExportSpec(
-                buildAdminPlatformReportPdfSpec(
-                  orders,
-                  filteredTransactions,
-                  config,
-                  'تقرير المبيعات الشامل'
+          <Suspense fallback={<AdminPanelFallback />}>
+            <LazyComprehensiveSalesReportPanel
+              orders={orders}
+              products={products}
+              storageRequests={storageRequests}
+              stores={stores}
+              config={config}
+              activeCurrency={activeCurrency}
+              onChangeCurrency={onChangeCurrency}
+              allowStoreFilter
+              scopeTitle="تقارير المبيعات الشاملة للمنصة والمتاجر"
+              onExportPdf={() =>
+                setExportSpec(
+                  buildAdminPlatformReportPdfSpec(
+                    orders,
+                    filteredTransactions,
+                    config,
+                    'تقرير المبيعات الشامل'
+                  )
                 )
-              )
-            }
-          />
+              }
+            />
+          </Suspense>
 
           {/* Admin Storage Requests Assignment & Stock Fulfillment Queue */}
-          <AdminStorageQueuePanel
-            stores={stores}
-            products={products}
-            users={users}
-            storageRequests={storageRequests}
-            onCreateStorageRequest={onCreateStorageRequest}
-            onUpdateStorageRequest={onUpdateStorageRequest}
-            onStatusNote={(msg) => setStatusNote(msg)}
-            onErrorNote={(msg) => setErrorNote(msg)}
-          />
+          <Suspense fallback={<AdminPanelFallback />}>
+            <LazyAdminStorageQueuePanel
+              stores={stores}
+              products={products}
+              users={users}
+              storageRequests={storageRequests}
+              onCreateStorageRequest={onCreateStorageRequest}
+              onUpdateStorageRequest={onUpdateStorageRequest}
+              onStatusNote={(msg) => setStatusNote(msg)}
+              onErrorNote={(msg) => setErrorNote(msg)}
+            />
+          </Suspense>
 
           {/* 4-Party Financial Escrow Verification & Dispute Mediation Gate */}
           <div className="bg-white border border-[#E2DFD7] rounded-xl p-5 space-y-5">
@@ -7723,152 +7799,178 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
 
       {/* TAB: Live Operations Center */}
       {tab === 'live_ops' && (
-        <LiveOperationsPanel
-          users={users}
-          stores={stores}
-          orders={orders}
-          transportRequests={directTransportRequests}
-          governorates={governorates}
-          onInspectOrder={onInspectOrder}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyLiveOperationsPanel
+            users={users}
+            stores={stores}
+            orders={orders}
+            transportRequests={directTransportRequests}
+            governorates={governorates}
+            onInspectOrder={onInspectOrder}
+          />
+        </Suspense>
       )}
 
       {/* TAB: Dispute Resolution Hub */}
       {tab === 'disputes' && (canFinance || canSecurity) && (
-        <DisputeResolutionHub
-          orders={orders}
-          chatMessages={chatMessages}
-          onResolveDispute={async (orderId, resolution, note) => {
-            if (onResolveOrderDispute) {
-              await onResolveOrderDispute(orderId, resolution, note);
-            }
-          }}
-          onOpenTracking={onInspectOrder}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyDisputeResolutionHub
+            orders={orders}
+            chatMessages={chatMessages}
+            onResolveDispute={async (orderId, resolution, note) => {
+              if (onResolveOrderDispute) {
+                await onResolveOrderDispute(orderId, resolution, note);
+              }
+            }}
+            onOpenTracking={onInspectOrder}
+          />
+        </Suspense>
       )}
 
       {/* TAB: Payment Methods Manager, Tax & Financial Reports */}
       {tab === 'payment_methods' && (canFinance || canCommissions) && (
-        <PaymentMethodsManagerPanel
-          config={config}
-          orders={orders}
-          transactions={transactions}
-          onCreateMethod={async (method) => {
-            if (onCreatePaymentMethod) {
-              await onCreatePaymentMethod(method);
-            }
-          }}
-          onUpdateMethod={async (id, patch) => {
-            if (onUpdatePaymentMethod) {
-              await onUpdatePaymentMethod(id, patch);
-            }
-          }}
-          onDeleteMethod={async (id) => {
-            if (onDeletePaymentMethod) {
-              await onDeletePaymentMethod(id);
-            }
-          }}
-          onSaveTaxVat={async (taxVatPercent) => {
-            await onSaveConfig({ taxVatPercent });
-          }}
-          onExportPdfReport={() =>
-            setExportSpec(
-              buildAdminPlatformReportPdfSpec(
-                orders,
-                filteredTransactions,
-                config,
-                'تقرير الأرباح والضرائب وطرق الدفع'
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyPaymentMethodsManagerPanel
+            config={config}
+            orders={orders}
+            transactions={transactions}
+            onCreateMethod={async (method) => {
+              if (onCreatePaymentMethod) {
+                await onCreatePaymentMethod(method);
+              }
+            }}
+            onUpdateMethod={async (id, patch) => {
+              if (onUpdatePaymentMethod) {
+                await onUpdatePaymentMethod(id, patch);
+              }
+            }}
+            onDeleteMethod={async (id) => {
+              if (onDeletePaymentMethod) {
+                await onDeletePaymentMethod(id);
+              }
+            }}
+            onSaveTaxVat={async (taxVatPercent) => {
+              await onSaveConfig({ taxVatPercent });
+            }}
+            onExportPdfReport={() =>
+              setExportSpec(
+                buildAdminPlatformReportPdfSpec(
+                  orders,
+                  filteredTransactions,
+                  config,
+                  'تقرير الأرباح والضرائب وطرق الدفع'
+                )
               )
-            )
-          }
-        />
+            }
+          />
+        </Suspense>
       )}
 
       {/* TAB: Full Site Content, Marketplace Styles, Banners & Interface Controls */}
       {(tab === 'content' || tab === 'marketplace_styles') && canManageSiteContent && (
-        <SiteContentManagerPanel
-          config={config}
-          initialSubTab={
-            tab === 'marketplace_styles' ? 'marketplace_styles' : 'brand'
-          }
-          onSaveSiteContent={async (siteContent) => {
-            await onSaveConfig({ siteContent });
-          }}
-          onPreviewStorefront={onPreviewStorefront}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazySiteContentManagerPanel
+            config={config}
+            initialSubTab={
+              tab === 'marketplace_styles' ? 'marketplace_styles' : 'brand'
+            }
+            onSaveSiteContent={async (siteContent) => {
+              await onSaveConfig({ siteContent });
+            }}
+            onPreviewStorefront={onPreviewStorefront}
+          />
+        </Suspense>
       )}
 
       {/* TAB: AI Yemeni Voice & Persona Control */}
       {tab === 'ai_voice' && (
-        <AiVoiceControlPanel
-          settings={config.aiAssistantSettings}
-          onSaveSettings={async (aiAssistantSettings) => {
-            await onSaveConfig({ aiAssistantSettings });
-          }}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyAiVoiceControlPanel
+            settings={config.aiAssistantSettings}
+            onSaveSettings={async (aiAssistantSettings) => {
+              await onSaveConfig({ aiAssistantSettings });
+            }}
+          />
+        </Suspense>
       )}
 
       {/* TAB: Separate Per-Interface AI Libraries & Private Model Control */}
-      {tab === 'ai_libraries' && <PrivateAiLibrariesPanel />}
+      {tab === 'ai_libraries' && (
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyPrivateAiLibrariesPanel />
+        </Suspense>
+      )}
 
       {/* TAB 8: Database Engine, File Path, Storage, Firestore & Backup/Restore Control */}
       {tab === 'database' && (
-        <DatabaseControlPanel
-          currentUser={currentUser}
-          onRefreshAppState={() => window.location.reload()}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyDatabaseControlPanel
+            currentUser={currentUser}
+            onRefreshAppState={() => window.location.reload()}
+          />
+        </Suspense>
       )}
 
       {/* TAB: VsCodroid Direct Sync & Pull Updates */}
       {tab === 'vscodroid_sync' && hasPermission(currentUser, 'admin_dashboard') && (
-        <VsCodroidSyncPanel
-          currentUser={currentUser}
-          onRefreshAppState={() => window.location.reload()}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyVsCodroidSyncPanel
+            currentUser={currentUser}
+            onRefreshAppState={() => window.location.reload()}
+          />
+        </Suspense>
       )}
 
       {/* TAB: Financial Reconciliation & Escrow Settlement Batches */}
       {tab === 'reconciliation' && (canFinance || hasPermission(currentUser, 'admin_dashboard')) && (
-        <FinancialReconciliationPanel />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyFinancialReconciliationPanel />
+        </Suspense>
       )}
 
       {/* TAB: Live Engagement Analytics & Conversion Funnel */}
       {tab === 'engagement' && hasPermission(currentUser, 'admin_dashboard') && (
-        <EngagementAnalyticsPanel />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyEngagementAnalyticsPanel />
+        </Suspense>
       )}
 
       {/* TAB: Unified Content Safety & Anti-Spam Moderation */}
       {tab === 'moderation' && (hasPermission(currentUser, 'admin_dashboard') || canCatalog || canSecurity) && (
-        <ContentModerationPanel
-          products={products}
-          harajListings={harajListings}
-          realEstateAds={realEstateAds}
-          contentReports={contentReports}
-          settings={config.moderationSettings}
-          onModerateItem={async (targetType, targetId, payload) => {
-            if (onModerateContentItem) {
-              await onModerateContentItem(targetType, targetId, payload);
-            }
-          }}
-          onResolveReport={async (reportId, payload) => {
-            if (onResolveContentReport) {
-              await onResolveContentReport(reportId, payload);
-            }
-          }}
-          onSaveSettings={async (next) => {
-            if (onSaveModerationSettings) {
-              await onSaveModerationSettings(next);
-            } else {
-              await onSaveConfig({ moderationSettings: next });
-            }
-          }}
-        />
+        <Suspense fallback={<AdminPanelFallback />}>
+          <LazyContentModerationPanel
+            products={products}
+            harajListings={harajListings}
+            realEstateAds={realEstateAds}
+            contentReports={contentReports}
+            settings={config.moderationSettings}
+            onModerateItem={async (targetType, targetId, payload) => {
+              if (onModerateContentItem) {
+                await onModerateContentItem(targetType, targetId, payload);
+              }
+            }}
+            onResolveReport={async (reportId, payload) => {
+              if (onResolveContentReport) {
+                await onResolveContentReport(reportId, payload);
+              }
+            }}
+            onSaveSettings={async (next) => {
+              if (onSaveModerationSettings) {
+                await onSaveModerationSettings(next);
+              } else {
+                await onSaveConfig({ moderationSettings: next });
+              }
+            }}
+          />
+        </Suspense>
       )}
 
       {/* TAB: Healthcare Facilities, Appointments, Jobs & Applications */}
       {tab === 'community_hub' &&
         (hasPermission(currentUser, 'admin_dashboard') || canCatalog) && (
-          <AdminCommunityHubPanel />
+          <Suspense fallback={<AdminPanelFallback />}>
+            <LazyAdminCommunityHubPanel />
+          </Suspense>
         )}
 
       {/* TAB: Development Notes recorded via Kanz Live or Admin Dashboard */}
@@ -7876,15 +7978,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
         (currentUser?.role === 'admin' ||
           currentUser?.role === 'staff' ||
           hasPermission(currentUser, 'admin_dashboard')) && (
-          <DevNotesPanel
-            activeAdminTab={tab}
-            onNavigateAdminTab={(tabId) => {
-              if (availableTabs.some((t) => t.id === tabId)) {
-                setTab(tabId as AdminTab);
-              }
-            }}
-            onNavigateSection={onNavigateSection}
-          />
+          <Suspense fallback={<AdminPanelFallback />}>
+            <LazyDevNotesPanel
+              activeAdminTab={tab}
+              onNavigateAdminTab={(tabId) => {
+                if (availableTabs.some((t) => t.id === tabId)) {
+                  setTab(tabId as AdminTab);
+                }
+              }}
+              onNavigateSection={onNavigateSection}
+            />
+          </Suspense>
         )}
 
       {/* Full User & RBAC Permissions Editor Modal */}
@@ -8566,10 +8670,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
           </div>
         </div>
       )}
-      <DocumentExportModal
-        spec={exportSpec}
-        onClose={() => setExportSpec(null)}
-      />
+      {exportSpec && (
+        <Suspense fallback={null}>
+          <LazyDocumentExportModal
+            spec={exportSpec}
+            onClose={() => setExportSpec(null)}
+          />
+        </Suspense>
+      )}
         </div>
       </div>
     </div>

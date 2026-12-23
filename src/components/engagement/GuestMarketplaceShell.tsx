@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BadgeCheck,
   Briefcase,
@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Columns3,
+  HelpCircle,
   LayoutGrid,
   LogIn,
   MapPin,
@@ -37,12 +38,26 @@ import {
 import { BentoEngagementHub } from './BentoEngagementHub';
 import { GuestAuthSheet } from './GuestAuthModal';
 import { AppManualUpdateControl, AppUpdateButton } from '../PWAInstallButton';
-import { HealthcareView } from '../HealthcareView';
-import { JobsView } from '../JobsView';
+import type { NearbyPlaceItem } from '../maps/NearbyDiscoveryMapModal';
+
+const LazyGuestHealthcareView = lazy(() =>
+  import('../HealthcareView').then((m) => ({ default: m.HealthcareView }))
+);
+const LazyGuestJobsView = lazy(() =>
+  import('../JobsView').then((m) => ({ default: m.JobsView }))
+);
+const LazyGuestNearbyMapModal = lazy(() =>
+  import('../maps/NearbyDiscoveryMapModal').then((m) => ({ default: m.NearbyDiscoveryMapModal }))
+);
+const LazyGuestRoleGuideDrawer = lazy(() =>
+  import('../guide/RoleGuideDrawer').then((m) => ({ default: m.RoleGuideDrawer }))
+);
+import { ContextualGuideStrip } from '../guide/ContextualGuideStrip';
 import {
-  NearbyDiscoveryMapModal,
-  type NearbyPlaceItem,
-} from '../maps/NearbyDiscoveryMapModal';
+  buildDismissedTipsStorageKey,
+  type GuideTabId,
+} from '../../utils/roleGuideEngine';
+import type { PlatformSectionId } from '../../types/platform';
 import type { HealthcareFacility } from '../../utils/communityHubEngine';
 import { buildGoogleMapsDirectionsUrl } from '../../utils/geoLocationEngine';
 import {
@@ -117,6 +132,59 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
   const [carouselPaused, setCarouselPaused] = useState(false);
   const [nearbyMapOpen, setNearbyMapOpen] = useState(false);
   const [nearbyFacilities, setNearbyFacilities] = useState<HealthcareFacility[]>([]);
+  const [roleGuideOpen, setRoleGuideOpen] = useState(false);
+  const [roleGuideTab, setRoleGuideTab] = useState<GuideTabId>('current');
+  const [dismissedGuideSections, setDismissedGuideSections] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(buildDismissedTipsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const openGuestGuide = (tab: GuideTabId = 'current') => {
+    setRoleGuideTab(tab);
+    setRoleGuideOpen(true);
+  };
+
+  const dismissCurrentGuideStrip = () => {
+    setDismissedGuideSections((prev) => {
+      if (prev.includes(section)) return prev;
+      const next = [...prev, section];
+      try {
+        window.localStorage.setItem(buildDismissedTipsStorageKey(), JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const restoreGuestGuideStrips = () => {
+    setDismissedGuideSections([]);
+    try {
+      window.localStorage.removeItem(buildDismissedTipsStorageKey());
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      setRoleGuideTab('current');
+      setRoleGuideOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleOpenNearbyMap = () => {
     setNearbyMapOpen(true);
@@ -415,6 +483,17 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="guest-open-role-guide-btn"
+              onClick={() => openGuestGuide('current')}
+              title="دليل التصفح والأقسام (اضغط ?)"
+              aria-label="دليل التصفح"
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 px-3 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-700"
+            >
+              <HelpCircle className="w-4 h-4 text-[#0E7C5B] shrink-0" />
+              <span className="hidden sm:inline">دليل التصفح</span>
+            </button>
             <AppUpdateButton compactMobile />
             <button
               type="button"
@@ -428,6 +507,28 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
           </div>
         </div>
       </header>
+
+      <ContextualGuideStrip
+        activeSection={section}
+        currentUser={null}
+        hasBusinessAccess={false}
+        isDismissed={dismissedGuideSections.includes(section)}
+        onDismiss={dismissCurrentGuideStrip}
+        onOpenGuide={openGuestGuide}
+        onNavigateSection={(target: PlatformSectionId) => {
+          if (
+            target === 'storefront' ||
+            target === 'haraj' ||
+            target === 'real_estate' ||
+            target === 'healthcare' ||
+            target === 'jobs'
+          ) {
+            setSection(target);
+          } else {
+            openAuthPrompt();
+          }
+        }}
+      />
 
       <main className="max-w-[1520px] mx-auto px-3.5 sm:px-6 pt-4 space-y-5">
         {/* Search Row + External Reset Sort Control (Marketplace sections only) */}
@@ -738,7 +839,7 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                     return (
                       <article
                         key={store.id}
-                        className={`group rounded-2xl border bg-white dark:bg-stone-900 overflow-hidden flex flex-col transition-all duration-150 hover:-translate-y-0.5 ${
+                        className={`cv-auto group rounded-2xl border bg-white dark:bg-stone-900 overflow-hidden flex flex-col transition-all duration-150 hover:-translate-y-0.5 ${
                           isActiveStore
                             ? 'border-amber-600 ring-1 ring-amber-600/30'
                             : 'border-stone-200/80 dark:border-stone-800 hover:border-amber-600/50'
@@ -757,6 +858,8 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                           <img
                             src={store.image || FALLBACK_IMG}
                             alt={formatStoreName(store.name)}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                             onError={(e) => {
@@ -889,11 +992,13 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                     return (
                       <article
                         key={product.id}
-                        className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:-translate-y-0.5 transition-transform duration-150"
+                        className="cv-auto rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:-translate-y-0.5 transition-transform duration-150"
                       >
                         <img
                           src={product.image || FALLBACK_IMG}
                           alt={product.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           onClick={() => setSelectedProduct(product)}
                           className="aspect-[4/3] w-full object-cover bg-stone-100 dark:bg-stone-800 cursor-pointer"
@@ -1032,11 +1137,13 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                 {filteredHaraj.map((item) => (
                   <article
                     key={item.id}
-                    className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:border-[#0E7C5B]/50 transition-colors"
+                    className="cv-auto rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:border-[#0E7C5B]/50 transition-colors"
                   >
                     <img
                       src={item.images?.[0] || FALLBACK_IMG}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="aspect-[4/3] w-full object-cover bg-stone-100"
                       onError={(e) => {
@@ -1164,11 +1271,13 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                   return (
                     <article
                       key={ad.id}
-                      className="rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:border-[#0E7C5B]/50 transition-colors"
+                      className="cv-auto rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:border-[#0E7C5B]/50 transition-colors"
                     >
                       <img
                         src={ad.images?.[0] || FALLBACK_IMG}
                         alt={ad.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="aspect-[4/3] w-full object-cover bg-stone-100"
                         onError={(e) => {
@@ -1211,22 +1320,26 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
         )}
         {section === 'healthcare' && (
           <div className="-mx-3.5 sm:-mx-6 -mt-4">
-            <HealthcareView
-              currentUser={null}
-              governorates={resolvedGovernorates}
-              mapsApiKey={mapsApiKey}
-              onOpenAuth={() => openAuthPrompt('checkout', 'تسجيل الدخول لحجز موعد أو إضافة منشأة طبية')}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-sm text-stone-500">جاري تحميل بوابة المستشفيات والعيادات...</div>}>
+              <LazyGuestHealthcareView
+                currentUser={null}
+                governorates={resolvedGovernorates}
+                mapsApiKey={mapsApiKey}
+                onOpenAuth={() => openAuthPrompt('checkout', 'تسجيل الدخول لحجز موعد أو إضافة منشأة طبية')}
+              />
+            </Suspense>
           </div>
         )}
 
         {section === 'jobs' && (
           <div className="-mx-3.5 sm:-mx-6 -mt-4">
-            <JobsView
-              currentUser={null}
-              governorates={resolvedGovernorates}
-              onOpenAuth={() => openAuthPrompt('checkout', 'تسجيل الدخول للتقديم على الوظيفة أو نشر إعلان')}
-            />
+            <Suspense fallback={<div className="py-16 text-center text-sm text-stone-500">جاري تحميل بوابة الوظائف...</div>}>
+              <LazyGuestJobsView
+                currentUser={null}
+                governorates={resolvedGovernorates}
+                onOpenAuth={() => openAuthPrompt('checkout', 'تسجيل الدخول للتقديم على الوظيفة أو نشر إعلان')}
+              />
+            </Suspense>
           </div>
         )}
 
@@ -1376,25 +1489,58 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
         AuthGatewayComponent={AuthGatewayComponent}
       />
 
-      <NearbyDiscoveryMapModal
-        isOpen={nearbyMapOpen}
-        onClose={() => setNearbyMapOpen(false)}
-        apiKey={mapsApiKey}
-        defaultFilter="all"
-        items={nearbyDiscoveryItems}
-        onSelectItem={(item) => {
-          setNearbyMapOpen(false);
-          if (item.type === 'healthcare' || item.type === 'pharmacy') {
-            setSection('healthcare');
-          } else {
-            setSection('storefront');
-            setSelectedStoreId(item.id);
-            setTimeout(() => {
-              document.getElementById('guest-products-section')?.scrollIntoView({ behavior: 'smooth' });
-            }, 80);
-          }
-        }}
-      />
+      {nearbyMapOpen && (
+        <Suspense fallback={null}>
+          <LazyGuestNearbyMapModal
+            isOpen={nearbyMapOpen}
+            onClose={() => setNearbyMapOpen(false)}
+            apiKey={mapsApiKey}
+            defaultFilter="all"
+            items={nearbyDiscoveryItems}
+            onSelectItem={(item) => {
+              setNearbyMapOpen(false);
+              if (item.type === 'healthcare' || item.type === 'pharmacy') {
+                setSection('healthcare');
+              } else {
+                setSection('storefront');
+                setSelectedStoreId(item.id);
+                setTimeout(() => {
+                  document.getElementById('guest-products-section')?.scrollIntoView({ behavior: 'smooth' });
+                }, 80);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {roleGuideOpen && (
+        <Suspense fallback={null}>
+          <LazyGuestRoleGuideDrawer
+            isOpen={roleGuideOpen}
+            onClose={() => setRoleGuideOpen(false)}
+            activeSection={section}
+            initialTab={roleGuideTab}
+            currentUser={null}
+            hasBusinessAccess={false}
+            dismissedStripsCount={dismissedGuideSections.length}
+            onRestoreDismissedStrips={restoreGuestGuideStrips}
+            onNavigateSection={(target: PlatformSectionId) => {
+              if (
+                target === 'storefront' ||
+                target === 'haraj' ||
+                target === 'real_estate' ||
+                target === 'healthcare' ||
+                target === 'jobs'
+              ) {
+                setSection(target);
+              } else {
+                openAuthPrompt();
+              }
+            }}
+            onRequestAuth={(reason) => openAuthPrompt('save_search', reason)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

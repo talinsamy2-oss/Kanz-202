@@ -3568,10 +3568,8 @@ export function createLiveAiUpgradeHandler(deps: LiveAiBridgeDeps) {
 
   return (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     try {
-      const reqUrl = new URL(req.url || '/', 'http://localhost');
-      const queryToken = reqUrl.searchParams.get('token')?.trim();
       const cookies = parseCookies(req.headers.cookie);
-      const token = queryToken || cookies[SESSION_COOKIE_NAME];
+      const token = cookies[SESSION_COOKIE_NAME];
       if (!token) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();

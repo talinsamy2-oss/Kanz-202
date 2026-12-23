@@ -754,10 +754,8 @@ export const LiveAssistantPanel: React.FC<LiveAssistantPanelProps> = ({
     setVoiceHint('جاري الاتصال بالصوت المباشر...');
 
     try {
-      const token = getSessionToken();
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const qs = new URLSearchParams();
-      if (token) qs.set('token', token);
       if (selectedPersonaIdRef.current) qs.set('personaId', selectedPersonaIdRef.current);
       const wsUrl = `${proto}//${window.location.host}/ws/ai-live${qs.toString() ? `?${qs.toString()}` : ''}`;
       const ws = new WebSocket(wsUrl);

@@ -181,6 +181,10 @@ export interface HealthcareAppointment {
   messages?: AppointmentMessage[];
   notes?: string;
   feeYer: number;
+  paymentStatus?: 'waived' | 'pending_payment' | 'paid';
+  paymentReference?: string;
+  paymentConfirmedBy?: string;
+  paidAt?: string;
   status: AppointmentStatus;
   createdAt: string;
   updatedAt: string;

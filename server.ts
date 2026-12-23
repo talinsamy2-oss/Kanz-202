@@ -66,10 +66,8 @@ async function startServer() {
   wss.on('connection', (socket: AuthenticatedSocket, req: http.IncomingMessage) => {
     socket.isAlive = true;
     try {
-      const reqUrl = new URL(req.url || '/ws', 'http://localhost');
-      const queryToken = reqUrl.searchParams.get('token')?.trim();
       const cookies = parseCookies(req.headers.cookie);
-      const token = queryToken || cookies[SESSION_COOKIE_NAME];
+      const token = cookies[SESSION_COOKIE_NAME];
       if (token) {
         const session = sessionManager.verifyToken(token);
         if (session) {

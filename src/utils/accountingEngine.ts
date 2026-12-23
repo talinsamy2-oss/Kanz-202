@@ -669,6 +669,33 @@ export function settleOrderTransfer(params: {
     return { alreadySettled: true, transactions: [] };
   }
 
+  if (order.status === 'cancelled') {
+    return {
+      alreadySettled: false,
+      error: 'لا يمكن تسوية طلب ملغي.',
+      transactions: [],
+    };
+  }
+
+  if (order.disputeStatus === 'open' || order.escrowStage === 'disputed') {
+    return {
+      alreadySettled: false,
+      error: 'الطلب مجمد لوجود نزاع مفتوح — يرجى انتظار قرار التحكيم الإداري.',
+      transactions: [],
+    };
+  }
+
+  if (
+    order.paymentVerificationStatus === 'pending_transfer_check' ||
+    order.paymentVerificationStatus === 'rejected'
+  ) {
+    return {
+      alreadySettled: false,
+      error: 'لا يمكن تسوية الطلب قبل مطابقة واعتماد حوالة العميل من قسم المالية.',
+      transactions: [],
+    };
+  }
+
   if (order.settlementStatus === 'driver_remitted') {
     return {
       alreadySettled: true,
@@ -1051,12 +1078,51 @@ export function confirmDeliveryWithEscrowRelease(params: {
     };
   }
 
-  if (order.paymentVerificationStatus === 'pending_transfer_check') {
+  if (order.status === 'cancelled') {
     return {
       ok: false,
       released: false,
       awaitingCustomerConfirm: false,
-      error: 'لا يمكن تسليم الطلب أو تحرير الضمان قبل مطابقة حوالة العميل من المالية.',
+      error: 'لا يمكن تأكيد تسليم طلب ملغي.',
+      transactions: [],
+    };
+  }
+
+  if (
+    order.paymentVerificationStatus === 'pending_transfer_check' ||
+    order.paymentVerificationStatus === 'rejected'
+  ) {
+    return {
+      ok: false,
+      released: false,
+      awaitingCustomerConfirm: false,
+      error: 'لا يمكن تسليم الطلب أو تحرير الضمان قبل مطابقة واعتماد حوالة العميل من المالية.',
+      transactions: [],
+    };
+  }
+
+  if (
+    order.paymentMethod === 'cod' &&
+    !order.paidFromWallet &&
+    order.highValueConfirmed === false
+  ) {
+    return {
+      ok: false,
+      released: false,
+      awaitingCustomerConfirm: false,
+      error: 'لا يمكن تسليم الطلب النقدي المرتفع القيمة قبل تأكيد التحقق المطلوب.',
+      transactions: [],
+    };
+  }
+
+  if (
+    order.settlementStatus === 'verified' &&
+    order.escrowStage === 'released_to_all'
+  ) {
+    return {
+      ok: true,
+      released: false,
+      awaitingCustomerConfirm: false,
       transactions: [],
     };
   }
@@ -1303,13 +1369,25 @@ export function resolveOrderDispute(params: {
   }
 
   // release_to_parties
+  const isCod = order.paymentMethod === 'cod' && !order.paidFromWallet;
+  if (
+    !isCod &&
+    (order.paymentVerificationStatus === 'pending_transfer_check' ||
+      order.paymentVerificationStatus === 'rejected')
+  ) {
+    return {
+      ok: false,
+      error: 'لا يمكن تحرير مستحقات نزاع لطلب لم تُعتمد حوالته المالية من قسم المالية بعد.',
+      transactions: [],
+    };
+  }
+
   order.disputeStatus = 'resolved_release';
   order.disputeResolvedNote =
     note?.trim() || `قرار تحكيم (${actorName}): تحرير المستحقات للتاجر والسائق والموقع`;
   order.status = 'delivered';
   order.coordinates.driverProgress = 100;
 
-  const isCod = order.paymentMethod === 'cod' && !order.paidFromWallet;
   if (isCod) {
     order.escrowStage =
       order.settlementStatus === 'verified'

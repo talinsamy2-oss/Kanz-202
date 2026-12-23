@@ -948,13 +948,15 @@ export const HealthcareView: React.FC<HealthcareViewProps> = ({
                                 <Trash2 className="w-4 h-4" />
                               </button>
                             ))}
-                          <button
-                            type="button"
-                            onClick={() => setDetailFacility(fac)}
-                            className="min-h-[40px] px-2.5 rounded-xl border border-[#D1CEC5] bg-[#FAF9F6] text-[#121619] hover:bg-[#EFECE4] text-xs font-bold cursor-pointer"
-                          >
-                            الأطباء والأسعار
-                          </button>
+                          {fac.facilityType !== 'pharmacy' && (
+                            <button
+                              type="button"
+                              onClick={() => setDetailFacility(fac)}
+                              className="min-h-[40px] px-2.5 rounded-xl border border-[#D1CEC5] bg-[#FAF9F6] text-[#121619] hover:bg-[#EFECE4] text-xs font-bold cursor-pointer"
+                            >
+                              الأطباء والأسعار
+                            </button>
+                          )}
                           <a
                             href={`tel:${fac.phone}`}
                             aria-label={`اتصال بـ ${fac.name}`}
@@ -962,14 +964,20 @@ export const HealthcareView: React.FC<HealthcareViewProps> = ({
                           >
                             <Phone className="w-4 h-4" />
                           </a>
-                          <button
-                            type="button"
-                            onClick={() => openBooking(fac)}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Calendar className="w-3.5 h-3.5" />
-                            <span>احجز موعد</span>
-                          </button>
+                          {fac.facilityType === 'pharmacy' ? (
+                            <span className="min-h-[40px] px-3 rounded-xl bg-[#F3F4F6] text-[#374151] text-[11px] font-bold inline-flex items-center gap-1.5">
+                              بيع منتجات فقط
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openBooking(fac)}
+                              className="min-h-[40px] px-3.5 rounded-xl bg-[#0E7C5B] hover:bg-[#0B6449] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Calendar className="w-3.5 h-3.5" />
+                              <span>احجز موعد</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2117,11 +2125,15 @@ export const HealthcareView: React.FC<HealthcareViewProps> = ({
           verified: fac.verified,
           emergency24h: fac.emergency24h,
           rating: fac.rating,
-          actionLabel: 'حجز موعد',
+          actionLabel: fac.facilityType === 'pharmacy' ? 'عرض التفاصيل' : 'حجز موعد',
         }))}
         onSelectItem={(item) => {
           const found = facilities.find((f) => f.id === item.id);
           if (found) {
+            if (found.facilityType === 'pharmacy') {
+              setDetailFacility(found);
+              return;
+            }
             if (!currentUser) {
               onOpenAuth();
               return;

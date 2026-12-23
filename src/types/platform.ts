@@ -413,6 +413,8 @@ export interface PlatformUser {
   medicalVerificationNote?: string;
   doctorFacilityId?: string;
   doctorProfileId?: string;
+  parentMedicalUserId?: string;
+  medicalSubAccountTitle?: string;
   isVerified?: boolean;
   lat?: number;
   lng?: number;

@@ -221,9 +221,7 @@ export const TelehealthVideoModal: React.FC<TelehealthVideoModalProps> = ({
       if (cancelled) return;
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const token = getAuthSessionToken();
       const qs = new URLSearchParams({ appointmentId: appointment.id });
-      if (token) qs.set('token', token);
       const wsUrl = `${proto}//${window.location.host}/ws/telehealth?${qs.toString()}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;

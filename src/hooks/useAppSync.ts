@@ -6,6 +6,7 @@ import {
   shouldSyncForRevision,
 } from '../utils/syncHelper';
 import { flushOfflineActionQueue, readOfflineQueue } from '../utils/offlineQueue';
+import { getAuthSessionToken } from '../services/localAppStorage';
 
 export type SyncTriggerReason = 'sse' | 'ws' | 'poll' | 'resume';
 
@@ -18,16 +19,7 @@ interface UseAppSyncOptions {
 }
 
 function readLocalSessionToken(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    return (
-      window.localStorage.getItem('kanz_session_token') ||
-      window.localStorage.getItem('wasla_session_token') ||
-      ''
-    ).trim();
-  } catch {
-    return '';
-  }
+  return (getAuthSessionToken() || '').trim();
 }
 
 /**
@@ -145,9 +137,7 @@ export function useAppSync({
       if (disposed || typeof WebSocket === 'undefined') return;
       try {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const token = readLocalSessionToken();
-        const query = token ? `?token=${encodeURIComponent(token)}` : '';
-        const ws = new WebSocket(`${proto}//${window.location.host}/ws${query}`);
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
         webSocket = ws;
 
         ws.onopen = () => {

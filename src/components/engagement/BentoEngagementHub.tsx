@@ -122,7 +122,7 @@ const FALLBACK_STORY_IMG = '/src/assets/images/store_mocha_coffee_1794956799801.
 
 const defaultFormatPrice = (n: number) => `${Math.round(n).toLocaleString('en-US')} ر.ي`;
 
-export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
+export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(({
   isGuest,
   authToken,
   products,
@@ -647,6 +647,8 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
                     <img
                       src={story.mediaUrl || FALLBACK_STORY_IMG}
                       alt={story.authorName}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                       onError={(e) => {
@@ -679,6 +681,8 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
           <img
             src={showcaseImage}
             alt={showcaseTitle}
+            fetchPriority="high"
+            decoding="async"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
             onError={(e) => {
@@ -771,6 +775,8 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
                 <img
                   src={primaryDeal.image || FALLBACK_STORY_IMG}
                   alt={primaryDeal.title}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-xl object-cover shrink-0 bg-stone-100"
                   onError={(e) => {
@@ -948,6 +954,8 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
                     <img
                       src={product.image || FALLBACK_STORY_IMG}
                       alt={product.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onClick={() => handleOpenProduct(product)}
                       className="w-full h-full object-cover cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
@@ -1372,4 +1380,4 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = ({
       )}
     </section>
   );
-};
+});

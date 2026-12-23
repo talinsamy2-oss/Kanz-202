@@ -135,11 +135,17 @@ import {
   LazyRealEstateView,
   LazyHealthcareView,
   LazyJobsView,
+  LazyRoleGuideDrawer,
   LazyStoreNotificationPrefsModal,
   LazyStorefrontView,
   LazyWaslaBusinessView,
   preloadSectionBundle,
 } from './utils/sectionLoader';
+import { ContextualGuideStrip } from './components/guide/ContextualGuideStrip';
+import {
+  buildDismissedTipsStorageKey,
+  type GuideTabId,
+} from './utils/roleGuideEngine';
 import {
   buildScopedStateQuery,
   clearCachedUserBootstrap,
@@ -152,20 +158,10 @@ import {
   writeCachedUserBootstrap,
   type ClientStateScope,
 } from './services/platformDataClient';
+import { setAuthSessionToken } from './services/localAppStorage';
 
 function syncSessionTokenStorage(token: string | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (token) {
-      window.localStorage.setItem('kanz_session_token', token);
-      window.localStorage.setItem('wasla_session_token', token);
-    } else {
-      window.localStorage.removeItem('kanz_session_token');
-      window.localStorage.removeItem('wasla_session_token');
-    }
-  } catch {
-    // ignore storage limits
-  }
+  setAuthSessionToken(token);
 }
 
 const SectionLoadingFallback = () => (
@@ -374,6 +370,55 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [storeNotificationsOpen, setStoreNotificationsOpen] = useState(false);
   const [enhancementsModalOpen, setEnhancementsModalOpen] = useState(false);
+  const [roleGuideOpen, setRoleGuideOpen] = useState(false);
+  const [roleGuideTab, setRoleGuideTab] = useState<GuideTabId>('current');
+  const [dismissedGuideSections, setDismissedGuideSections] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(buildDismissedTipsStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const handleOpenRoleGuide = useCallback((tab: GuideTabId = 'current') => {
+    setRoleGuideTab(tab);
+    setRoleGuideOpen(true);
+  }, []);
+  const handleDismissGuideStrip = useCallback((sectionId: AppSection) => {
+    setDismissedGuideSections((prev) => {
+      if (prev.includes(sectionId)) return prev;
+      const next = [...prev, sectionId];
+      try {
+        window.localStorage.setItem(buildDismissedTipsStorageKey(), JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+  const handleRestoreGuideStrips = useCallback(() => {
+    setDismissedGuideSections([]);
+    try {
+      window.localStorage.removeItem(buildDismissedTipsStorageKey());
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '?' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      setRoleGuideTab('current');
+      setRoleGuideOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [companionOpenRequest, setCompanionOpenRequest] = useState<{
     mode: 'chat' | 'live';
     token: number;
@@ -897,11 +942,13 @@ export default function App() {
         setActiveSection(
           initialTrackCode && canAccessSection(user, 'tracking')
             ? 'tracking'
-            : defaultSectionForUser(user)
+            : initialSectionParam && canAccessSection(user, initialSectionParam)
+              ? initialSectionParam
+              : defaultSectionForUser(user)
         );
       }
     });
-  }, [initialTrackCode, refreshCurrentSession]);
+  }, [initialTrackCode, initialSectionParam, refreshCurrentSession]);
 
   // Fetch section-specific data whenever navigating to an unloaded section or toggling lite/easy mode
   useEffect(() => {
@@ -2626,6 +2673,7 @@ export default function App() {
           unreadNotificationsCount={
             (state.notifications || []).filter((n) => !n.read).length
           }
+          onOpenRoleGuide={handleOpenRoleGuide}
           liteMode={liteMode}
           onToggleLiteMode={() => setLiteMode((v) => !v)}
           easyMode={easyMode}
@@ -2702,7 +2750,17 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <Suspense fallback={<SectionLoadingFallback />}>
+          <>
+            <ContextualGuideStrip
+              activeSection={activeSection}
+              currentUser={currentUser}
+              hasBusinessAccess={hasBusinessAccess}
+              isDismissed={dismissedGuideSections.includes(activeSection)}
+              onDismiss={() => handleDismissGuideStrip(activeSection)}
+              onOpenGuide={handleOpenRoleGuide}
+              onNavigateSection={setActiveSection}
+            />
+            <Suspense fallback={<SectionLoadingFallback />}>
             {activeSection === 'storefront' && (
               <LazyStorefrontView
                 categories={state.categories}
@@ -3086,7 +3144,8 @@ export default function App() {
                 onNavigateSection={setActiveSection}
               />
             )}
-          </Suspense>
+            </Suspense>
+          </>
         )}
         <SiteFooter config={state.config} onNavigateSection={setActiveSection} />
       </main>
@@ -3276,6 +3335,23 @@ export default function App() {
               setEnhancementsModalOpen(false);
               setActiveSection('storefront');
             }}
+          />
+        </Suspense>
+      )}
+
+      {roleGuideOpen && (
+        <Suspense fallback={null}>
+          <LazyRoleGuideDrawer
+            isOpen={roleGuideOpen}
+            onClose={() => setRoleGuideOpen(false)}
+            activeSection={activeSection}
+            initialTab={roleGuideTab}
+            currentUser={currentUser}
+            hasBusinessAccess={hasBusinessAccess}
+            onNavigateSection={setActiveSection}
+            onRequestAuth={() => setAuthModalOpen(true)}
+            dismissedStripsCount={dismissedGuideSections.length}
+            onRestoreDismissedStrips={handleRestoreGuideStrips}
           />
         </Suspense>
       )}

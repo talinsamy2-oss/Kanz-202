@@ -98,13 +98,13 @@ const MapCanvasContent: React.FC<{
     status === APILoadingStatus.AUTH_FAILURE
   ) {
     return (
-      <div className="h-[320px] sm:h-[360px] w-full rounded-xl bg-[#121619] border border-[#272D33] text-white p-6 flex flex-col items-center justify-center text-center gap-2">
-        <MapPin className="w-7 h-7 text-[#D4A459]" />
+      <div className="h-[240px] sm:h-[280px] w-full rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] text-[#121619] p-6 flex flex-col items-center justify-center text-center gap-2">
+        <MapPin className="w-7 h-7 text-[#0E7C5B]" />
         <div className="text-sm font-bold">
-          تعذر تحميل طبقة خرائط جوجل التفاعلية حالياً
+          تعذر تحميل الخريطة التفاعلية حالياً
         </div>
-        <p className="text-xs text-[#CBD5E1] max-w-md">
-          تُعرض الإحداثيات الحية وتقدم التوصيل في اللوحة أسفله، ويمكنك فتح المسار المباشر عبر خرائط جوجل.
+        <p className="text-xs text-[#4B5563] max-w-md">
+          يمكنك فتح المسار المباشر من خلال رابط خرائط جوجل أعلى هذا القسم.
         </p>
       </div>
     );
@@ -183,11 +183,8 @@ const MapCanvasContent: React.FC<{
               </div>
               <div className="text-[11px] text-[#4B5563]">
                 {hasLiveGps
-                  ? 'موقع GPS فعلي مباشر من الكابتن'
+                  ? 'موقع مباشر على المسار'
                   : 'موقع تقديري على مسار التوصيل'}
-              </div>
-              <div className="text-[11px] font-mono-num text-[#0E7C5B]">
-                {driver.lat.toFixed(5)}, {driver.lng.toFixed(5)}
               </div>
             </div>
           </InfoWindow>
@@ -219,18 +216,61 @@ export const LiveOrderGoogleMap: React.FC<LiveOrderGoogleMapProps> = ({
   }, [order.coordinates]);
 
   if (!apiKey) {
+    const progressPct =
+      order.status === 'delivered'
+        ? 100
+        : order.status === 'cancelled'
+          ? 0
+          : Math.max(8, Math.min(95, Math.round(order.coordinates.driverProgress || 25)));
+
     return (
       <div
         data-testid="live-map-no-key-fallback"
-        className="h-[240px] w-full rounded-xl bg-[#121619] border border-[#272D33] text-white p-5 flex flex-col items-center justify-center text-center gap-2"
+        className="w-full rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] p-6 sm:p-8 space-y-5"
       >
-        <MapPin className="w-6 h-6 text-[#D4A459]" />
-        <div className="text-sm font-bold">
-          خريطة خرائط جوجل بانتظار مفتاح التفعيل (VITE_GOOGLE_MAPS_API_KEY)
+        <div className="flex items-center justify-between gap-4 text-xs text-[#4B5563]">
+          <div className="space-y-0.5">
+            <div className="text-[11px] text-[#6B7280]">نقطة الاستلام</div>
+            <div className="text-sm font-bold text-[#121619]">
+              {order.storeName}
+            </div>
+            <div>
+              {order.pickupGovernorate} · {order.pickupDistrict}
+            </div>
+          </div>
+
+          <div className="space-y-0.5 text-left">
+            <div className="text-[11px] text-[#6B7280]">وجهة التسليم</div>
+            <div className="text-sm font-bold text-[#121619]">
+              {order.dropoffDistrict}
+            </div>
+            <div>{order.dropoffGovernorate}</div>
+          </div>
         </div>
-        <p className="text-xs text-[#CBD5E1] max-w-md font-mono-num">
-          نقطة الاستلام ({pickup.lat.toFixed(4)}, {pickup.lng.toFixed(4)}) ← الكابتن ({driver.lat.toFixed(4)}, {driver.lng.toFixed(4)}) ← التسليم ({dropoff.lat.toFixed(4)}, {dropoff.lng.toFixed(4)})
-        </p>
+
+        <div className="relative h-2 rounded-full bg-[#E2DFD7] overflow-hidden">
+          <div
+            className={`absolute inset-y-0 right-0 rounded-full transition-all ${
+              order.status === 'cancelled' ? 'bg-red-600' : 'bg-[#0E7C5B]'
+            }`}
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4B5563]">
+          <span className="inline-flex items-center gap-1.5">
+            <MapPin className="w-4 h-4 text-[#0E7C5B]" />
+            <span>
+              {order.status === 'delivered'
+                ? 'تم الوصول إلى وجهة التسليم'
+                : order.status === 'cancelled'
+                  ? 'تم إيقاف مسار التوصيل'
+                  : hasLiveGps
+                    ? 'جاري تتبع موقع الكابتن على المسار'
+                    : `التقدم التقديري للمسار ${progressPct}%`}
+            </span>
+          </span>
+        </div>
       </div>
     );
   }

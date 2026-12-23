@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  BookOpen,
   Briefcase,
   Building2,
   ChevronDown,
@@ -11,6 +12,7 @@ import {
   Eye,
   EyeOff,
   HeartHandshake,
+  HelpCircle,
   LayoutGrid,
   Menu,
   MoreHorizontal,
@@ -70,6 +72,7 @@ interface AppWorkspaceShellProps {
   onOpenStoreNotifications?: () => void;
   unreadNotificationsCount?: number;
   onOpenEnhancements?: () => void;
+  onOpenRoleGuide?: (tab?: 'current' | 'role' | 'all') => void;
   liteMode: boolean;
   onToggleLiteMode: () => void;
   easyMode?: boolean;
@@ -104,6 +107,7 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
   onOpenStoreNotifications,
   unreadNotificationsCount = 0,
   onOpenEnhancements,
+  onOpenRoleGuide,
   liteMode,
   onToggleLiteMode,
   easyMode,
@@ -437,6 +441,29 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
           )}
         </div>
 
+        {onOpenRoleGuide && (
+          <button
+            type="button"
+            data-testid="drawer-open-role-guide-btn"
+            onClick={() => {
+              setSidebarDrawerOpen(false);
+              onOpenRoleGuide('role');
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer"
+            style={{
+              borderColor: `${surfaceTheme.accentColor}40`,
+              backgroundColor: `${surfaceTheme.accentColor}12`,
+              color: surfaceTheme.accentColor,
+            }}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span className="truncate">دليل الاستخدام وخريطة دوري</span>
+            </span>
+            <span className="text-[11px] font-medium opacity-80 shrink-0">؟</span>
+          </button>
+        )}
+
         {groupedItems.map((grp) => (
           <div key={grp.group} className="space-y-1.5">
             <div
@@ -512,6 +539,19 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
               {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
             </span>
           )}
+        </button>
+      )}
+      {onOpenRoleGuide && (
+        <button
+          type="button"
+          data-testid="open-role-guide-btn"
+          onClick={() => onOpenRoleGuide('current')}
+          title="دليل الاستخدام وخريطة الأقسام (اضغط ?)"
+          aria-label="دليل الاستخدام"
+          className="inline-flex items-center gap-1 p-2 sm:px-2.5 min-h-[40px] min-w-[40px] justify-center rounded-xl kanz-theme-surface border text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#0E7C5B]"
+        >
+          <HelpCircle className="w-4 h-4 shrink-0" style={{ color: surfaceTheme.accentColor }} />
+          <span className="hidden xl:inline">دليل</span>
         </button>
       )}
       {onToggleEasyMode && (

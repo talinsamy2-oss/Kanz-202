@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ShoppingBag,
   MapPin,
@@ -41,10 +41,7 @@ import {
   Navigation,
 } from 'lucide-react';
 import { formatCategoryLabel, formatStoreName } from '../utils/arabicTextHelper';
-import {
-  NearbyDiscoveryMapModal,
-  type NearbyPlaceItem,
-} from './maps/NearbyDiscoveryMapModal';
+import type { NearbyPlaceItem } from './maps/NearbyDiscoveryMapModal';
 import {
   buildGoogleMapsDirectionsUrl,
   formatDistanceAr,
@@ -156,16 +153,30 @@ import {
   resolveStorefrontColorPalette,
   resolveStorefrontDisplayStyle,
 } from '../utils/storefrontLayoutEngine';
-import { DocumentExportModal } from './business/DocumentExportModal';
 import { InterfacePromoBanners } from './SiteChromeBanners';
-import { QuickReviewsModal } from './QuickReviewsModal';
-import { StorefrontHiddenOptionsDrawer } from './StorefrontHiddenOptionsDrawer';
-import { ReportContentModal } from './ReportContentModal';
 import type { AppSection } from './TopNavbar';
 import { notifySystem } from '../utils/systemNotifications';
 import { trackStorefrontEvent } from '../utils/storefrontAnalytics';
 import { BentoEngagementHub } from './engagement/BentoEngagementHub';
-import { ThreeDProductModelViewer } from './ThreeDProductModelViewer';
+
+const LazyDocumentExportModal = lazy(() =>
+  import('./business/DocumentExportModal').then((m) => ({ default: m.DocumentExportModal }))
+);
+const LazyQuickReviewsModal = lazy(() =>
+  import('./QuickReviewsModal').then((m) => ({ default: m.QuickReviewsModal }))
+);
+const LazyStorefrontHiddenOptionsDrawer = lazy(() =>
+  import('./StorefrontHiddenOptionsDrawer').then((m) => ({ default: m.StorefrontHiddenOptionsDrawer }))
+);
+const LazyReportContentModal = lazy(() =>
+  import('./ReportContentModal').then((m) => ({ default: m.ReportContentModal }))
+);
+const LazyThreeDProductModelViewer = lazy(() =>
+  import('./ThreeDProductModelViewer').then((m) => ({ default: m.ThreeDProductModelViewer }))
+);
+const LazyNearbyDiscoveryMapModal = lazy(() =>
+  import('./maps/NearbyDiscoveryMapModal').then((m) => ({ default: m.NearbyDiscoveryMapModal }))
+);
 
 interface CartEntry {
   product: ProductItem;
@@ -2000,7 +2011,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               <article
                 key={store.id}
                 data-testid={`store-card-${store.id}`}
-                className="group bg-white border border-[#E2DFD7] hover:border-[#0E7C5B]/60 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5"
+                className="cv-auto group bg-white border border-[#E2DFD7] hover:border-[#0E7C5B]/60 rounded-2xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5"
               >
                 <button
                   type="button"
@@ -2013,6 +2024,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     <img
                       src={store.image}
                       alt={formatStoreName(store.name)}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={() =>
                         setBrokenImages((prev) => ({
@@ -2502,6 +2515,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 <img
                   src={heroImageUrl}
                   alt={siteContent.storefrontHeadline}
+                  fetchPriority="high"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setBrokenImages((prev) => ({ ...prev, hero: true }))
@@ -2620,6 +2635,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       <img
                         src={heroImageUrl}
                         alt={siteContent.storefrontHeadline}
+                        fetchPriority="high"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         onError={() =>
                           setBrokenImages((prev) => ({ ...prev, hero: true }))
@@ -3234,7 +3251,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         <article
                           key={product.id}
                           data-testid={`store-product-card-${product.id}`}
-                          className="bg-white border border-[#E2DFD7] hover:border-[#0E7C5B]/50 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-200"
+                          className="cv-auto bg-white border border-[#E2DFD7] hover:border-[#0E7C5B]/50 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-200"
                         >
                           <div>
                             <div className="aspect-4/3 bg-[#ECEAE3] overflow-hidden relative">
@@ -3242,6 +3259,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                 <img
                                   src={product.image}
                                   alt={product.title}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   onError={() =>
                                     setBrokenImages((prev) => ({
@@ -4540,7 +4559,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         </div>
       )}
 
-      <DocumentExportModal spec={exportSpec} onClose={() => setExportSpec(null)} />
+      {exportSpec && (
+        <Suspense fallback={null}>
+          <LazyDocumentExportModal spec={exportSpec} onClose={() => setExportSpec(null)} />
+        </Suspense>
+      )}
 
       {/* Category Products Explorer & Multi-Item Quick-Add Modal */}
       {modalMainCategory && (
@@ -5261,94 +5284,106 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       )}
 
       {/* Hidden Options Drawer */}
-      <StorefrontHiddenOptionsDrawer
-        isOpen={optionsDrawerOpen}
-        onClose={() => setOptionsDrawerOpen(false)}
-        governorates={governorates}
-        selectedGov={selectedGov}
-        onChangeGov={setSelectedGov}
-        districtsForFilter={districtsForFilter}
-        selectedDistrict={selectedDistrict}
-        onChangeDistrict={setSelectedDistrict}
-        vendorFilter={vendorFilter}
-        onChangeVendorFilter={setVendorFilter}
-        activeMainCategories={activeMainCategories}
-        selectedMainCategoryId={selectedMainCategoryId}
-        onSelectMainCategory={handleSelectMainCategory}
-        activeSubCategories={activeSubCategories}
-        selectedSubCategoryId={selectedSubCategoryId}
-        onSelectSubCategory={handleSelectSubCategory}
-        sortMode={sortMode}
-        onChangeSortMode={setSortMode}
-        onlyOpenNow={onlyOpenNow}
-        onToggleOpenNow={() => setOnlyOpenNow((v) => !v)}
-        onlyFavorites={onlyFavorites}
-        onToggleFavorites={() => setOnlyFavorites((v) => !v)}
-        activeStoreFilterCount={activeStoreFilterCount}
-        onResetFilters={handleResetStorefrontFilters}
-        currentUser={currentUser}
-        fmtPrice={fmtPrice}
-        myCustomerOrders={myCustomerOrders}
-        craftQuotesCount={craftQuotes.length}
-        onInspectOrder={onInspectOrder}
-        onExportOrdersPdf={() => {
-          if (currentUser) {
-            setExportSpec(
-              buildCustomerOrdersSummaryPdfSpec(currentUser, allCustomerOrders)
-            );
-          }
-        }}
-        onExportWalletPdf={() => {
-          if (currentUser) {
-            setExportSpec(
-              buildWalletStatementPdfSpec(currentUser, myCustomerTransactions)
-            );
-          }
-        }}
-        onOpenCraftQuotes={() => setCraftQuotesDrawerOpen(true)}
-        onOpenAuth={_onOpenAuth}
-        ctaBg={marketPalette.ctaBg}
-      />
+      {optionsDrawerOpen && (
+        <Suspense fallback={null}>
+          <LazyStorefrontHiddenOptionsDrawer
+            isOpen={optionsDrawerOpen}
+            onClose={() => setOptionsDrawerOpen(false)}
+            governorates={governorates}
+            selectedGov={selectedGov}
+            onChangeGov={setSelectedGov}
+            districtsForFilter={districtsForFilter}
+            selectedDistrict={selectedDistrict}
+            onChangeDistrict={setSelectedDistrict}
+            vendorFilter={vendorFilter}
+            onChangeVendorFilter={setVendorFilter}
+            activeMainCategories={activeMainCategories}
+            selectedMainCategoryId={selectedMainCategoryId}
+            onSelectMainCategory={handleSelectMainCategory}
+            activeSubCategories={activeSubCategories}
+            selectedSubCategoryId={selectedSubCategoryId}
+            onSelectSubCategory={handleSelectSubCategory}
+            sortMode={sortMode}
+            onChangeSortMode={setSortMode}
+            onlyOpenNow={onlyOpenNow}
+            onToggleOpenNow={() => setOnlyOpenNow((v) => !v)}
+            onlyFavorites={onlyFavorites}
+            onToggleFavorites={() => setOnlyFavorites((v) => !v)}
+            activeStoreFilterCount={activeStoreFilterCount}
+            onResetFilters={handleResetStorefrontFilters}
+            currentUser={currentUser}
+            fmtPrice={fmtPrice}
+            myCustomerOrders={myCustomerOrders}
+            craftQuotesCount={craftQuotes.length}
+            onInspectOrder={onInspectOrder}
+            onExportOrdersPdf={() => {
+              if (currentUser) {
+                setExportSpec(
+                  buildCustomerOrdersSummaryPdfSpec(currentUser, allCustomerOrders)
+                );
+              }
+            }}
+            onExportWalletPdf={() => {
+              if (currentUser) {
+                setExportSpec(
+                  buildWalletStatementPdfSpec(currentUser, myCustomerTransactions)
+                );
+              }
+            }}
+            onOpenCraftQuotes={() => setCraftQuotesDrawerOpen(true)}
+            onOpenAuth={_onOpenAuth}
+            ctaBg={marketPalette.ctaBg}
+          />
+        </Suspense>
+      )}
 
       {/* Quick Reviews Modal */}
-      <QuickReviewsModal
-        target={quickReviewTarget}
-        reviews={reviews}
-        currentUser={currentUser}
-        rating={quickReviewRating}
-        comment={quickReviewComment}
-        busy={quickReviewBusy}
-        error={quickReviewErr}
-        success={quickReviewSuccess}
-        onChangeRating={setQuickReviewRating}
-        onChangeComment={setQuickReviewComment}
-        onSubmit={handleQuickReviewSubmit}
-        onOpenAuth={() => {
-          setQuickReviewTarget(null);
-          _onOpenAuth();
-        }}
-        onClose={() => setQuickReviewTarget(null)}
-      />
+      {quickReviewTarget && (
+        <Suspense fallback={null}>
+          <LazyQuickReviewsModal
+            target={quickReviewTarget}
+            reviews={reviews}
+            currentUser={currentUser}
+            rating={quickReviewRating}
+            comment={quickReviewComment}
+            busy={quickReviewBusy}
+            error={quickReviewErr}
+            success={quickReviewSuccess}
+            onChangeRating={setQuickReviewRating}
+            onChangeComment={setQuickReviewComment}
+            onSubmit={handleQuickReviewSubmit}
+            onOpenAuth={() => {
+              setQuickReviewTarget(null);
+              _onOpenAuth();
+            }}
+            onClose={() => setQuickReviewTarget(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Community Content Report Modal */}
       {reportingProduct && onReportContent && (
-        <ReportContentModal
-          isOpen={true}
-          targetType="product"
-          targetId={reportingProduct.id}
-          targetTitle={reportingProduct.title}
-          onClose={() => setReportingProduct(null)}
-          onSubmitReport={onReportContent}
-        />
+        <Suspense fallback={null}>
+          <LazyReportContentModal
+            isOpen={true}
+            targetType="product"
+            targetId={reportingProduct.id}
+            targetTitle={reportingProduct.title}
+            onClose={() => setReportingProduct(null)}
+            onSubmitReport={onReportContent}
+          />
+        </Suspense>
       )}
       {threeDModalProduct && (
-        <ThreeDProductModelViewer
-          productTitle={threeDModalProduct.title}
-          productPrice={threeDModalProduct.price}
-          category={threeDModalProduct.category}
-          onClose={() => setThreeDModalProduct(null)}
-          onAddToCart={() => addToCart(threeDModalProduct)}
-        />
+        <Suspense fallback={null}>
+          <LazyThreeDProductModelViewer
+            productTitle={threeDModalProduct.title}
+            productPrice={threeDModalProduct.price}
+            category={threeDModalProduct.category}
+            onClose={() => setThreeDModalProduct(null)}
+            onAddToCart={() => addToCart(threeDModalProduct)}
+          />
+        </Suspense>
       )}
 
       {/* Floating Cart Button symmetrically aligned across from the Live Assistant launcher */}
@@ -5376,12 +5411,14 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         </button>
       </div>
 
-      <NearbyDiscoveryMapModal
-        isOpen={nearbyMapOpen}
-        onClose={() => setNearbyMapOpen(false)}
-        apiKey={mapsApiKey}
-        defaultFilter="all"
-        defaultGovernorate={currentUser?.governorate || 'أمانة العاصمة'}
+      {nearbyMapOpen && (
+        <Suspense fallback={null}>
+          <LazyNearbyDiscoveryMapModal
+            isOpen={nearbyMapOpen}
+            onClose={() => setNearbyMapOpen(false)}
+            apiKey={mapsApiKey}
+            defaultFilter="all"
+            defaultGovernorate={currentUser?.governorate || 'أمانة العاصمة'}
         initialUserLocation={userGeoPoint}
         onUserLocationChange={setUserGeoPoint}
         items={[
@@ -5428,7 +5465,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             onNavigateSection?.('healthcare');
           }
         }}
-      />
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
