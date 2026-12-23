@@ -579,3 +579,168 @@ test('AI media API generates image, runs async video job polling, serves Range M
     await srv.cleanup();
   }
 });
+
+test('Creative Studio supports new customization fields, explicit enginePreference, real local PNG/MP4, persistent gallery CRUD & ownership', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  const parsed = validateProductAiMediaInput({
+    title: 'عسل سدر ملكي',
+    description: 'محصود من وادي دوعن الفاخر',
+    price: 25000,
+    badgeText: '<b>عرض خاص</b>',
+    ctaText: 'اطلب الآن عبر كنز اليمن',
+    showPrice: false,
+    enginePreference: 'sovereign_local',
+    motionStyle: 'pan_horizontal',
+    includeAudio: true,
+    aspectRatio: '3:4',
+    videoDuration: '5s',
+  });
+  assert.equal(parsed.valid, true);
+  if (parsed.valid) {
+    assert.equal(parsed.data.badgeText, 'عرض خاص');
+    assert.equal(parsed.data.ctaText, 'اطلب الآن عبر كنز اليمن');
+    assert.equal(parsed.data.showPrice, false);
+    assert.equal(parsed.data.enginePreference, 'sovereign_local');
+    assert.equal(parsed.data.motionStyle, 'pan_horizontal');
+    assert.equal(parsed.data.includeAudio, true);
+    assert.equal(parsed.data.aspectRatio, '3:4');
+  }
+
+  const srv = await startAiMediaTestServer();
+  try {
+    const merchToken = await loginAs(srv.baseUrl, srv.merchPhone, 'MerchAiPass#2026');
+    const custToken = await loginAs(srv.baseUrl, srv.custPhone, 'CustAiPass#2026');
+    const adminToken = await loginAs(srv.baseUrl, srv.adminPhone, 'AdminAiPass#2026');
+
+    // Explicit cloud_gemini without API key must return 503 honestly (no fake fallback)
+    const cloudFail = await fetch(`${srv.baseUrl}/api/ai/generate-product-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${merchToken}` },
+      body: JSON.stringify({
+        title: 'قهوة مختصة',
+        enginePreference: 'cloud_gemini',
+      }),
+    });
+    assert.equal(cloudFail.status, 503);
+    const cloudFailJson = (await cloudFail.json()) as { code?: string; imageUrl?: string };
+    assert.equal(cloudFailJson.code, 'MISSING_API_KEY');
+    assert.equal(cloudFailJson.imageUrl, undefined);
+
+    // Explicit sovereign_local generates real PNG poster and persists in gallery
+    const localImgRes = await fetch(`${srv.baseUrl}/api/ai/generate-product-image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${merchToken}` },
+      body: JSON.stringify({
+        title: 'عسل سدر ملكي',
+        description: 'إنتاج طبيعي أصيل من وادي دوعن',
+        category: 'عسل وتمور',
+        price: 25000,
+        badgeText: 'عرض خاص',
+        ctaText: 'اطلب الآن عبر كنز اليمن',
+        showPrice: true,
+        stylePreset: 'luxury_gold',
+        aspectRatio: '1:1',
+        enginePreference: 'sovereign_local',
+      }),
+    });
+    assert.equal(localImgRes.status, 200);
+    const localImg = (await localImgRes.json()) as {
+      assetId?: string;
+      imageUrl?: string;
+      engineUsed?: string;
+      mimeType?: string;
+    };
+    assert.ok(localImg.assetId);
+    assert.equal(localImg.engineUsed, 'sovereign_local');
+    assert.match(localImg.imageUrl || '', /^\/api\/media\/generated\/img-.*\.(png|svg)$/);
+
+    // Verify PNG magic bytes when convert is available
+    if (localImg.mimeType === 'image/png') {
+      const imgFetch = await fetch(`${srv.baseUrl}${localImg.imageUrl}`);
+      const imgBytes = Buffer.from(await imgFetch.arrayBuffer());
+      assert.equal(imgBytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    }
+
+    // Explicit sovereign_local video generates real MP4
+    const localVidRes = await fetch(`${srv.baseUrl}/api/ai/generate-product-video`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${merchToken}` },
+      body: JSON.stringify({
+        title: 'عسل سدر ملكي',
+        description: 'إنتاج طبيعي أصيل',
+        category: 'عسل وتمور',
+        price: 25000,
+        badgeText: 'جديد',
+        ctaText: 'توصيل سريع',
+        stylePreset: 'studio_clean',
+        videoAspectRatio: '9:16',
+        videoDuration: '5s',
+        videoResolution: '720p',
+        motionStyle: 'zoom_out',
+        includeAudio: true,
+        enginePreference: 'sovereign_local',
+      }),
+    });
+    assert.equal(localVidRes.status, 200);
+    const localVid = (await localVidRes.json()) as {
+      assetId?: string;
+      status?: string;
+      videoUrl?: string;
+      engineUsed?: string;
+    };
+    assert.equal(localVid.status, 'completed');
+    assert.equal(localVid.engineUsed, 'sovereign_local');
+    assert.match(localVid.videoUrl || '', /^\/api\/media\/generated\/vid-.*\.mp4$/);
+    const vidFetch = await fetch(`${srv.baseUrl}${localVid.videoUrl}`);
+    assert.equal(vidFetch.status, 200);
+    const vidBytes = Buffer.from(await vidFetch.arrayBuffer());
+    assert.equal(vidBytes.subarray(4, 8).toString('ascii'), 'ftyp');
+
+    // Gallery lists persisted assets for merchant
+    const galleryRes = await fetch(`${srv.baseUrl}/api/ai/creative-studio/assets`, {
+      headers: { Authorization: `Bearer ${merchToken}` },
+    });
+    assert.equal(galleryRes.status, 200);
+    const gallery = (await galleryRes.json()) as { assets: Array<{ id: string; kind: string }> };
+    assert.equal(gallery.assets.length, 2);
+    assert.ok(gallery.assets.some((a) => a.id === localImg.assetId && a.kind === 'image'));
+    assert.ok(gallery.assets.some((a) => a.id === localVid.assetId && a.kind === 'video'));
+
+    // Customer cannot access gallery -> 403
+    const custGallery = await fetch(`${srv.baseUrl}/api/ai/creative-studio/assets`, {
+      headers: { Authorization: `Bearer ${custToken}` },
+    });
+    assert.equal(custGallery.status, 403);
+
+    // Merchant deletes own image asset; admin deletes video asset
+    const delImg = await fetch(
+      `${srv.baseUrl}/api/ai/creative-studio/assets/${encodeURIComponent(localImg.assetId!)}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${merchToken}` } }
+    );
+    assert.equal(delImg.status, 200);
+
+    const deletedImgCheck = await fetch(`${srv.baseUrl}${localImg.imageUrl}`);
+    assert.equal(deletedImgCheck.status, 404);
+
+    const delVidByAdmin = await fetch(
+      `${srv.baseUrl}/api/ai/creative-studio/assets/${encodeURIComponent(localVid.assetId!)}`,
+      { method: 'DELETE', headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    assert.equal(delVidByAdmin.status, 200);
+
+    const galleryAfter = await fetch(`${srv.baseUrl}/api/ai/creative-studio/assets`, {
+      headers: { Authorization: `Bearer ${merchToken}` },
+    });
+    const afterJson = (await galleryAfter.json()) as { assets: Array<{ id: string }> };
+    assert.equal(afterJson.assets.length, 0);
+  } finally {
+    if (prevKey !== undefined) {
+      process.env.GEMINI_API_KEY = prevKey;
+    } else {
+      delete process.env.GEMINI_API_KEY;
+    }
+    await srv.cleanup();
+  }
+});

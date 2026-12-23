@@ -47,6 +47,7 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
+import { WebMediaSearchModal } from './media/WebMediaSearchModal';
 
 const LazyEngagementAnalyticsPanel = lazy(() =>
   import('./admin/EngagementAnalyticsPanel').then((m) => ({
@@ -949,6 +950,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editCatImage, setEditCatImage] = useState('');
   const [pendingDeleteCategoryId, setPendingDeleteCategoryId] = useState<
     string | null
+  >(null);
+  const [catMediaSearchTarget, setCatMediaSearchTarget] = useState<
+    'newMain' | 'newSub' | 'edit' | null
   >(null);
 
   const updateCategorySafely = async (
@@ -3963,7 +3967,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
                       {sanitizeSafeMediaUrl(newMainCatImage, '') ? (
                         <img
@@ -3980,9 +3984,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       type="text"
                       value={newMainCatImage}
                       onChange={(e) => setNewMainCatImage(e.target.value)}
-                      placeholder="رابط صورة https://... أو ارفع صورة من جهازك"
-                      className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
+                      placeholder="رابط صورة https://... أو ابحث أو ارفع صورة"
+                      className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setCatMediaSearchTarget('newMain')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>بحث صورة</span>
+                    </button>
                     <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
                       <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
                       <span>رفع صورة</span>
@@ -4186,7 +4198,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
                       {sanitizeSafeMediaUrl(newSubCatImage, '') ? (
                         <img
@@ -4203,9 +4215,17 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                       type="text"
                       value={newSubCatImage}
                       onChange={(e) => setNewSubCatImage(e.target.value)}
-                      placeholder="رابط صورة أو ارفع صورة من جهازك"
-                      className="flex-1 min-w-0 px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
+                      placeholder="رابط صورة أو ابحث أو ارفع صورة"
+                      className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setCatMediaSearchTarget('newSub')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>بحث صورة</span>
+                    </button>
                     <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
                       <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
                       رفع صورة
@@ -4418,6 +4438,14 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   placeholder="رابط صورة القسم (أو ارفع صورة من جهازك)"
                                   className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg"
                                 />
+                                <button
+                                  type="button"
+                                  onClick={() => setCatMediaSearchTarget('edit')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  <Search className="w-3.5 h-3.5" />
+                                  <span>بحث صورة</span>
+                                </button>
                                 <label className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
                                   <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
                                   <span>رفع صورة</span>
@@ -4752,6 +4780,61 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                         إلغاء
                                       </button>
                                       </div>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        {sanitizeSafeMediaUrl(editCatImage, '') && (
+                                          <img
+                                            src={sanitizeSafeMediaUrl(editCatImage, '')}
+                                            alt={editCatName || sub.name}
+                                            className="w-9 h-9 rounded-lg border border-[#D1CEC5] object-cover shrink-0 bg-white"
+                                          />
+                                        )}
+                                        <input
+                                          type="text"
+                                          value={editCatImage}
+                                          onChange={(e) => setEditCatImage(e.target.value)}
+                                          aria-label="رابط صورة القسم الفرعي"
+                                          placeholder="رابط صورة القسم الفرعي https://..."
+                                          className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs bg-white border border-[#D1CEC5] rounded"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => setCatMediaSearchTarget('edit')}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                                        >
+                                          <Search className="w-3.5 h-3.5" />
+                                          <span>بحث صورة</span>
+                                        </button>
+                                        <label className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold bg-white border border-[#D1CEC5] rounded hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
+                                          <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                                          <span>رفع صورة</span>
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={async (e) => {
+                                              const file = e.target.files?.[0];
+                                              e.target.value = '';
+                                              if (!file) return;
+                                              try {
+                                                setEditCatImage(
+                                                  await compressImageToDataUrl(file, 900, 0.82)
+                                                );
+                                              } catch {
+                                                setErrorNote('تعذر قراءة ملف الصورة المحدد.');
+                                              }
+                                            }}
+                                          />
+                                        </label>
+                                        {editCatImage && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditCatImage('')}
+                                            className="px-2 py-1.5 text-xs text-red-700 border border-red-200 bg-white rounded hover:bg-red-50 cursor-pointer"
+                                          >
+                                            مسح
+                                          </button>
+                                        )}
+                                      </div>
                                     </div>
                                   ) : (
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -4873,6 +4956,24 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               </div>
             )}
           </div>
+
+          <WebMediaSearchModal
+            isOpen={catMediaSearchTarget !== null}
+            initialMode="image"
+            initialQuery={
+              catMediaSearchTarget === 'newMain'
+                ? newMainCatName
+                : catMediaSearchTarget === 'newSub'
+                  ? newSubCatName
+                  : editCatName
+            }
+            onClose={() => setCatMediaSearchTarget(null)}
+            onSelectImage={(url) => {
+              if (catMediaSearchTarget === 'newMain') setNewMainCatImage(url);
+              else if (catMediaSearchTarget === 'newSub') setNewSubCatImage(url);
+              else if (catMediaSearchTarget === 'edit') setEditCatImage(url);
+            }}
+          />
         </div>
       )}
 

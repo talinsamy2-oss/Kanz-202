@@ -554,10 +554,24 @@ export const HealthcareView: React.FC<HealthcareViewProps> = ({
             ابحث عن المستشفيات، عيادات الأسنان، المختبرات، مراكز الأشعة، العلاج الطبيعي والصيدليات واحجز موعدك أو خدمتك الطبية بخطوات سريعة.
           </p>
           <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold text-emerald-50 tabular-nums">
-            <span>{facilities.length} منشأة طبية متاحة</span>
+            <span>
+              {facilities.length === 1
+                ? 'منشأة طبية واحدة متاحة'
+                : facilities.length === 2
+                  ? 'منشأتان طبيتان متاحتان'
+                  : facilities.length >= 3 && facilities.length <= 10
+                    ? `${facilities.length} منشآت طبية متاحة`
+                    : `${facilities.length} منشأة طبية متاحة`}
+            </span>
             <span className="inline-flex items-center gap-1">
               <Siren className="w-3.5 h-3.5 text-amber-300" />
-              {emergencyCount} خدمة طوارئ 24 ساعة
+              {emergencyCount === 1
+                ? 'خدمة طوارئ واحدة 24 ساعة'
+                : emergencyCount === 2
+                  ? 'خدمتا طوارئ 24 ساعة'
+                  : emergencyCount >= 3 && emergencyCount <= 10
+                    ? `${emergencyCount} خدمات طوارئ 24 ساعة`
+                    : `${emergencyCount} خدمة طوارئ 24 ساعة`}
             </span>
           </div>
         </div>

@@ -567,8 +567,8 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
         className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white/95 dark:bg-stone-900/90 p-3 sm:p-3.5"
         data-testid="stories-strip"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 mb-3">
-          <div className="min-w-0">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 mb-3 flex-wrap">
+          <div className="min-w-0 flex-1 basis-[190px]">
             <h2 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
               القصص الحية والمقاطع القصيرة
             </h2>
@@ -576,7 +576,7 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
               لقطات يومية من المتاجر والمهن وحراج كنز · اضغط للتصفح السريع
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -643,7 +643,7 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                       : 'bg-gradient-to-tr from-amber-700 via-amber-500 to-emerald-600'
                   }`}
                 >
-                  <span className="block w-full h-full rounded-full overflow-hidden bg-stone-100 dark:bg-stone-800 border-2 border-white dark:border-stone-900">
+                  <span className="block w-full h-full rounded-full overflow-hidden bg-white dark:bg-stone-800 border-2 border-white dark:border-stone-900">
                     <img
                       src={story.mediaUrl || FALLBACK_STORY_IMG}
                       alt={story.authorName}
@@ -689,9 +689,9 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
               (e.currentTarget as HTMLImageElement).src = heroImage;
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B1014]/95 via-[#0B1014]/70 to-[#0B1014]/25 sm:bg-gradient-to-l sm:from-[#0B1014]/90 sm:via-[#0B1014]/65 sm:to-[#0B1014]/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#090D10]/96 via-[#090D10]/78 to-[#090D10]/32 sm:bg-gradient-to-l sm:from-[#090D10]/95 sm:via-[#090D10]/78 sm:to-[#090D10]/28" />
           <div className="relative z-10 p-5 sm:p-6 text-white space-y-2.5">
-            <div className="text-xs font-semibold text-amber-300 flex flex-wrap items-center gap-x-2 gap-y-1 drop-shadow-sm">
+            <div className="text-xs font-semibold text-amber-300 flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>{showcaseBadge}</span>
               <span aria-hidden="true">·</span>
               <span>{featuredStore?.governorate || 'اليمن'}</span>

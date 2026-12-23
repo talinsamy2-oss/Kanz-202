@@ -13,6 +13,7 @@ export interface MediaSearchVideoResult {
   embedUrl: string;
   thumbnailUrl: string;
   channel?: string;
+  duration?: string;
   domain: string;
 }
 
@@ -29,6 +30,7 @@ export interface MediaSearchResponse {
   images: MediaSearchImageResult[];
   videos: MediaSearchVideoResult[];
   sources: MediaSearchSourceLink[];
+  provider?: 'gemini_search' | 'openverse' | 'youtube_web' | 'hybrid';
   googleImagesSearchUrl: string;
   youtubeSearchUrl: string;
 }
@@ -237,7 +239,7 @@ export function normalizeImageSearchResults(
 }
 
 export function normalizeVideoSearchResults(
-  rawItems: Array<{ title?: unknown; url?: unknown; channel?: unknown }>,
+  rawItems: Array<{ title?: unknown; url?: unknown; channel?: unknown; duration?: unknown }>,
   fallbackQuery: string,
   limit = 10
 ): MediaSearchVideoResult[] {
@@ -256,6 +258,7 @@ export function normalizeVideoSearchResults(
       embedUrl: buildYouTubeEmbedUrl(videoId),
       thumbnailUrl: buildYouTubeThumbnailUrl(videoId),
       channel: cleanPlainText(item.channel, 60) || undefined,
+      duration: cleanPlainText(item.duration, 16) || undefined,
       domain: 'youtube.com',
     });
     if (results.length >= limit) break;
@@ -284,4 +287,118 @@ export function normalizeSourceLinks(
     if (out.length >= limit) break;
   }
   return out;
+}
+
+export function parseOpenverseImageResults(
+  payload: unknown,
+  fallbackQuery: string,
+  limit = 10
+): MediaSearchImageResult[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const rawResults = (payload as { results?: unknown }).results;
+  if (!Array.isArray(rawResults)) return [];
+  const candidates: Array<{
+    title?: unknown;
+    imageUrl?: unknown;
+    sourceUrl?: unknown;
+  }> = [];
+
+  for (const entry of rawResults) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const urlStr = typeof rec.url === 'string' ? rec.url : '';
+    const thumbStr = typeof rec.thumbnail === 'string' ? rec.thumbnail : '';
+    // Skip SVG vectors when seeking product photography
+    if (/\.svg(\?|#|$)/i.test(urlStr)) continue;
+    const chosenUrl = urlStr || thumbStr;
+    if (!chosenUrl) continue;
+    const rawTitle = typeof rec.title === 'string' ? rec.title.replace(/#\S+/g, '').trim() : '';
+    candidates.push({
+      title: rawTitle || fallbackQuery,
+      imageUrl: chosenUrl,
+      sourceUrl: rec.foreign_landing_url,
+    });
+  }
+
+  return normalizeImageSearchResults(candidates, fallbackQuery, limit);
+}
+
+function readYouTubeTextRuns(node: unknown): string {
+  if (!node || typeof node !== 'object') return '';
+  const rec = node as { simpleText?: unknown; runs?: Array<{ text?: unknown }> };
+  if (typeof rec.simpleText === 'string') return rec.simpleText;
+  if (Array.isArray(rec.runs)) {
+    return rec.runs.map((r) => (typeof r?.text === 'string' ? r.text : '')).join('');
+  }
+  return '';
+}
+
+export function parseYouTubeSearchHtml(
+  html: string,
+  fallbackQuery: string,
+  limit = 10
+): MediaSearchVideoResult[] {
+  if (!html || typeof html !== 'string') return [];
+  const candidates: Array<{
+    title?: unknown;
+    url?: unknown;
+    channel?: unknown;
+    duration?: unknown;
+  }> = [];
+
+  const dataMatch = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+  if (dataMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(dataMatch[1]) as {
+        contents?: {
+          twoColumnSearchResultsRenderer?: {
+            primaryContents?: {
+              sectionListRenderer?: {
+                contents?: Array<{
+                  itemSectionRenderer?: {
+                    contents?: Array<{ videoRenderer?: Record<string, unknown> }>;
+                  };
+                }>;
+              };
+            };
+          };
+        };
+      };
+      const sections =
+        parsed.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+          ?.contents || [];
+      for (const section of sections) {
+        const items = section.itemSectionRenderer?.contents || [];
+        for (const item of items) {
+          const v = item?.videoRenderer;
+          if (!v || typeof v.videoId !== 'string') continue;
+          const id = v.videoId.trim();
+          if (!YOUTUBE_ID_REGEX.test(id)) continue;
+          candidates.push({
+            title: readYouTubeTextRuns(v.title) || fallbackQuery,
+            url: buildYouTubeWatchUrl(id),
+            channel: readYouTubeTextRuns(v.ownerText) || readYouTubeTextRuns(v.longBylineText),
+            duration: readYouTubeTextRuns(v.lengthText),
+          });
+          if (candidates.length >= limit * 2) break;
+        }
+        if (candidates.length >= limit * 2) break;
+      }
+    } catch {
+      // fall through to safe regex videoId extraction below
+    }
+  }
+
+  if (candidates.length === 0) {
+    const idRegex = /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"/g;
+    let m: RegExpExecArray | null;
+    while ((m = idRegex.exec(html)) !== null && candidates.length < limit * 2) {
+      candidates.push({
+        title: fallbackQuery,
+        url: buildYouTubeWatchUrl(m[1]),
+      });
+    }
+  }
+
+  return normalizeVideoSearchResults(candidates, fallbackQuery, limit);
 }

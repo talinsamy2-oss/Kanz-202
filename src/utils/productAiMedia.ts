@@ -26,6 +26,149 @@ export type ProductAiMediaSubjectType =
   | 'category'
   | 'blog_post'
   | 'ad_text';
+export type ProductAiEnginePreference =
+  | 'auto'
+  | 'sovereign_local'
+  | 'cloud_gemini';
+export type ProductAiVideoMotionStyle =
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'pan_horizontal'
+  | 'showcase_pulse';
+
+export interface ProductAiStylePalette {
+  bgTop: string;
+  bgBottom: string;
+  cardBg: string;
+  accent: string;
+  accentSoft: string;
+  text: string;
+  subtext: string;
+  pillText: string;
+  badgeBg: string;
+  badgeText: string;
+  border: string;
+}
+
+export const PRODUCT_AI_STYLE_PALETTES: Record<
+  ProductAiStylePresetId,
+  ProductAiStylePalette
+> = {
+  studio_clean: {
+    bgTop: '#F8F5EE',
+    bgBottom: '#E3DCCD',
+    cardBg: '#FFFFFF',
+    accent: '#0E7C5B',
+    accentSoft: '#E6F4EE',
+    text: '#111827',
+    subtext: '#4B5563',
+    pillText: '#FFFFFF',
+    badgeBg: '#111827',
+    badgeText: '#F9FAFB',
+    border: '#D6CFC0',
+  },
+  luxury_gold: {
+    bgTop: '#14110E',
+    bgBottom: '#2B2216',
+    cardBg: '#1E1812',
+    accent: '#D4A853',
+    accentSoft: '#33281A',
+    text: '#FCF6E9',
+    subtext: '#D8C7A6',
+    pillText: '#1A140E',
+    badgeBg: '#D4A853',
+    badgeText: '#1A140E',
+    border: '#5E4A2A',
+  },
+  yemeni_heritage: {
+    bgTop: '#352216',
+    bgBottom: '#5A3A24',
+    cardBg: '#F7F0E3',
+    accent: '#8B3A2B',
+    accentSoft: '#EFE2CF',
+    text: '#22150D',
+    subtext: '#5B4534',
+    pillText: '#FFFFFF',
+    badgeBg: '#8B3A2B',
+    badgeText: '#FFF8F0',
+    border: '#C9AE8A',
+  },
+  natural_lifestyle: {
+    bgTop: '#E5F2EA',
+    bgBottom: '#C8E1D2',
+    cardBg: '#FFFFFF',
+    accent: '#0B6E4F',
+    accentSoft: '#E4F3EB',
+    text: '#10241A',
+    subtext: '#3E5B4D',
+    pillText: '#FFFFFF',
+    badgeBg: '#0B6E4F',
+    badgeText: '#FFFFFF',
+    border: '#B8D4C4',
+  },
+  modern_tech: {
+    bgTop: '#0B1120',
+    bgBottom: '#1B2A44',
+    cardBg: '#111B2E',
+    accent: '#38BDF8',
+    accentSoft: '#162842',
+    text: '#F8FAFC',
+    subtext: '#A5B4C7',
+    pillText: '#08111E',
+    badgeBg: '#38BDF8',
+    badgeText: '#08111E',
+    border: '#2A4060',
+  },
+  podium_3d: {
+    bgTop: '#EFEAFF',
+    bgBottom: '#D5C9FC',
+    cardBg: '#FFFFFF',
+    accent: '#5B21B6',
+    accentSoft: '#F1ECFF',
+    text: '#1E1B4B',
+    subtext: '#4C1D95',
+    pillText: '#FFFFFF',
+    badgeBg: '#4C1D95',
+    badgeText: '#FFFFFF',
+    border: '#C4B5FD',
+  },
+};
+
+export const PRODUCT_AI_MOTION_STYLES: Array<{
+  id: ProductAiVideoMotionStyle;
+  labelAr: string;
+  descriptionAr: string;
+}> = [
+  {
+    id: 'zoom_in',
+    labelAr: 'تكبير سينمائي',
+    descriptionAr: 'دخول تدريجي ناعم يركز على تفاصيل المنتج',
+  },
+  {
+    id: 'zoom_out',
+    labelAr: 'ابتعاد واسع',
+    descriptionAr: 'كشف تدريجي من لقطة قريبة إلى التصميم الكامل',
+  },
+  {
+    id: 'pan_horizontal',
+    labelAr: 'حركة بانورامية',
+    descriptionAr: 'تمرير أفقي انسيابي مناسب للعروض والبنرات',
+  },
+  {
+    id: 'showcase_pulse',
+    labelAr: 'تركيز نابض',
+    descriptionAr: 'إيقاع عرض حيوي يجذب الانتباه في الريلز',
+  },
+];
+
+export const PRODUCT_AI_BADGE_PRESETS: string[] = [
+  'عرض خاص',
+  'جديد',
+  'الأكثر مبيعاً',
+  'توصيل مجاني',
+  'كمية محدودة',
+  'أصالة مضمونة',
+];
 
 export interface ProductAiStylePreset {
   id: ProductAiStylePresetId;
@@ -100,6 +243,17 @@ const ALLOWED_SUBJECT_TYPES = new Set<ProductAiMediaSubjectType>([
   'blog_post',
   'ad_text',
 ]);
+const ALLOWED_ENGINE_PREFERENCES = new Set<ProductAiEnginePreference>([
+  'auto',
+  'sovereign_local',
+  'cloud_gemini',
+]);
+const ALLOWED_MOTION_STYLES = new Set<ProductAiVideoMotionStyle>([
+  'zoom_in',
+  'zoom_out',
+  'pan_horizontal',
+  'showcase_pulse',
+]);
 
 const ALLOWED_REFERENCE_MIMES = new Set<AllowedReferenceImageMime>([
   'image/jpeg',
@@ -126,6 +280,12 @@ export interface ValidatedProductAiMediaInput {
   videoDuration: ProductAiVideoDuration;
   videoResolution: ProductAiVideoResolution;
   subjectType: ProductAiMediaSubjectType;
+  badgeText: string;
+  ctaText: string;
+  showPrice: boolean;
+  enginePreference: ProductAiEnginePreference;
+  motionStyle: ProductAiVideoMotionStyle;
+  includeAudio: boolean;
   referenceImage?: ProductAiReferenceImage;
   localGeneratedFilename?: string;
 }
@@ -143,6 +303,12 @@ export interface RawProductAiMediaRequest {
   videoDuration?: unknown;
   videoResolution?: unknown;
   subjectType?: unknown;
+  badgeText?: unknown;
+  ctaText?: unknown;
+  showPrice?: unknown;
+  enginePreference?: unknown;
+  motionStyle?: unknown;
+  includeAudio?: unknown;
   referenceImageDataUrl?: unknown;
   referenceImageBase64?: unknown;
   referenceImageMimeType?: unknown;
@@ -426,6 +592,29 @@ export function validateProductAiMediaInput(
     }
   }
 
+  const badgeText = sanitizeMediaPromptField(raw.badgeText, 32);
+  const ctaText = sanitizeMediaPromptField(raw.ctaText, 44);
+  const showPrice = raw.showPrice !== false;
+
+  const rawEnginePref =
+    typeof raw.enginePreference === 'string'
+      ? (raw.enginePreference.trim() as ProductAiEnginePreference)
+      : 'auto';
+  const enginePreference: ProductAiEnginePreference =
+    ALLOWED_ENGINE_PREFERENCES.has(rawEnginePref) ? rawEnginePref : 'auto';
+
+  const rawMotionStyle =
+    typeof raw.motionStyle === 'string'
+      ? (raw.motionStyle.trim() as ProductAiVideoMotionStyle)
+      : 'zoom_in';
+  const motionStyle: ProductAiVideoMotionStyle = ALLOWED_MOTION_STYLES.has(
+    rawMotionStyle
+  )
+    ? rawMotionStyle
+    : 'zoom_in';
+
+  const includeAudio = raw.includeAudio === true;
+
   return {
     valid: true,
     data: {
@@ -441,6 +630,12 @@ export function validateProductAiMediaInput(
       videoDuration,
       videoResolution,
       subjectType,
+      badgeText,
+      ctaText,
+      showPrice,
+      enginePreference,
+      motionStyle,
+      includeAudio,
       referenceImage: refCheck.referenceImage,
       localGeneratedFilename,
     },

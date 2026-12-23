@@ -767,7 +767,9 @@ function createDefaultGeminiProductMediaGenerator(): ProductAiMediaGenerator {
     }
     const ai = new GoogleGenAI({
       apiKey,
+      apiVersion: 'v1beta',
       httpOptions: {
+        timeout: 120_000,
         headers: {
           'User-Agent': 'aistudio-build',
         },
@@ -775,8 +777,9 @@ function createDefaultGeminiProductMediaGenerator(): ProductAiMediaGenerator {
     });
     const interactionsAi = new GoogleGenAI({
       apiKey,
+      apiVersion: 'v1beta',
       httpOptions: {
-        apiVersion: 'v1beta',
+        timeout: 300_000,
         headers: {
           'User-Agent': 'aistudio-build',
         },
@@ -785,53 +788,104 @@ function createDefaultGeminiProductMediaGenerator(): ProductAiMediaGenerator {
     return { ai, interactionsAi, apiKey };
   };
 
+  const extractInteractionImage = (interaction: unknown): { bytes: Buffer; mimeType: string } | null => {
+    const record = interaction as {
+      output_image?: { data?: string; mime_type?: string } | null;
+      steps?: Array<{
+        type?: string;
+        content?: Array<{ type?: string; data?: string; mime_type?: string }>;
+      }>;
+      outputs?: Array<{ type?: string; data?: string; mime_type?: string }>;
+    };
+
+    const tryCandidate = (cand?: { data?: string; mime_type?: string } | null) => {
+      if (!cand || typeof cand.data !== 'string' || cand.data.length === 0) return null;
+      const bytes = Buffer.from(cand.data, 'base64');
+      if (bytes.length >= 128) {
+        return { bytes, mimeType: cand.mime_type || 'image/png' };
+      }
+      return null;
+    };
+
+    const direct = tryCandidate(record?.output_image);
+    if (direct) return direct;
+
+    if (Array.isArray(record?.steps)) {
+      for (let i = record.steps.length - 1; i >= 0; i -= 1) {
+        const step = record.steps[i];
+        if (step?.type === 'model_output' && Array.isArray(step.content)) {
+          for (const block of step.content) {
+            if (block?.type === 'image') {
+              const found = tryCandidate(block);
+              if (found) return found;
+            }
+          }
+        }
+      }
+    }
+
+    if (Array.isArray(record?.outputs)) {
+      for (let i = record.outputs.length - 1; i >= 0; i -= 1) {
+        const out = record.outputs[i];
+        if (out?.type === 'image') {
+          const found = tryCandidate(out);
+          if (found) return found;
+        }
+      }
+    }
+
+    return null;
+  };
+
   return {
     async generateProductImage({ input, prompt, referenceImage }) {
-      const { ai } = getClient();
-      const parts: Part[] = [];
-      if (referenceImage) {
-        parts.push({
-          inlineData: {
-            data: referenceImage.data,
-            mimeType: referenceImage.mimeType,
-          },
-        });
-      }
-      parts.push({ text: prompt });
+      const { interactionsAi } = getClient();
+      const inputPayload = referenceImage
+        ? [
+            {
+              type: 'image' as const,
+              mime_type: referenceImage.mimeType,
+              data: referenceImage.data,
+            },
+            {
+              type: 'text' as const,
+              text: prompt,
+            },
+          ]
+        : prompt;
 
       const selectedModel = resolveImageModelForQuality(input.imageQuality);
 
       const invokeImageModel = async (modelToUse: string) => {
-        const imageConfig: { aspectRatio: string; imageSize?: string } = {
-          aspectRatio: input.aspectRatio || '1:1',
+        const responseFormat: {
+          type: 'image';
+          aspect_ratio: string;
+          image_size?: '1K' | '2K' | '4K';
+        } = {
+          type: 'image',
+          aspect_ratio: input.aspectRatio || '1:1',
         };
         if (modelToUse !== PRODUCT_AI_IMAGE_MODEL && input.imageQuality === 'hd_2k') {
-          imageConfig.imageSize = '2K';
+          responseFormat.image_size = '2K';
         }
-        const response = await withTransientRetry(() =>
-          ai.models.generateContent({
-            model: modelToUse,
-            contents: { parts },
-            config: {
-              abortSignal: AbortSignal.timeout(90_000),
-              imageConfig,
+        const interaction = await withTransientRetry(() =>
+          interactionsAi.interactions.create(
+            {
+              model: modelToUse,
+              input: inputPayload,
+              store: false,
+              response_format: responseFormat,
             },
-          })
+            { timeout: 120_000 }
+          )
         );
-        const responseParts = response.candidates?.[0]?.content?.parts ?? [];
-        for (const part of responseParts) {
-          if ((part as { thought?: boolean }).thought) continue;
-          if (part.inlineData?.data) {
-            const mimeType = part.inlineData.mimeType || 'image/png';
-            const bytes = Buffer.from(part.inlineData.data, 'base64');
-            if (bytes.length >= 128) {
-              return {
-                bytes,
-                mimeType,
-                model: modelToUse,
-              };
-            }
-          }
+        const extracted = extractInteractionImage(interaction);
+        if (extracted) {
+          return {
+            bytes: extracted.bytes,
+            mimeType: extracted.mimeType,
+            model: modelToUse,
+          };
         }
         throw new Error('لم يُرجع نموذج الذكاء الاصطناعي بيانات صورة صالحة.');
       };
@@ -981,15 +1035,105 @@ export function registerAiRoutes({
     status: 'processing' | 'completed' | 'failed';
     model: string;
     title: string;
+    subjectType?: string;
+    stylePreset?: string;
+    videoAspectRatio?: string;
+    videoDuration?: string;
+    videoResolution?: string;
     videoUrl?: string;
+    filename?: string;
     mimeType?: string;
     sizeBytes?: number;
+    engineUsed?: 'sovereign_local' | 'private_ai_model' | 'gemini_cloud';
     error?: string;
     createdAt: number;
     updatedAt: number;
   }
 
+  interface CreativeStudioAssetRecord {
+    id: string;
+    ownerId: string;
+    kind: 'image' | 'video';
+    url: string;
+    filename: string;
+    title: string;
+    subjectType: string;
+    stylePreset: string;
+    aspectRatio: string;
+    meta: string;
+    model: string;
+    engineUsed: 'sovereign_local' | 'private_ai_model' | 'gemini_cloud';
+    sizeBytes: number;
+    mimeType: string;
+    createdAt: number;
+  }
+
   const videoJobs = new Map<string, TrackedVideoJob>();
+  const VIDEO_JOB_TTL_MS = 30 * 60_000;
+  const MAX_VIDEO_JOBS = 200;
+
+  function pruneVideoJobs(): void {
+    const cutoff = Date.now() - VIDEO_JOB_TTL_MS;
+    for (const [id, job] of videoJobs.entries()) {
+      if (job.updatedAt < cutoff) {
+        videoJobs.delete(id);
+      }
+    }
+    if (videoJobs.size > MAX_VIDEO_JOBS) {
+      const sorted = [...videoJobs.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+      const excess = sorted.length - MAX_VIDEO_JOBS;
+      for (let i = 0; i < excess; i += 1) {
+        videoJobs.delete(sorted[i][0]);
+      }
+    }
+  }
+
+  const studioAssetsManifestPath = path.resolve(
+    path.dirname(resolvedMediaDir),
+    'creative-studio-assets.json'
+  );
+  const MAX_STUDIO_ASSETS = 150;
+
+  function readStudioAssets(): CreativeStudioAssetRecord[] {
+    try {
+      if (!fs.existsSync(studioAssetsManifestPath)) return [];
+      const parsed = JSON.parse(fs.readFileSync(studioAssetsManifestPath, 'utf8'));
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is CreativeStudioAssetRecord =>
+          Boolean(item && typeof item.id === 'string' && typeof item.filename === 'string' && isValidGeneratedMediaFilename(item.filename))
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function writeStudioAssets(items: CreativeStudioAssetRecord[]): void {
+    try {
+      const dir = path.dirname(studioAssetsManifestPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const trimmed = items.slice(0, MAX_STUDIO_ASSETS);
+      const tmpPath = `${studioAssetsManifestPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(trimmed, null, 2), 'utf8');
+      fs.renameSync(tmpPath, studioAssetsManifestPath);
+    } catch {
+      // Non-fatal persistence failure
+    }
+  }
+
+  function recordStudioAsset(entry: Omit<CreativeStudioAssetRecord, 'id' | 'createdAt'>): CreativeStudioAssetRecord {
+    const existing = readStudioAssets();
+    const record: CreativeStudioAssetRecord = {
+      id: `csa-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`,
+      createdAt: Date.now(),
+      ...entry,
+    };
+    const next = [record, ...existing.filter((item) => item.filename !== entry.filename)].slice(0, MAX_STUDIO_ASSETS);
+    writeStudioAssets(next);
+    return record;
+  }
 
   function persistGeneratedMediaFile(
     bytes: Buffer,
@@ -1048,6 +1192,19 @@ export function registerAiRoutes({
     };
   }
 
+  const ALLOWED_MEDIA_STUDIO_ROLES = new Set<string>([
+    'merchant',
+    'craftsman',
+    'admin',
+    'staff',
+    'pharmacy',
+    'medical_wholesale',
+    'medical_center',
+    'clinic',
+    'hospital',
+    'doctor',
+  ]);
+
   function requireMerchantOrAdminMediaActor(
     req: express.Request,
     res: express.Response
@@ -1063,18 +1220,17 @@ export function registerAiRoutes({
           hasStorePermission(m, 'manage_inventory'))
     );
     const allowed =
-      actor.role === 'merchant' ||
-      actor.role === 'craftsman' ||
-      actor.role === 'admin' ||
-      actor.role === 'staff' ||
+      ALLOWED_MEDIA_STUDIO_ROLES.has(actor.role) ||
       hasStoreInventoryAccess ||
       hasPermission(actor, 'merchant_portal') ||
       hasPermission(actor, 'craftsman_portal') ||
+      hasPermission(actor, 'medical_portal') ||
+      hasPermission(actor, 'doctor_portal') ||
       hasPermission(actor, 'admin_dashboard');
     if (!allowed) {
       res.status(403).json({
         error:
-          'توليد المواد الإعلانية بالذكاء الاصطناعي مخصص لحسابات التجار وموظفي المخزون وأصحاب المهن والإدارة.',
+          'توليد المواد الإعلانية بالذكاء الاصطناعي مخصص لحسابات التجار والمنشآت الطبية وأصحاب المهن وموظفي المخزون والإدارة.',
       });
       return null;
     }
@@ -2819,6 +2975,55 @@ export function registerAiRoutes({
     }
   });
 
+  app.get('/api/ai/creative-studio/assets', (req, res) => {
+    const actor = requireMerchantOrAdminMediaActor(req, res);
+    if (!actor) return;
+    const isAdminOrStaff =
+      actor.role === 'admin' ||
+      actor.role === 'staff' ||
+      hasPermission(actor, 'admin_dashboard');
+    const allAssets = readStudioAssets();
+    const visible = allAssets
+      .filter((item) => {
+        if (!isAdminOrStaff && item.ownerId !== actor.id) return false;
+        const fp = path.resolve(resolvedMediaDir, item.filename);
+        return fp.startsWith(resolvedMediaDir + path.sep) && fs.existsSync(fp);
+      })
+      .slice(0, 60);
+    res.json({ assets: visible });
+  });
+
+  app.delete('/api/ai/creative-studio/assets/:id', (req, res) => {
+    const actor = requireMerchantOrAdminMediaActor(req, res);
+    if (!actor) return;
+    const targetId = String(req.params.id || '').trim();
+    const isAdminOrStaff =
+      actor.role === 'admin' ||
+      actor.role === 'staff' ||
+      hasPermission(actor, 'admin_dashboard');
+    const allAssets = readStudioAssets();
+    const target = allAssets.find((item) => item.id === targetId);
+    if (!target) {
+      res.status(404).json({ error: 'الملف غير موجود في معرض الاستوديو.' });
+      return;
+    }
+    if (!isAdminOrStaff && target.ownerId !== actor.id) {
+      res.status(403).json({ error: 'غير مصرح بحذف هذا التصميم.' });
+      return;
+    }
+    const remaining = allAssets.filter((item) => item.id !== targetId);
+    writeStudioAssets(remaining);
+    const filePath = path.resolve(resolvedMediaDir, target.filename);
+    if (filePath.startsWith(resolvedMediaDir + path.sep) && fs.existsSync(filePath)) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch {
+        // Non-fatal cleanup error
+      }
+    }
+    res.json({ ok: true, id: targetId });
+  });
+
   app.post('/api/ai/generate-product-image', async (req, res) => {
     const actor = requireMerchantOrAdminMediaActor(req, res);
     if (!actor) return;
@@ -2847,22 +3052,29 @@ export function registerAiRoutes({
         state: privateAiState,
         domain: 'media_studio',
       });
+      const enginePref = validation.data.enginePreference || 'auto';
+      const forceLocal = enginePref === 'sovereign_local';
+      const forceCloud = enginePref === 'cloud_gemini';
 
       let generated: { bytes: Buffer; mimeType: string; model: string };
       let engineUsed: 'sovereign_local' | 'private_ai_model' | 'gemini_cloud' = 'gemini_cloud';
 
-      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
+      if (forceLocal || (!forceCloud && !mediaGenerator && mediaRouting.useSovereignLocal)) {
         generated = await generateSovereignAdPoster({
           title: validation.data.title,
           description: validation.data.description,
           category: validation.data.category,
           price: validation.data.price,
+          badgeText: validation.data.badgeText,
+          ctaText: validation.data.ctaText,
+          showPrice: validation.data.showPrice,
           stylePreset: validation.data.stylePreset,
           aspectRatio: validation.data.aspectRatio,
           referenceImage: refImage,
         });
         engineUsed = 'sovereign_local';
       } else if (
+        !forceCloud &&
         mediaRouting.usePrivateModel &&
         privateAiState.publicConfig.imageEndpointPath
       ) {
@@ -2884,7 +3096,7 @@ export function registerAiRoutes({
           });
         }
       } else {
-        if (mediaRouting.requirePrivateOnly) {
+        if (!forceCloud && mediaRouting.requirePrivateOnly) {
           res.status(503).json({
             error:
               'تم تقييد الاستوديو الإبداعي بالنموذج الخاص فقط، لكن مسار توليد الصور (Image Endpoint Path) غير مضبوط في إعدادات النموذج الخاص.',
@@ -2904,16 +3116,43 @@ export function registerAiRoutes({
         'img'
       );
 
+      const metaLabel = `${validation.data.aspectRatio} · ${
+        engineUsed === 'sovereign_local'
+          ? 'محلي فوري'
+          : validation.data.imageQuality === 'hd_2k'
+            ? 'دقة 2K'
+            : 'قياسي'
+      }`;
+
+      const assetRecord = recordStudioAsset({
+        ownerId: actor.id,
+        kind: 'image',
+        url: saved.url,
+        filename: saved.filename,
+        title: validation.data.title,
+        subjectType: validation.data.subjectType,
+        stylePreset: validation.data.stylePreset,
+        aspectRatio: validation.data.aspectRatio,
+        meta: metaLabel,
+        model: generated.model,
+        engineUsed,
+        sizeBytes: saved.sizeBytes,
+        mimeType: saved.mimeType,
+      });
+
       appendAudit(
         actor.name,
         actor.role,
-        'توليد صورة إعلانية بالذكاء الاصطناعي',
+        engineUsed === 'sovereign_local'
+          ? 'توليد بوستر إعلاني بالمحرك المحلي'
+          : 'توليد صورة إعلانية بالذكاء الاصطناعي',
         validation.data.title.slice(0, 80),
         'info'
       );
 
       res.json({
         success: true,
+        assetId: assetRecord.id,
         imageUrl: saved.url,
         mimeType: saved.mimeType,
         sizeBytes: saved.sizeBytes,
@@ -2947,6 +3186,7 @@ export function registerAiRoutes({
     }
 
     try {
+      pruneVideoJobs();
       const refImage = resolveStoredReferenceImage(validation.data);
       const privateAiState = resolveEffectivePrivateAiState({
         config: db.config,
@@ -2956,20 +3196,28 @@ export function registerAiRoutes({
         state: privateAiState,
         domain: 'media_studio',
       });
+      const enginePref = validation.data.enginePreference || 'auto';
+      const forceLocal = enginePref === 'sovereign_local';
+      const forceCloud = enginePref === 'cloud_gemini';
 
       const jobId = `vidjob-${Date.now()}-${crypto.randomBytes(5).toString('hex')}`;
       const now = Date.now();
 
-      if (!mediaGenerator && mediaRouting.useSovereignLocal) {
+      if (forceLocal || (!forceCloud && !mediaGenerator && mediaRouting.useSovereignLocal)) {
         const generatedVid = await generateSovereignAdVideo({
           title: validation.data.title,
           description: validation.data.description,
           category: validation.data.category,
           price: validation.data.price,
+          badgeText: validation.data.badgeText,
+          ctaText: validation.data.ctaText,
+          showPrice: validation.data.showPrice,
           stylePreset: validation.data.stylePreset,
           videoAspectRatio: validation.data.videoAspectRatio,
           videoDuration: validation.data.videoDuration,
           videoResolution: validation.data.videoResolution,
+          motionStyle: validation.data.motionStyle,
+          includeAudio: validation.data.includeAudio,
           referenceImage: refImage,
         });
 
@@ -2978,6 +3226,21 @@ export function registerAiRoutes({
           generatedVid.mimeType,
           'vid'
         );
+        const assetRecord = recordStudioAsset({
+          ownerId: actor.id,
+          kind: 'video',
+          url: saved.url,
+          filename: saved.filename,
+          title: validation.data.title,
+          subjectType: validation.data.subjectType,
+          stylePreset: validation.data.stylePreset,
+          aspectRatio: validation.data.videoAspectRatio,
+          meta: `${validation.data.videoAspectRatio} · ${validation.data.videoDuration} · ${validation.data.videoResolution}`,
+          model: generatedVid.model,
+          engineUsed: 'sovereign_local',
+          sizeBytes: saved.sizeBytes,
+          mimeType: saved.mimeType,
+        });
         const completedJob: TrackedVideoJob = {
           jobId,
           ownerId: actor.id,
@@ -2985,9 +3248,16 @@ export function registerAiRoutes({
           status: 'completed',
           model: generatedVid.model,
           title: validation.data.title,
+          subjectType: validation.data.subjectType,
+          stylePreset: validation.data.stylePreset,
+          videoAspectRatio: validation.data.videoAspectRatio,
+          videoDuration: validation.data.videoDuration,
+          videoResolution: validation.data.videoResolution,
           videoUrl: saved.url,
+          filename: saved.filename,
           mimeType: saved.mimeType,
           sizeBytes: saved.sizeBytes,
+          engineUsed: 'sovereign_local',
           createdAt: now,
           updatedAt: now,
         };
@@ -3003,6 +3273,7 @@ export function registerAiRoutes({
 
         res.json({
           success: true,
+          assetId: assetRecord.id,
           jobId,
           status: 'completed',
           videoUrl: saved.url,
@@ -3013,6 +3284,8 @@ export function registerAiRoutes({
           videoAspectRatio: validation.data.videoAspectRatio,
           videoDuration: validation.data.videoDuration,
           videoResolution: validation.data.videoResolution,
+          motionStyle: validation.data.motionStyle,
+          includeAudio: validation.data.includeAudio,
           subjectType: validation.data.subjectType,
           stylePreset: validation.data.stylePreset,
           usedReferenceImage: Boolean(refImage),
@@ -3036,6 +3309,21 @@ export function registerAiRoutes({
           started.mimeType,
           'vid'
         );
+        const assetRecord = recordStudioAsset({
+          ownerId: actor.id,
+          kind: 'video',
+          url: saved.url,
+          filename: saved.filename,
+          title: validation.data.title,
+          subjectType: validation.data.subjectType,
+          stylePreset: validation.data.stylePreset,
+          aspectRatio: validation.data.videoAspectRatio,
+          meta: `${validation.data.videoAspectRatio} · ${validation.data.videoDuration} · ${validation.data.videoResolution}`,
+          model: started.model,
+          engineUsed: 'gemini_cloud',
+          sizeBytes: saved.sizeBytes,
+          mimeType: saved.mimeType,
+        });
         const completedJob: TrackedVideoJob = {
           jobId,
           ownerId: actor.id,
@@ -3043,9 +3331,16 @@ export function registerAiRoutes({
           status: 'completed',
           model: started.model,
           title: validation.data.title,
+          subjectType: validation.data.subjectType,
+          stylePreset: validation.data.stylePreset,
+          videoAspectRatio: validation.data.videoAspectRatio,
+          videoDuration: validation.data.videoDuration,
+          videoResolution: validation.data.videoResolution,
           videoUrl: saved.url,
+          filename: saved.filename,
           mimeType: saved.mimeType,
           sizeBytes: saved.sizeBytes,
+          engineUsed: 'gemini_cloud',
           createdAt: now,
           updatedAt: now,
         };
@@ -3061,12 +3356,14 @@ export function registerAiRoutes({
 
         res.json({
           success: true,
+          assetId: assetRecord.id,
           jobId,
           status: 'completed',
           videoUrl: saved.url,
           mimeType: saved.mimeType,
           sizeBytes: saved.sizeBytes,
           model: started.model,
+          engineUsed: 'gemini_cloud',
           videoAspectRatio: validation.data.videoAspectRatio,
           videoDuration: validation.data.videoDuration,
           videoResolution: validation.data.videoResolution,
@@ -3084,6 +3381,12 @@ export function registerAiRoutes({
         status: 'processing',
         model: started.model,
         title: validation.data.title,
+        subjectType: validation.data.subjectType,
+        stylePreset: validation.data.stylePreset,
+        videoAspectRatio: validation.data.videoAspectRatio,
+        videoDuration: validation.data.videoDuration,
+        videoResolution: validation.data.videoResolution,
+        engineUsed: 'gemini_cloud',
         createdAt: now,
         updatedAt: now,
       };
@@ -3094,6 +3397,7 @@ export function registerAiRoutes({
         jobId,
         status: 'processing',
         model: started.model,
+        engineUsed: 'gemini_cloud',
         videoAspectRatio: validation.data.videoAspectRatio,
         videoDuration: validation.data.videoDuration,
         videoResolution: validation.data.videoResolution,
@@ -3114,6 +3418,7 @@ export function registerAiRoutes({
   app.get('/api/ai/video-jobs/:jobId', async (req, res) => {
     const actor = requireMerchantOrAdminMediaActor(req, res);
     if (!actor) return;
+    pruneVideoJobs();
 
     const job = videoJobs.get(req.params.jobId);
     if (!job) {
@@ -3143,6 +3448,7 @@ export function registerAiRoutes({
         mimeType: job.mimeType || 'video/mp4',
         sizeBytes: job.sizeBytes,
         model: job.model,
+        engineUsed: job.engineUsed,
       });
       return;
     }
@@ -3182,6 +3488,7 @@ export function registerAiRoutes({
           status: 'processing',
           upstreamStatus: polled.upstreamStatus,
           model: job.model,
+          engineUsed: job.engineUsed,
         });
         return;
       }
@@ -3205,9 +3512,26 @@ export function registerAiRoutes({
       );
       job.status = 'completed';
       job.videoUrl = saved.url;
+      job.filename = saved.filename;
       job.mimeType = saved.mimeType;
       job.sizeBytes = saved.sizeBytes;
       job.updatedAt = Date.now();
+
+      recordStudioAsset({
+        ownerId: job.ownerId,
+        kind: 'video',
+        url: saved.url,
+        filename: saved.filename,
+        title: job.title,
+        subjectType: job.subjectType || 'product',
+        stylePreset: job.stylePreset || 'studio_clean',
+        aspectRatio: job.videoAspectRatio || '9:16',
+        meta: `${job.videoAspectRatio || '9:16'} · ${job.videoDuration || '5s'} · ${job.videoResolution || '720p'}`,
+        model: polled.model,
+        engineUsed: job.engineUsed || 'gemini_cloud',
+        sizeBytes: saved.sizeBytes,
+        mimeType: saved.mimeType,
+      });
 
       appendAudit(
         actor.name,
@@ -3225,6 +3549,7 @@ export function registerAiRoutes({
         mimeType: saved.mimeType,
         sizeBytes: saved.sizeBytes,
         model: polled.model,
+        engineUsed: job.engineUsed,
       });
     } catch (err) {
       const mapped = mapAiMediaError(err);

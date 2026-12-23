@@ -9,6 +9,8 @@ import {
   isSafeExternalHttpsUrl,
   normalizeImageSearchResults,
   normalizeVideoSearchResults,
+  parseOpenverseImageResults,
+  parseYouTubeSearchHtml,
 } from './mediaSearchHelpers';
 
 test('isSafeExternalHttpUrl blocks unsafe schemes and private hosts', () => {
@@ -61,10 +63,15 @@ test('normalizeImageSearchResults prioritizes direct images and filters search r
   assert.equal(results[1].isDirectImage, false);
 });
 
-test('normalizeVideoSearchResults deduplicates and builds thumbnail/embed URLs', () => {
+test('normalizeVideoSearchResults deduplicates and builds thumbnail/embed URLs with duration', () => {
   const results = normalizeVideoSearchResults(
     [
-      { title: '<b>مراجعة العسل</b>', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', channel: 'قناة اليمن' },
+      {
+        title: '<b>مراجعة العسل</b>',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        channel: 'قناة اليمن',
+        duration: '3:45',
+      },
       { title: 'مكرر', url: 'https://youtu.be/dQw4w9WgXcQ' },
       { title: 'غير صالح', url: 'https://vimeo.com/123456' },
     ],
@@ -72,6 +79,7 @@ test('normalizeVideoSearchResults deduplicates and builds thumbnail/embed URLs',
   );
   assert.equal(results.length, 1);
   assert.equal(results[0].title, 'مراجعة العسل');
+  assert.equal(results[0].duration, '3:45');
   assert.equal(results[0].embedUrl, 'https://www.youtube.com/embed/dQw4w9WgXcQ');
   assert.equal(results[0].thumbnailUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
 });
@@ -81,4 +89,67 @@ test('extractJsonObjectFromText and extractUrlsFromText handle fenced output cle
   const obj = extractJsonObjectFromText(sample);
   assert.ok(obj && Array.isArray(obj.items));
   assert.deepEqual(extractUrlsFromText(sample), ['https://youtu.be/dQw4w9WgXcQ']);
+});
+
+test('parseOpenverseImageResults skips SVGs and unsafe hosts and cleans hashtags', () => {
+  const payload = {
+    results: [
+      { title: 'vector', url: 'https://example.com/icon.svg' },
+      { title: 'unsafe', url: 'http://127.0.0.1/secret.jpg' },
+      {
+        title: 'عسل سدر يمني #honey #yemen',
+        url: 'https://live.staticflickr.com/1234/honey.jpg',
+        foreign_landing_url: 'https://www.flickr.com/photos/demo/1234',
+      },
+    ],
+  };
+  const parsed = parseOpenverseImageResults(payload, 'عسل');
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].title, 'عسل سدر يمني');
+  assert.equal(parsed[0].isDirectImage, true);
+  assert.equal(parsed[0].imageUrl, 'https://live.staticflickr.com/1234/honey.jpg');
+});
+
+test('parseYouTubeSearchHtml extracts real videoRenderer metadata safely', () => {
+  const ytJson = JSON.stringify({
+    contents: {
+      twoColumnSearchResultsRenderer: {
+        primaryContents: {
+          sectionListRenderer: {
+            contents: [
+              {
+                itemSectionRenderer: {
+                  contents: [
+                    {
+                      videoRenderer: {
+                        videoId: 'FNFmZWXkAdA',
+                        title: { runs: [{ text: 'عسل السدر الملكي' }] },
+                        ownerText: { runs: [{ text: 'قناة العسل اليمني' }] },
+                        lengthText: { simpleText: '7:57' },
+                      },
+                    },
+                    {
+                      videoRenderer: {
+                        videoId: 'bad_id',
+                        title: { runs: [{ text: 'invalid' }] },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const html = `<html><script>var ytInitialData = ${ytJson};</script></html>`;
+  const results = parseYouTubeSearchHtml(html, 'عسل');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].videoId, 'FNFmZWXkAdA');
+  assert.equal(results[0].title, 'عسل السدر الملكي');
+  assert.equal(results[0].channel, 'قناة العسل اليمني');
+  assert.equal(results[0].duration, '7:57');
+  assert.equal(results[0].watchUrl, 'https://www.youtube.com/watch?v=FNFmZWXkAdA');
+  assert.equal(results[0].embedUrl, 'https://www.youtube.com/embed/FNFmZWXkAdA');
 });

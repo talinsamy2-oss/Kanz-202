@@ -1,10 +1,12 @@
 import type {
+  ProductAiEnginePreference,
   ProductAiImageAspectRatio,
   ProductAiImageQuality,
   ProductAiMediaSubjectType,
   ProductAiStylePresetId,
   ProductAiVideoAspectRatio,
   ProductAiVideoDuration,
+  ProductAiVideoMotionStyle,
   ProductAiVideoResolution,
 } from '../../utils/productAiMedia';
 import {
@@ -23,6 +25,7 @@ export interface MediaStudioReferencePayload {
 }
 
 export interface MediaStudioImageResult {
+  assetId?: string;
   imageUrl: string;
   model: string;
   engineUsed?: AiEngineSource;
@@ -31,6 +34,7 @@ export interface MediaStudioImageResult {
 }
 
 export interface MediaStudioVideoStartResult {
+  assetId?: string;
   status: 'completed' | 'processing';
   jobId?: string;
   videoUrl?: string;
@@ -44,6 +48,24 @@ export interface MediaStudioVideoPollResult {
   videoUrl?: string;
   model: string;
   engineUsed?: AiEngineSource;
+}
+
+export interface PersistedStudioAsset {
+  id: string;
+  ownerId: string;
+  kind: 'image' | 'video';
+  url: string;
+  filename: string;
+  title: string;
+  subjectType: string;
+  stylePreset: string;
+  aspectRatio: string;
+  meta: string;
+  model: string;
+  engineUsed?: AiEngineSource;
+  sizeBytes?: number;
+  mimeType?: string;
+  createdAt: number;
 }
 
 export const mediaStudioAiLib = {
@@ -78,6 +100,10 @@ export const mediaStudioAiLib = {
     category?: string;
     price?: number;
     refinePrompt?: string;
+    badgeText?: string;
+    ctaText?: string;
+    showPrice?: boolean;
+    enginePreference?: ProductAiEnginePreference;
     stylePreset: ProductAiStylePresetId;
     aspectRatio: ProductAiImageAspectRatio;
     imageQuality: ProductAiImageQuality;
@@ -100,6 +126,10 @@ export const mediaStudioAiLib = {
             ? params.price
             : undefined,
         refinePrompt: params.refinePrompt?.trim() || '',
+        badgeText: params.badgeText?.trim() || '',
+        ctaText: params.ctaText?.trim() || '',
+        showPrice: params.showPrice !== false,
+        enginePreference: params.enginePreference || 'auto',
         stylePreset: params.stylePreset,
         aspectRatio: params.aspectRatio,
         imageQuality: params.imageQuality,
@@ -109,6 +139,8 @@ export const mediaStudioAiLib = {
     });
     const data = (await res.json().catch(() => ({}))) as {
       error?: string;
+      code?: string;
+      assetId?: string;
       imageUrl?: string;
       model?: string;
       engineUsed?: AiEngineSource;
@@ -116,11 +148,15 @@ export const mediaStudioAiLib = {
       aspectRatio?: ProductAiImageAspectRatio;
     };
     if (!res.ok || !data?.imageUrl) {
-      throw new Error(
+      const err = new Error(
         data?.error || 'تعذر توليد الصورة الإعلانية من نموذج الذكاء الاصطناعي.'
-      );
+      ) as Error & { code?: string; status?: number };
+      err.code = data?.code;
+      err.status = res.status;
+      throw err;
     }
     return {
+      assetId: data.assetId,
       imageUrl: String(data.imageUrl),
       model: String(data.model || 'gemini-3.1-flash-lite-image'),
       engineUsed: data.engineUsed,
@@ -135,10 +171,16 @@ export const mediaStudioAiLib = {
     category?: string;
     price?: number;
     refinePrompt?: string;
+    badgeText?: string;
+    ctaText?: string;
+    showPrice?: boolean;
+    enginePreference?: ProductAiEnginePreference;
     stylePreset: ProductAiStylePresetId;
     videoAspectRatio: ProductAiVideoAspectRatio;
     videoDuration: ProductAiVideoDuration;
     videoResolution: ProductAiVideoResolution;
+    motionStyle?: ProductAiVideoMotionStyle;
+    includeAudio?: boolean;
     subjectType: ProductAiMediaSubjectType;
     reference?: MediaStudioReferencePayload;
     signal?: AbortSignal;
@@ -158,16 +200,24 @@ export const mediaStudioAiLib = {
             ? params.price
             : undefined,
         refinePrompt: params.refinePrompt?.trim() || '',
+        badgeText: params.badgeText?.trim() || '',
+        ctaText: params.ctaText?.trim() || '',
+        showPrice: params.showPrice !== false,
+        enginePreference: params.enginePreference || 'auto',
         stylePreset: params.stylePreset,
         videoAspectRatio: params.videoAspectRatio,
         videoDuration: params.videoDuration,
         videoResolution: params.videoResolution,
+        motionStyle: params.motionStyle || 'zoom_in',
+        includeAudio: params.includeAudio === true,
         subjectType: params.subjectType,
         ...(params.reference || {}),
       }),
     });
     const data = (await res.json().catch(() => ({}))) as {
       error?: string;
+      code?: string;
+      assetId?: string;
       status?: 'completed' | 'processing';
       jobId?: string;
       videoUrl?: string;
@@ -176,11 +226,15 @@ export const mediaStudioAiLib = {
       usedReferenceImage?: boolean;
     };
     if (!res.ok) {
-      throw new Error(
+      const err = new Error(
         data?.error || 'تعذر بدء توليد الفيديو الإعلاني بالذكاء الاصطناعي.'
-      );
+      ) as Error & { code?: string; status?: number };
+      err.code = data?.code;
+      err.status = res.status;
+      throw err;
     }
     return {
+      assetId: data.assetId,
       status: data.status === 'completed' ? 'completed' : 'processing',
       jobId: data.jobId ? String(data.jobId) : undefined,
       videoUrl: data.videoUrl ? String(data.videoUrl) : undefined,
@@ -216,5 +270,31 @@ export const mediaStudioAiLib = {
       model: String(data.model || 'gemini-omni-1.2-flash'),
       engineUsed: data.engineUsed,
     };
+  },
+
+  async listStudioAssets(signal?: AbortSignal): Promise<PersistedStudioAsset[]> {
+    const res = await fetch('/api/ai/creative-studio/assets', {
+      method: 'GET',
+      credentials: 'include',
+      signal,
+      headers: readAiClientAuthHeaders(),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => ({}))) as {
+      assets?: PersistedStudioAsset[];
+    };
+    return Array.isArray(data?.assets) ? data.assets : [];
+  },
+
+  async deleteStudioAsset(assetId: string): Promise<boolean> {
+    const res = await fetch(
+      `/api/ai/creative-studio/assets/${encodeURIComponent(assetId)}`,
+      {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: readAiClientAuthHeaders(),
+      }
+    );
+    return res.ok;
   },
 };

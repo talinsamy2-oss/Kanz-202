@@ -17,13 +17,15 @@ import {
 } from '../src/utils/kanzAiHelpers';
 import { formatYER } from '../src/utils/commissionEngine';
 import { YEMEN_GOVERNORATES } from '../src/data/yemenLocations';
-import type {
-  ProductAiImageAspectRatio,
-  ProductAiReferenceImage,
-  ProductAiStylePresetId,
-  ProductAiVideoAspectRatio,
-  ProductAiVideoDuration,
-  ProductAiVideoResolution,
+import {
+  PRODUCT_AI_STYLE_PALETTES,
+  type ProductAiImageAspectRatio,
+  type ProductAiReferenceImage,
+  type ProductAiStylePresetId,
+  type ProductAiVideoAspectRatio,
+  type ProductAiVideoDuration,
+  type ProductAiVideoMotionStyle,
+  type ProductAiVideoResolution,
 } from '../src/utils/productAiMedia';
 import type { AiInterfaceDomain } from '../src/lib/ai/privateModelCore';
 import {
@@ -1068,60 +1070,6 @@ export function runSovereignLocalAssistant(params: {
 // ---------------------------------------------------------------------------
 // Local Self-Contained Ad Image & MP4 Video Synthesizer (0 External APIs)
 // ---------------------------------------------------------------------------
-const STYLE_PALETTES: Record<
-  ProductAiStylePresetId,
-  { bgTop: string; bgBottom: string; cardBg: string; accent: string; text: string; subtext: string }
-> = {
-  studio_clean: {
-    bgTop: '#F7F5EE',
-    bgBottom: '#E6E1D3',
-    cardBg: '#FFFFFF',
-    accent: '#0E7C5B',
-    text: '#121619',
-    subtext: '#4B5563',
-  },
-  luxury_gold: {
-    bgTop: '#1A1714',
-    bgBottom: '#2B2318',
-    cardBg: '#231D16',
-    accent: '#D4A853',
-    text: '#FAF5E8',
-    subtext: '#D6C7A9',
-  },
-  yemeni_heritage: {
-    bgTop: '#3B281B',
-    bgBottom: '#5D3F29',
-    cardBg: '#F6EFE2',
-    accent: '#8B3A2B',
-    text: '#23160E',
-    subtext: '#5B4636',
-  },
-  natural_lifestyle: {
-    bgTop: '#E9F3EC',
-    bgBottom: '#D3E7D9',
-    cardBg: '#FFFFFF',
-    accent: '#0E7C5B',
-    text: '#12261D',
-    subtext: '#426052',
-  },
-  modern_tech: {
-    bgTop: '#0F172A',
-    bgBottom: '#1E293B',
-    cardBg: '#162033',
-    accent: '#38BDF8',
-    text: '#F8FAFC',
-    subtext: '#94A3B8',
-  },
-  podium_3d: {
-    bgTop: '#EDE9FE',
-    bgBottom: '#DDD6FE',
-    cardBg: '#FFFFFF',
-    accent: '#5B21B6',
-    text: '#1E1B4B',
-    subtext: '#4C1D95',
-  },
-};
-
 function resolvePosterSize(aspectRatio: ProductAiImageAspectRatio | ProductAiVideoAspectRatio): {
   width: number;
   height: number;
@@ -1168,17 +1116,37 @@ function renderSvgTextLines(
     .join('');
 }
 
+function estimatePillHalfWidth(
+  text: string,
+  minHalf: number,
+  maxHalf: number,
+  charFactor: number
+): number {
+  const cleanLen = Math.max(4, text.trim().length);
+  return Math.max(minHalf, Math.min(maxHalf, Math.round(cleanLen * charFactor + 44)));
+}
+
+function hexWithAlpha(hex: string, alphaHex: string): string {
+  const clean = hex.startsWith('#') && hex.length === 7 ? hex : '#0E7C5B';
+  return `${clean}${alphaHex}`;
+}
+
 export async function generateSovereignAdPoster(params: {
   title: string;
   description?: string;
   category?: string;
   price?: number;
+  badgeText?: string;
+  ctaText?: string;
+  showPrice?: boolean;
   stylePreset: ProductAiStylePresetId;
   aspectRatio: ProductAiImageAspectRatio | ProductAiVideoAspectRatio;
   referenceImage?: ProductAiReferenceImage;
 }): Promise<{ bytes: Buffer; mimeType: string; model: string }> {
   const { width, height } = resolvePosterSize(params.aspectRatio);
-  const palette = STYLE_PALETTES[params.stylePreset] || STYLE_PALETTES.studio_clean;
+  const isWide = width > height;
+  const isTall = height > width;
+  const palette = PRODUCT_AI_STYLE_PALETTES[params.stylePreset] || PRODUCT_AI_STYLE_PALETTES.studio_clean;
   const tmpWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-sov-img-'));
   const outputPng = path.join(tmpWorkDir, 'poster.png');
   const fontBold = '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf';
@@ -1189,38 +1157,131 @@ export async function generateSovereignAdPoster(params: {
       ? fontRegular
       : 'DejaVu-Sans';
 
+  const shouldShowPrice = params.showPrice !== false && typeof params.price === 'number' && params.price > 0;
+  const cleanBadge = (params.badgeText || '').trim().slice(0, 32);
+  const cleanCta = (params.ctaText || '').trim().slice(0, 44);
+  const cleanCategory = (params.category || '').trim().slice(0, 48);
+  const pillSourceText = shouldShowPrice
+    ? formatYER(params.price!)
+    : cleanCta || cleanCategory || 'متوفر الآن عبر كنز اليمن';
+  const footerLineText = shouldShowPrice && cleanCta
+    ? cleanCta
+    : !shouldShowPrice && cleanCta && cleanCategory
+      ? cleanCategory
+      : '';
+
   try {
-    const titleLines = wrapTextLines(params.title, 26, 2).map((line) =>
-      shapeArabicTextForRaster(line)
-    );
-    const descLines = wrapTextLines(
-      params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
-      38,
+    const titleWrapChars = isWide ? 34 : isTall ? 20 : 25;
+    const descWrapChars = isWide ? 54 : isTall ? 30 : 40;
+    const rawTitleLines = wrapTextLines(params.title, titleWrapChars, 2);
+    const rawDescLines = wrapTextLines(
+      params.description || cleanCategory || 'جودة موثقة عبر منصة كنز اليمن',
+      descWrapChars,
       2
-    ).map((line) => shapeArabicTextForRaster(line));
-    const badgeLine = shapeArabicTextForRaster(
-      params.price && params.price > 0
-        ? `${formatYER(params.price)}`
-        : params.category || 'نموذج كنز المستقل'
     );
-    const brandLine = shapeArabicTextForRaster('كنز اليمن · ضمان وجودة');
+
+    const titleLines = rawTitleLines.map((line) => shapeArabicTextForRaster(line));
+    const descLines = rawDescLines.map((line) => shapeArabicTextForRaster(line));
+    const pillText = shapeArabicTextForRaster(pillSourceText);
+    const brandTextRight = shapeArabicTextForRaster('كنز اليمن');
+    const brandTextLeft = shapeArabicTextForRaster('ضمان وجودة');
+    const badgeShaped = cleanBadge ? shapeArabicTextForRaster(cleanBadge) : '';
+    const categoryShaped = cleanCategory ? shapeArabicTextForRaster(cleanCategory) : '';
+    const footerShaped = footerLineText ? shapeArabicTextForRaster(footerLineText) : '';
+
+    // Card frame geometry
+    const cardPadX = Math.round(width * (isWide ? 0.05 : 0.065));
+    const cardPadY = Math.round(height * (isTall ? 0.055 : 0.07));
+    const cardLeft = cardPadX;
+    const cardTop = cardPadY;
+    const cardRight = width - cardPadX;
+    const cardBottom = height - cardPadY;
+    const cardW = cardRight - cardLeft;
+    const cardH = cardBottom - cardTop;
+    const centerX = Math.round(width / 2);
 
     const args: string[] = [
       '-size',
       `${width}x${height}`,
       `gradient:${palette.bgTop}-${palette.bgBottom}`,
+      // Soft atmospheric accent circles behind card
+      '-stroke',
+      'none',
+      '-fill',
+      hexWithAlpha(palette.accent, '24'),
+      '-draw',
+      `circle ${Math.round(width * 0.12)},${Math.round(height * 0.12)} ${Math.round(width * 0.12 + width * 0.2)},${Math.round(height * 0.12)}`,
+      '-fill',
+      hexWithAlpha(palette.accent, '1A'),
+      '-draw',
+      `circle ${Math.round(width * 0.9)},${Math.round(height * 0.88)} ${Math.round(width * 0.9 + width * 0.22)},${Math.round(height * 0.88)}`,
+      // Subtle drop shadow behind card
+      '-fill',
+      '#00000022',
+      '-draw',
+      `roundrectangle ${cardLeft + 6},${cardTop + 10} ${cardRight + 6},${cardBottom + 10} 30,30`,
+      // Main card surface
       '-fill',
       palette.cardBg,
       '-stroke',
-      palette.accent,
+      palette.border,
       '-strokewidth',
-      '3',
+      '2',
       '-draw',
-      `roundrectangle ${Math.round(width * 0.06)},${Math.round(height * 0.08)} ${Math.round(width * 0.94)},${Math.round(height * 0.92)} 28,28`,
+      `roundrectangle ${cardLeft},${cardTop} ${cardRight},${cardBottom} 28,28`,
+      // Inner subtle hairline frame
+      '-fill',
+      'none',
+      '-stroke',
+      hexWithAlpha(palette.accent, '40'),
+      '-strokewidth',
+      '1.5',
+      '-draw',
+      `roundrectangle ${cardLeft + 14},${cardTop + 14} ${cardRight - 14},${cardBottom - 14} 20,20`,
+      // Top accent bar centered inside card
+      '-stroke',
+      'none',
+      '-fill',
+      palette.accent,
+      '-draw',
+      `roundrectangle ${centerX - Math.round(cardW * 0.12)},${cardTop + 2},${centerX + Math.round(cardW * 0.12)},${cardTop + 10} 4,4`,
+      // Header divider line
+      '-stroke',
+      hexWithAlpha(palette.border, 'CC'),
+      '-strokewidth',
+      '1',
+      '-draw',
+      `line ${cardLeft + 44},${cardTop + Math.round(cardH * 0.1)} ${cardRight - 44},${cardTop + Math.round(cardH * 0.1)}`,
     ];
 
-    // If reference image exists, composite it centered in the upper card zone
-    let titleOffsetY = Math.round(-height * 0.1);
+    // Visual hero zone coordinates
+    const headerY = cardTop + Math.round(cardH * 0.056);
+    const hasBadge = Boolean(badgeShaped);
+    const badgeTop = cardTop + Math.round(cardH * 0.125);
+    const badgeH = isWide ? 36 : 42;
+    const badgeHalfW = hasBadge
+      ? estimatePillHalfWidth(cleanBadge, 74, Math.round(cardW * 0.34), isWide ? 7 : 8.2)
+      : 0;
+
+    if (hasBadge) {
+      args.push(
+        '-stroke',
+        'none',
+        '-fill',
+        palette.badgeBg,
+        '-draw',
+        `roundrectangle ${centerX - badgeHalfW},${badgeTop} ${centerX + badgeHalfW},${badgeTop + badgeH} ${Math.round(badgeH / 2)},${Math.round(badgeH / 2)}`
+      );
+    }
+
+    const heroTop = hasBadge
+      ? badgeTop + badgeH + Math.round(cardH * 0.03)
+      : cardTop + Math.round(cardH * 0.135);
+    const heroBoxH = Math.round(cardH * (params.referenceImage ? (isWide ? 0.42 : 0.38) : (isWide ? 0.2 : 0.18)));
+    const heroBoxW = Math.round(cardW * (isWide ? 0.48 : 0.78));
+    const heroBoxLeft = centerX - Math.round(heroBoxW / 2);
+    const heroBoxRight = centerX + Math.round(heroBoxW / 2);
+
     if (params.referenceImage) {
       const refExt =
         params.referenceImage.mimeType === 'image/png'
@@ -1230,106 +1291,237 @@ export async function generateSovereignAdPoster(params: {
             : 'jpg';
       const refPath = path.join(tmpWorkDir, `ref.${refExt}`);
       fs.writeFileSync(refPath, Buffer.from(params.referenceImage.data, 'base64'));
-      const imgMaxW = Math.round(width * 0.62);
-      const imgMaxH = Math.round(height * 0.36);
+      const imgMaxW = Math.max(120, heroBoxW - 32);
+      const imgMaxH = Math.max(100, heroBoxH - 28);
+
       args.push(
+        // Clean studio backdrop behind reference image
+        '-stroke',
+        palette.border,
+        '-strokewidth',
+        '1.5',
+        '-fill',
+        palette.accentSoft,
+        '-draw',
+        `roundrectangle ${heroBoxLeft},${heroTop} ${heroBoxRight},${heroTop + heroBoxH} 22,22`,
         '(',
         refPath,
         '-auto-orient',
         '-resize',
         `${imgMaxW}x${imgMaxH}`,
+        '-background',
+        'none',
+        '-gravity',
+        'Center',
+        '-extent',
+        `${heroBoxW - 16}x${heroBoxH - 16}`,
         ')',
         '-gravity',
         'North',
         '-geometry',
-        `+0+${Math.round(height * 0.14)}`,
+        `+0+${heroTop + 8}`,
         '-composite'
       );
-      titleOffsetY = Math.round(height * 0.12);
+    } else {
+      // Refined geometric brand emblem so typographic posters look intentional and rich
+      const ringCy = heroTop + Math.round(heroBoxH / 2);
+      const outerR = Math.min(Math.round(heroBoxH * 0.44), isWide ? 62 : 76);
+      const midR = Math.round(outerR * 0.74);
+      const innerR = Math.round(outerR * 0.28);
+      args.push(
+        '-stroke',
+        hexWithAlpha(palette.accent, '4D'),
+        '-strokewidth',
+        '2',
+        '-fill',
+        palette.accentSoft,
+        '-draw',
+        `circle ${centerX},${ringCy} ${centerX + outerR},${ringCy}`,
+        '-stroke',
+        palette.accent,
+        '-strokewidth',
+        '2',
+        '-fill',
+        'none',
+        '-draw',
+        `circle ${centerX},${ringCy} ${centerX + midR},${ringCy}`,
+        '-stroke',
+        'none',
+        '-fill',
+        palette.accent,
+        '-draw',
+        `polygon ${centerX},${ringCy - innerR} ${centerX + innerR},${ringCy} ${centerX},${ringCy + innerR} ${centerX - innerR},${ringCy}`
+      );
+      // Decorative side bars flanking the emblem
+      const lineLen = Math.round(cardW * 0.16);
+      const lineGap = outerR + 22;
+      args.push(
+        '-stroke',
+        hexWithAlpha(palette.accent, '70'),
+        '-strokewidth',
+        '2',
+        '-draw',
+        `line ${centerX - lineGap - lineLen},${ringCy} ${centerX - lineGap},${ringCy}`,
+        '-draw',
+        `line ${centerX + lineGap},${ringCy} ${centerX + lineGap + lineLen},${ringCy}`
+      );
     }
 
-    // Accent badge bar + text
+    // Bottom pill geometry
+    const pillH = isWide ? 54 : isTall ? 66 : 62;
+    const pillTop = cardBottom - Math.round(cardH * (footerShaped ? 0.16 : 0.135)) - Math.round(pillH / 2);
+    const pillHalfW = estimatePillHalfWidth(
+      pillSourceText,
+      Math.round(cardW * 0.24),
+      Math.round(cardW * 0.44),
+      isWide ? 9 : 10
+    );
+
     args.push(
       '-stroke',
       'none',
       '-fill',
       palette.accent,
       '-draw',
-      `roundrectangle ${Math.round(width * 0.25)},${Math.round(height * 0.78)} ${Math.round(width * 0.75)},${Math.round(height * 0.86)} 18,18`,
-      '-font',
-      chosenFont,
-      '-gravity',
-      'Center'
+      `roundrectangle ${centerX - pillHalfW},${pillTop} ${centerX + pillHalfW},${pillTop + pillH} ${Math.round(pillH / 2)},${Math.round(pillH / 2)}`
     );
 
+    // Optional category chip above title when we have room
+    const showCategoryChip = Boolean(categoryShaped && shouldShowPrice && !isWide);
+    const textZoneTop = heroTop + heroBoxH + Math.round(cardH * (isWide ? 0.045 : 0.045));
+    const titlePt = isWide ? 36 : isTall ? 38 : 42;
+    const titleLineStep = Math.round(titlePt * 1.45);
+    const descPt = isWide ? 22 : isTall ? 23 : 24;
+    const descLineStep = Math.round(descPt * 1.55);
+
+    let cursorY = textZoneTop;
+    if (showCategoryChip) {
+      const catH = 34;
+      const catHalfW = estimatePillHalfWidth(cleanCategory, 68, Math.round(cardW * 0.34), 7.5);
+      args.push(
+        '-stroke',
+        hexWithAlpha(palette.accent, '45'),
+        '-strokewidth',
+        '1',
+        '-fill',
+        palette.accentSoft,
+        '-draw',
+        `roundrectangle ${centerX - catHalfW},${cursorY} ${centerX + catHalfW},${cursorY + catH} 17,17`,
+        '-stroke',
+        'none',
+        '-font',
+        chosenFont,
+        '-gravity',
+        'North',
+        '-fill',
+        palette.accent,
+        '-pointsize',
+        '19',
+        '-annotate',
+        `+0+${cursorY + 3}`,
+        categoryShaped
+      );
+      cursorY += catH + Math.round(cardH * 0.025);
+    }
+
+    // Apply text annotations using North gravity with exact computed Y
+    args.push('-stroke', 'none', '-font', chosenFont, '-gravity', 'North');
+
+    // Top brand header with crisp drawn accent dot divider
+    const headerPt = isWide ? 19 : 21;
+    args.push(
+      '-fill',
+      palette.accent,
+      '-draw',
+      `circle ${centerX},${headerY + 2} ${centerX + 4},${headerY + 2}`,
+      '-pointsize',
+      String(headerPt),
+      '-annotate',
+      `+68+${headerY - 12}`,
+      brandTextRight,
+      '-annotate',
+      `-76+${headerY - 12}`,
+      brandTextLeft
+    );
+
+    // Promo badge text
+    if (hasBadge) {
+      args.push(
+        '-fill',
+        palette.badgeText,
+        '-pointsize',
+        String(isWide ? 18 : 20),
+        '-annotate',
+        `+0+${badgeTop + Math.round((badgeH - (isWide ? 18 : 20)) / 2) - 4}`,
+        badgeShaped
+      );
+    }
+
+    // Title lines
+    const maxTitleY = pillTop - descLines.length * descLineStep - titleLines.length * titleLineStep - 16;
+    const safeTitleStartY = Math.min(cursorY, Math.max(textZoneTop - 8, maxTitleY));
     titleLines.forEach((line, idx) => {
-      const y = titleOffsetY + idx * 54;
       args.push(
         '-fill',
         palette.text,
         '-pointsize',
-        String(width >= 1024 ? 40 : 34),
+        String(titlePt),
         '-annotate',
-        `+0${y >= 0 ? `+${y}` : y}`,
+        `+0+${safeTitleStartY + idx * titleLineStep}`,
         line
       );
     });
 
+    // Description lines
+    const descStartY = safeTitleStartY + titleLines.length * titleLineStep + 14;
     descLines.forEach((line, idx) => {
-      const y = titleOffsetY + titleLines.length * 54 + 14 + idx * 36;
       args.push(
         '-fill',
         palette.subtext,
         '-pointsize',
-        String(width >= 1024 ? 24 : 21),
+        String(descPt),
         '-annotate',
-        `+0${y >= 0 ? `+${y}` : y}`,
+        `+0+${descStartY + idx * descLineStep}`,
         line
       );
     });
 
-    // Price/category CTA pill text
-    const pillTextY = Math.round(height * 0.32);
+    // Pill text (guaranteed readable contrast via palette.pillText!)
+    const pillPt = isWide ? 24 : isTall ? 26 : 28;
     args.push(
       '-fill',
-      '#FFFFFF',
+      palette.pillText,
       '-pointsize',
-      String(width >= 1024 ? 26 : 22),
+      String(pillPt),
       '-annotate',
-      `+0+${pillTextY}`,
-      badgeLine
+      `+0+${pillTop + Math.round((pillH - pillPt) / 2) - 6}`,
+      pillText
     );
 
-    // Top-brand caption
-    const topBrandY = Math.round(height * 0.1);
-    args.push(
-      '-gravity',
-      'North',
-      '-fill',
-      palette.accent,
-      '-pointsize',
-      '20',
-      '-annotate',
-      `+0+${topBrandY}`,
-      brandLine
-    );
+    // Footer CTA text under the pill
+    if (footerShaped) {
+      args.push(
+        '-fill',
+        palette.subtext,
+        '-pointsize',
+        String(isWide ? 18 : 20),
+        '-annotate',
+        `+0+${pillTop + pillH + 14}`,
+        footerShaped
+      );
+    }
 
     args.push(outputPng);
 
     try {
-      await execFileAsync('convert', args, { timeout: 20_000 });
+      await execFileAsync('convert', args, { timeout: 25_000 });
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
 
-      const rawTitleLines = wrapTextLines(params.title, 26, 2);
-      const rawDescriptionLines = wrapTextLines(
-        params.description || params.category || 'جودة موثقة عبر منصة كنز اليمن',
-        38,
-        2
-      );
+      // Crisp SVG fallback with matching palette & new controls
       const titleStartY = params.referenceImage
-        ? Math.round(height * 0.57)
-        : Math.round(height * 0.4);
+        ? Math.round(height * 0.56)
+        : Math.round(height * 0.42);
       const titleMarkup = renderSvgTextLines(
         rawTitleLines,
         titleStartY,
@@ -1339,28 +1531,29 @@ export async function generateSovereignAdPoster(params: {
         700
       );
       const descriptionMarkup = renderSvgTextLines(
-        rawDescriptionLines,
-        titleStartY + rawTitleLines.length * Math.round(height * 0.065) + Math.round(height * 0.06),
+        rawDescLines,
+        titleStartY + rawTitleLines.length * Math.round(height * 0.065) + Math.round(height * 0.055),
         Math.round(height * 0.045),
         Math.round(width * 0.025),
         palette.subtext
       );
-      const badgeText = escapeXmlText(
-        params.price && params.price > 0
-          ? formatYER(params.price)
-          : params.category || 'نموذج كنز المستقل'
-      );
-      const brandText = escapeXmlText('كنز اليمن · ضمان وجودة');
-      const referenceImage = params.referenceImage
-        ? `<image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="${Math.round(width * 0.2)}" y="${Math.round(height * 0.19)}" width="${Math.round(width * 0.6)}" height="${Math.round(height * 0.3)}" preserveAspectRatio="xMidYMid meet"/>`
+      const badgeSvg = cleanBadge
+        ? `<rect x="${centerX - badgeHalfW}" y="${badgeTop}" width="${badgeHalfW * 2}" height="${badgeH}" rx="${Math.round(badgeH / 2)}" fill="${palette.badgeBg}"/><text x="50%" y="${badgeTop + Math.round(badgeH * 0.68)}" fill="${palette.badgeText}" font-size="${isWide ? 18 : 20}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText(cleanBadge)}</text>`
         : '';
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bgTop}"/><stop offset="1" stop-color="${palette.bgBottom}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect x="6%" y="8%" width="88%" height="84%" rx="28" fill="${palette.cardBg}" stroke="${palette.accent}" stroke-width="3"/><circle cx="14%" cy="19%" r="${Math.round(width * 0.055)}" fill="${palette.accent}" opacity="0.13"/><circle cx="86%" cy="72%" r="${Math.round(width * 0.08)}" fill="${palette.accent}" opacity="0.1"/><text x="50%" y="14%" fill="${palette.accent}" font-size="${Math.round(width * 0.022)}" font-weight="700" text-anchor="middle" direction="rtl">${brandText}</text>${referenceImage}${titleMarkup}${descriptionMarkup}<rect x="25%" y="78%" width="50%" height="8%" rx="18" fill="${palette.accent}"/><text x="50%" y="83.5%" fill="#FFFFFF" font-size="${Math.round(width * 0.027)}" font-weight="700" text-anchor="middle" direction="rtl">${badgeText}</text></svg>`;
+      const referenceSvg = params.referenceImage
+        ? `<rect x="${heroBoxLeft}" y="${heroTop}" width="${heroBoxW}" height="${heroBoxH}" rx="22" fill="${palette.accentSoft}" stroke="${palette.border}" stroke-width="1.5"/><image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="${heroBoxLeft + 16}" y="${heroTop + 14}" width="${heroBoxW - 32}" height="${heroBoxH - 28}" preserveAspectRatio="xMidYMid meet"/>`
+        : '';
+      const footerSvg = footerLineText
+        ? `<text x="50%" y="${pillTop + pillH + 34}" fill="${palette.subtext}" font-size="${isWide ? 18 : 20}" text-anchor="middle" direction="rtl">${escapeXmlText(footerLineText)}</text>`
+        : '';
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bgTop}"/><stop offset="1" stop-color="${palette.bgBottom}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect x="${cardLeft}" y="${cardTop}" width="${cardW}" height="${cardH}" rx="28" fill="${palette.cardBg}" stroke="${palette.border}" stroke-width="2"/><rect x="${centerX - Math.round(cardW * 0.12)}" y="${cardTop + 2}" width="${Math.round(cardW * 0.24)}" height="8" rx="4" fill="${palette.accent}"/><text x="50%" y="${headerY + 8}" fill="${palette.accent}" font-size="${isWide ? 19 : 21}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText('كنز اليمن | ضمان وجودة')}</text>${badgeSvg}${referenceSvg}${titleMarkup}${descriptionMarkup}<rect x="${centerX - pillHalfW}" y="${pillTop}" width="${pillHalfW * 2}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="${palette.accent}"/><text x="50%" y="${pillTop + Math.round(pillH * 0.65)}" fill="${palette.pillText}" font-size="${pillPt}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText(pillSourceText)}</text>${footerSvg}</svg>`;
       return {
         bytes: Buffer.from(svg, 'utf8'),
         mimeType: 'image/svg+xml',
         model: SOVEREIGN_MODEL_ID,
       };
     }
+
     const bytes = fs.readFileSync(outputPng);
     return {
       bytes,
@@ -1561,10 +1754,15 @@ export async function generateSovereignAdVideo(params: {
   description?: string;
   category?: string;
   price?: number;
+  badgeText?: string;
+  ctaText?: string;
+  showPrice?: boolean;
   stylePreset: ProductAiStylePresetId;
   videoAspectRatio: ProductAiVideoAspectRatio;
   videoDuration: ProductAiVideoDuration;
   videoResolution: ProductAiVideoResolution;
+  motionStyle?: ProductAiVideoMotionStyle;
+  includeAudio?: boolean;
   referenceImage?: ProductAiReferenceImage;
 }): Promise<{ bytes: Buffer; mimeType: string; model: string }> {
   const poster = await generateSovereignAdPoster({
@@ -1572,17 +1770,24 @@ export async function generateSovereignAdVideo(params: {
     description: params.description,
     category: params.category,
     price: params.price,
+    badgeText: params.badgeText,
+    ctaText: params.ctaText,
+    showPrice: params.showPrice,
     stylePreset: params.stylePreset,
     aspectRatio: params.videoAspectRatio,
     referenceImage: params.referenceImage,
   });
 
+  if (poster.mimeType !== 'image/png') {
+    throw new Error('تعذر توليد الإطار المرجعي للفيديو محلياً.');
+  }
+
   const seconds =
-    params.videoDuration === '15s' ? 8 : params.videoDuration === '10s' ? 6 : 5;
+    params.videoDuration === '15s' ? 15 : params.videoDuration === '10s' ? 10 : 5;
   const fps = 24;
   const frames = seconds * fps;
   const isVertical = params.videoAspectRatio === '9:16';
-  const outW =
+  const rawW =
     params.videoResolution === '1080p'
       ? isVertical
         ? 1080
@@ -1590,7 +1795,7 @@ export async function generateSovereignAdVideo(params: {
       : isVertical
         ? 720
         : 1280;
-  const outH =
+  const rawH =
     params.videoResolution === '1080p'
       ? isVertical
         ? 1920
@@ -1598,6 +1803,28 @@ export async function generateSovereignAdVideo(params: {
       : isVertical
         ? 1280
         : 720;
+  const outW = Math.floor(rawW / 2) * 2;
+  const outH = Math.floor(rawH / 2) * 2;
+  const motion = params.motionStyle || 'zoom_in';
+
+  let zoomExpr: string;
+  let xExpr = 'iw/2-(iw/zoom/2)';
+  let yExpr = 'ih/2-(ih/zoom/2)';
+  switch (motion) {
+    case 'zoom_out':
+      zoomExpr = `max(1.08-0.08*(on/${Math.max(1, frames - 1)}),1.0)`;
+      break;
+    case 'pan_horizontal':
+      zoomExpr = '1.07';
+      xExpr = `(iw-iw/zoom)*(on/${Math.max(1, frames - 1)})`;
+      break;
+    case 'showcase_pulse':
+      zoomExpr = `1.035+0.035*sin(on*2*PI/${Math.max(24, Math.round(fps * 2.5))})`;
+      break;
+    default:
+      zoomExpr = `min(1.0+0.08*(on/${Math.max(1, frames - 1)}),1.09)`;
+      break;
+  }
 
   const tmpWorkDir = fs.mkdtempSync(
     path.join(os.tmpdir(), `kanz-sov-vid-${crypto.randomBytes(3).toString('hex')}-`)
@@ -1607,16 +1834,16 @@ export async function generateSovereignAdVideo(params: {
 
   try {
     fs.writeFileSync(posterPath, poster.bytes);
-    const vf = `scale=${outW}:${outH},zoompan=z='min(zoom+0.0012,1.16)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${outW}x${outH}:fps=${fps}`;
+    const fadeOutStart = Math.max(0.5, seconds - 0.6).toFixed(2);
+    const vf = `scale=${outW}:${outH},zoompan=z='${zoomExpr}':x='${xExpr}':y='${yExpr}':d=${frames}:s=${outW}x${outH}:fps=${fps},fade=t=in:st=0:d=0.35,fade=t=out:st=${fadeOutStart}:d=0.55,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`;
 
-    await execFileAsync(
-      'ffmpeg',
-      [
-        '-y',
-        '-loop',
-        '1',
-        '-i',
-        posterPath,
+    const buildArgs = (withAudio: boolean): string[] => {
+      const base = ['-y', '-loop', '1', '-i', posterPath];
+      if (withAudio) {
+        const audioFilter = `sine=frequency=432:duration=${seconds}`;
+        base.push('-f', 'lavfi', '-i', audioFilter);
+      }
+      base.push(
         '-vf',
         vf,
         '-t',
@@ -1625,14 +1852,40 @@ export async function generateSovereignAdVideo(params: {
         'libx264',
         '-preset',
         'veryfast',
+        '-crf',
+        '23',
         '-pix_fmt',
         'yuv420p',
         '-movflags',
-        '+faststart',
-        outMp4Path,
-      ],
-      { timeout: 35_000 }
-    );
+        '+faststart'
+      );
+      if (withAudio) {
+        const audioFadeOut = Math.max(0.4, seconds - 1.0).toFixed(2);
+        base.push(
+          '-af',
+          `lowpass=f=900,volume=0.055,afade=t=in:st=0:d=0.6,afade=t=out:st=${audioFadeOut}:d=0.9`,
+          '-c:a',
+          'aac',
+          '-b:a',
+          '96k',
+          '-shortest'
+        );
+      }
+      base.push(outMp4Path);
+      return base;
+    };
+
+    const timeoutMs = seconds >= 15 ? 90_000 : seconds >= 10 ? 60_000 : 40_000;
+    if (params.includeAudio) {
+      try {
+        await execFileAsync('ffmpeg', buildArgs(true), { timeout: timeoutMs });
+      } catch {
+        // Fallback gracefully to silent MP4 if audio filter is unavailable
+        await execFileAsync('ffmpeg', buildArgs(false), { timeout: timeoutMs });
+      }
+    } else {
+      await execFileAsync('ffmpeg', buildArgs(false), { timeout: timeoutMs });
+    }
 
     const bytes = fs.readFileSync(outMp4Path);
     return {

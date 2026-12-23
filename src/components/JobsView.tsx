@@ -576,7 +576,13 @@ export const JobsView: React.FC<JobsViewProps> = ({
     }
     return (
       <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0E7C5B] tabular-nums">
-        {d} يوم متبقي
+        {d === 1
+          ? 'متبقي يوم واحد'
+          : d === 2
+            ? 'متبقي يومان'
+            : d >= 3 && d <= 10
+              ? `متبقي ${d} أيام`
+              : `متبقي ${d} يوماً`}
       </span>
     );
   };
@@ -604,7 +610,13 @@ export const JobsView: React.FC<JobsViewProps> = ({
           <div className="flex flex-wrap items-center gap-4 pt-1 text-xs font-semibold tabular-nums">
             <span className="inline-flex items-center gap-1.5 text-emerald-300">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              {kpiStats.active} وظيفة نشطة
+              {kpiStats.active === 1
+                ? 'وظيفة نشطة واحدة'
+                : kpiStats.active === 2
+                  ? 'وظيفتان نشطتان'
+                  : kpiStats.active >= 3 && kpiStats.active <= 10
+                    ? `${kpiStats.active} وظائف نشطة`
+                    : `${kpiStats.active} وظيفة نشطة`}
             </span>
             <span className="inline-flex items-center gap-1.5 text-amber-300">
               <Clock className="w-3.5 h-3.5" />
