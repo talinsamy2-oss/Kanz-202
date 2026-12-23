@@ -231,17 +231,18 @@ export function parseLiveUiCommand(
     };
   }
 
-  // 5b. Generic "ابحث عن <X>" when it targets a screen/tab directly like "ابحث عن وظيفة <q>" or "ابحث عن <product>" in live UI
+  // 5b. Scoped "ابحث عن <topic> في قسم/تبويب/بوابة <section>" -> navigate to section and search in live UI
+  // Leave bare product/service queries like "ابحث عن عسل سدر" to marketplace search & interactive Kanz Live cards.
   const genericSearchMatch = command.match(
     /^(?:ابحث|بحث|دوّر|دور)\s+(?:عن|على|في)\s+(.+)$/i
   );
-  if (genericSearchMatch) {
+  if (genericSearchMatch && resolveNavArea) {
     const rawQuery = genericSearchMatch[1].trim();
-    // Avoid hijacking "قريب مني على الخريطة" or healthcare/jobs specialized search tools unless screen-scoped
     if (!/قريب\s*مني|على\s*الخريط|بالخريط|خريطة|خريطه/i.test(lower)) {
-      // Check if user specified "ابحث عن <topic> في قسم <section>"
-      const inSectionMatch = rawQuery.match(/^(.+?)\s+في\s+(?:قسم\s+|تبويب\s+|بوابة\s+|بوابه\s+)?(.+)$/i);
-      if (inSectionMatch && resolveNavArea) {
+      const inSectionMatch = rawQuery.match(
+        /^(.+?)\s+في\s+(?:قسم\s+|تبويب\s+|بوابة\s+|بوابه\s+)?(.+)$/i
+      );
+      if (inSectionMatch) {
         const qPart = inSectionMatch[1].trim();
         const secPart = inSectionMatch[2].trim();
         const navResolved = resolveNavArea(secPart);
@@ -254,16 +255,6 @@ export function parseLiveUiCommand(
             autoDock: true,
           };
         }
-      }
-      // If query is not an existing healthcare/jobs structured tool trigger, allow live in-screen UI search
-      if (
-        !/مستشف|عياد|صيدلي|دكتور|طبيب|وظيف|وظائف|شواغر|شاغر/i.test(lower)
-      ) {
-        return {
-          operation: 'search',
-          searchQuery: rawQuery,
-          autoDock: true,
-        };
       }
     }
   }
@@ -458,7 +449,7 @@ export async function executeLiveUiDirectiveInDom(
 
   // Retry briefly if screen just transitioned via lazy mount
   if (controls.length === 0) {
-    await new Promise((r) => window.setTimeout(r, 260));
+    await new Promise((r) => window.setTimeout(r, 95));
     controls = collectLiveInteractiveControls();
   }
 
@@ -494,8 +485,8 @@ export async function executeLiveUiDirectiveInDom(
       };
     }
 
-    target.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await new Promise((r) => window.setTimeout(r, 120));
+    target.element.scrollIntoView({ behavior: 'auto', block: 'center' });
+    await new Promise((r) => window.setTimeout(r, 35));
     const rect = target.element.getBoundingClientRect();
     const spotRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     options?.onSpotlight?.(
@@ -530,8 +521,8 @@ export async function executeLiveUiDirectiveInDom(
         actionSummaryAr: `لم أجد حقل إدخال مطابق لـ «${fieldLabel}» في هذه الشاشة.`,
       };
     }
-    picked.best.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await new Promise((r) => window.setTimeout(r, 120));
+    picked.best.element.scrollIntoView({ behavior: 'auto', block: 'center' });
+    await new Promise((r) => window.setTimeout(r, 35));
     const rect = picked.best.element.getBoundingClientRect();
     const spotRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     options?.onSpotlight?.(spotRect, `كنز لايف يكتب في: ${picked.best.label}`);
@@ -559,7 +550,7 @@ export async function executeLiveUiDirectiveInDom(
     let picked = pickBestUiCandidate(targetQuery, clickables, ['button', 'tab']);
 
     if (!picked.best && options?.waitMsBeforeSearch) {
-      await new Promise((r) => window.setTimeout(r, 250));
+      await new Promise((r) => window.setTimeout(r, 110));
       controls = collectLiveInteractiveControls();
       clickables = controls.filter(
         (c) => c.kind === 'button' || c.kind === 'tab' || c.kind === 'link'
@@ -582,8 +573,8 @@ export async function executeLiveUiDirectiveInDom(
       };
     }
 
-    picked.best.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    await new Promise((r) => window.setTimeout(r, 120));
+    picked.best.element.scrollIntoView({ behavior: 'auto', block: 'center' });
+    await new Promise((r) => window.setTimeout(r, 35));
     const rect = picked.best.element.getBoundingClientRect();
     const spotRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     options?.onSpotlight?.(spotRect, `كنز لايف يضغط: ${picked.best.label}`);

@@ -74,6 +74,7 @@ import {
 } from './utils/roleArchitecture';
 import { clearSavedLogin } from './utils/authPersistence';
 import {
+  parseRetryAfterMs,
   preserveStableReference,
   shouldSyncForRevision,
 } from './utils/syncHelper';
@@ -433,6 +434,8 @@ export default function App() {
   const appliedDeepLinkRef = useRef(false);
   const loadedScopeRevisionRef = useRef<Map<string, number>>(new Map());
   const etagByRequestKeyRef = useRef<Map<string, string>>(new Map());
+  const rateLimitedUntilRef = useRef<number>(0);
+  const inFlightStateScopeRef = useRef<Map<string, Promise<void>>>(new Map());
   const hasStaticGeoCachedRef = useRef<boolean>(Boolean(readCachedStaticGeo()));
   const activeSectionRef = useRef<AppSection>(activeSection);
   activeSectionRef.current = activeSection;
@@ -593,156 +596,177 @@ export default function App() {
       forceScopes?: ClientStateScope[];
       bypassIfSameRevision?: boolean;
     }) => {
-      try {
-        const targetSec = opts?.targetSection || activeSectionRef.current;
-        const scopes =
-          opts?.forceScopes ||
-          resolveScopesForUiView(targetSec, easyModeRef.current);
-        const scopeKey = scopes.slice().sort().join(',');
-        if (
-          opts?.bypassIfSameRevision &&
-          lastSyncRevisionRef.current !== null &&
-          loadedScopeRevisionRef.current.get(scopeKey) ===
-            lastSyncRevisionRef.current
-        ) {
-          return;
-        }
-
-        const omitStatic = hasStaticGeoCachedRef.current;
-        const url = buildScopedStateQuery({
-          scopes,
-          lite: liteModeRef.current,
-          omitStatic,
-        });
-        const headers = authHeaders(undefined, opts?.tokenOverride);
-        const cachedEtag = etagByRequestKeyRef.current.get(url);
-        if (cachedEtag) {
-          headers.set('If-None-Match', cachedEtag);
-        }
-
-        let res: Response | null = null;
-        let fetchErr: unknown = null;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            res = await fetch(url, {
-              credentials: 'include',
-              headers,
-            });
-            break;
-          } catch (e) {
-            fetchErr = e;
-            if (attempt < 2) {
-              await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
-            }
-          }
-        }
-        if (!res) {
-          if (fetchErr) throw fetchErr;
-          return;
-        }
-
-        if (res.status === 401) {
-          sessionTokenRef.current = null;
-          syncSessionTokenStorage(null);
-          setCurrentUser(null);
-          return;
-        }
-        if (res.status === 304) {
-          if (lastSyncRevisionRef.current !== null) {
-            loadedScopeRevisionRef.current.set(
-              scopeKey,
-              lastSyncRevisionRef.current
-            );
-          }
-          setLastSyncedAt(
-            new Date().toLocaleTimeString('en-GB', {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })
-          );
-          return;
-        }
-        if (res.ok) {
-          const responseEtag = res.headers.get('ETag');
-          if (responseEtag) {
-            etagByRequestKeyRef.current.set(url, responseEtag);
-          }
-          const data = (await res.json()) as Partial<PlatformState> & {
-            revision?: number;
-            scoped?: boolean;
-          };
-          if (typeof data.revision === 'number') {
-            lastSyncRevisionRef.current = data.revision;
-            loadedScopeRevisionRef.current.set(scopeKey, data.revision);
-          }
-          if (
-            Array.isArray(data.governorates) &&
-            data.governorates.length > 0
-          ) {
-            writeCachedStaticGeo({
-              governorates: data.governorates,
-              categories: data.categories,
-            });
-            hasStaticGeoCachedRef.current = true;
-          }
-
-          setState((prev) =>
-            mergeScopedPlatformState(
-              prev,
-              data as Record<string, any>,
-              scopes,
-              preserveStableReference
-            )
-          );
-
-          setLastSyncedAt(
-            new Date().toLocaleTimeString('en-GB', {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })
-          );
-          const ordersList = Array.isArray(data.orders) ? data.orders : [];
-          if (initialTrackCode && ordersList.length > 0) {
-            const matched = ordersList.find(
-              (o) =>
-                o.trackingCode.toLowerCase() === initialTrackCode.toLowerCase()
-            );
-            if (matched) setSelectedOrderId(matched.id);
-          } else if (ordersList.length > 0) {
-            setSelectedOrderId((prev) =>
-              prev && ordersList.some((o) => o.id === prev)
-                ? prev
-                : ordersList[0]?.id || null
-            );
-          }
-          setCurrentUser((prev) => {
-            if (!prev) return prev;
-            const fresh = Array.isArray(data.users)
-              ? data.users.find((u) => u.id === prev.id)
-              : undefined;
-            if (fresh) {
-              writeCachedUserBootstrap(fresh.id, data as Record<string, unknown>);
-              return preserveStableReference(prev, fresh);
-            }
-            return prev;
-          });
-        }
-      } catch (err) {
-        if (
-          err instanceof TypeError &&
-          (err.message.includes('fetch') ||
-            err.message.includes('Failed to fetch') ||
-            err.message.includes('network'))
-        ) {
-          console.warn('Network unavailable while fetching platform state, preserving local cache state.');
-        } else {
-          console.error('Failed to load platform state:', err);
-        }
-      } finally {
-        setLoading(false);
+      if (Date.now() < rateLimitedUntilRef.current) {
+        return;
       }
+      const targetSec = opts?.targetSection || activeSectionRef.current;
+      const scopes =
+        opts?.forceScopes ||
+        resolveScopesForUiView(targetSec, easyModeRef.current);
+      const scopeKey = scopes.slice().sort().join(',');
+      if (
+        opts?.bypassIfSameRevision &&
+        lastSyncRevisionRef.current !== null &&
+        loadedScopeRevisionRef.current.get(scopeKey) ===
+          lastSyncRevisionRef.current
+      ) {
+        return;
+      }
+
+      const inFlightKey = `${scopeKey}:${opts?.tokenOverride || ''}`;
+      const existingInFlight = inFlightStateScopeRef.current.get(inFlightKey);
+      if (existingInFlight) {
+        await existingInFlight;
+        return;
+      }
+
+      const task = (async () => {
+        try {
+          const omitStatic = hasStaticGeoCachedRef.current;
+          const url = buildScopedStateQuery({
+            scopes,
+            lite: liteModeRef.current,
+            omitStatic,
+          });
+          const headers = authHeaders(undefined, opts?.tokenOverride);
+          const cachedEtag = etagByRequestKeyRef.current.get(url);
+          if (cachedEtag) {
+            headers.set('If-None-Match', cachedEtag);
+          }
+
+          let res: Response | null = null;
+          let fetchErr: unknown = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              res = await fetch(url, {
+                credentials: 'include',
+                headers,
+              });
+              break;
+            } catch (e) {
+              fetchErr = e;
+              if (attempt < 2) {
+                await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+              }
+            }
+          }
+          if (!res) {
+            if (fetchErr) throw fetchErr;
+            return;
+          }
+
+          if (res.status === 429) {
+            rateLimitedUntilRef.current =
+              Date.now() + parseRetryAfterMs(res.headers.get('Retry-After'));
+            return;
+          }
+          if (res.status === 401) {
+            sessionTokenRef.current = null;
+            syncSessionTokenStorage(null);
+            setCurrentUser(null);
+            return;
+          }
+          if (res.status === 304) {
+            if (lastSyncRevisionRef.current !== null) {
+              loadedScopeRevisionRef.current.set(
+                scopeKey,
+                lastSyncRevisionRef.current
+              );
+            }
+            setLastSyncedAt(
+              new Date().toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })
+            );
+            return;
+          }
+          if (res.ok) {
+            const responseEtag = res.headers.get('ETag');
+            if (responseEtag) {
+              etagByRequestKeyRef.current.set(url, responseEtag);
+            }
+            const data = (await res.json()) as Partial<PlatformState> & {
+              revision?: number;
+              scoped?: boolean;
+            };
+            if (typeof data.revision === 'number') {
+              lastSyncRevisionRef.current = data.revision;
+              loadedScopeRevisionRef.current.set(scopeKey, data.revision);
+            }
+            if (
+              Array.isArray(data.governorates) &&
+              data.governorates.length > 0
+            ) {
+              writeCachedStaticGeo({
+                governorates: data.governorates,
+                categories: data.categories,
+              });
+              hasStaticGeoCachedRef.current = true;
+            }
+
+            setState((prev) =>
+              mergeScopedPlatformState(
+                prev,
+                data as Record<string, any>,
+                scopes,
+                preserveStableReference
+              )
+            );
+
+            setLastSyncedAt(
+              new Date().toLocaleTimeString('en-GB', {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })
+            );
+            const ordersList = Array.isArray(data.orders) ? data.orders : [];
+            if (initialTrackCode && ordersList.length > 0) {
+              const matched = ordersList.find(
+                (o) =>
+                  o.trackingCode.toLowerCase() === initialTrackCode.toLowerCase()
+              );
+              if (matched) setSelectedOrderId(matched.id);
+            } else if (ordersList.length > 0) {
+              setSelectedOrderId((prev) =>
+                prev && ordersList.some((o) => o.id === prev)
+                  ? prev
+                  : ordersList[0]?.id || null
+              );
+            }
+            setCurrentUser((prev) => {
+              if (!prev) return prev;
+              const fresh = Array.isArray(data.users)
+                ? data.users.find((u) => u.id === prev.id)
+                : undefined;
+              if (fresh) {
+                writeCachedUserBootstrap(fresh.id, data as Record<string, unknown>);
+                return preserveStableReference(prev, fresh);
+              }
+              return prev;
+            });
+          }
+        } catch (err) {
+          if (
+            err instanceof TypeError &&
+            (err.message.includes('fetch') ||
+              err.message.includes('Failed to fetch') ||
+              err.message.includes('network'))
+          ) {
+            console.warn('Network unavailable while fetching platform state, preserving local cache state.');
+          } else {
+            console.error('Failed to load platform state:', err);
+          }
+        } finally {
+          inFlightStateScopeRef.current.delete(inFlightKey);
+          setLoading(false);
+        }
+      })();
+
+      inFlightStateScopeRef.current.set(inFlightKey, task);
+      await task;
     },
     [authHeaders, initialTrackCode]
   );
@@ -889,11 +913,19 @@ export default function App() {
       }
     },
     onSync: async (reason) => {
+      if (Date.now() < rateLimitedUntilRef.current) {
+        return;
+      }
       if (reason !== 'sse' && lastSyncRevisionRef.current !== null) {
         try {
           const verRes = await fetch('/api/sync/version', {
             cache: 'no-store',
           });
+          if (verRes.status === 429) {
+            rateLimitedUntilRef.current =
+              Date.now() + parseRetryAfterMs(verRes.headers.get('Retry-After'));
+            return;
+          }
           if (verRes.ok) {
             const verData = (await verRes.json()) as { revision?: number };
             if (

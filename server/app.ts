@@ -1286,7 +1286,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   }
 
   if (hadExistingDbFile && !options.disableRateLimit) {
-    writeAutoSafetySnapshot('نسخة أمان تلقائية عند تشغيل الخادم');
+    const startupSnapshotTimer = setTimeout(() => {
+      writeAutoSafetySnapshot('نسخة أمان تلقائية عند تشغيل الخادم');
+    }, 15_000);
+    startupSnapshotTimer.unref?.();
   }
 
   let lockChain: Promise<void> = Promise.resolve();

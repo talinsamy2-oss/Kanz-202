@@ -48,7 +48,8 @@ async function startTestServer() {
   const cleanup = async () => {
     server.closeAllConnections?.();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    fs.rmSync(dir, { recursive: true, force: true });
+    await new Promise((r) => setTimeout(r, 60));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   };
 
   return { baseUrl, wsBaseUrl, token, customer, db, cleanup };
@@ -77,9 +78,24 @@ test('Live AI Bridge enforces authentication on HTTP and WebSocket /ws/ai-live',
     });
     assert.equal(wsStatus, 401);
 
-    // Authenticated WS connects and sends honest session_info
-    const firstMsg = await new Promise<Record<string, unknown>>((resolve, reject) => {
+    // Query string ?token= alone (without session cookie) must also reject with 401
+    const queryOnlyStatus = await new Promise<number>((resolve, reject) => {
       const ws = new WebSocket(`${ctx.wsBaseUrl}/ws/ai-live?token=${encodeURIComponent(ctx.token)}`);
+      ws.on('unexpected-response', (_req, incoming) => {
+        resolve(incoming.statusCode || 0);
+      });
+      ws.on('open', () => reject(new Error('Expected query-token WS to fail without cookie')));
+      ws.on('error', () => {
+        // unexpected-response fires before close/error when status != 101
+      });
+    });
+    assert.equal(queryOnlyStatus, 401);
+
+    // Authenticated WS via HTTP-only session cookie connects and sends honest session_info
+    const firstMsg = await new Promise<Record<string, unknown>>((resolve, reject) => {
+      const ws = new WebSocket(`${ctx.wsBaseUrl}/ws/ai-live`, {
+        headers: { Cookie: `wasla_session=${ctx.token}` },
+      });
       ws.on('message', (raw) => {
         const parsed = JSON.parse(raw.toString()) as Record<string, unknown>;
         if (parsed.type === 'session_info') {
@@ -488,7 +504,9 @@ test('Live AI Bridge validates auth & payload on /api/ai/live/transcribe and han
     // 3. Authenticated WS accepts narrate frame cleanly without throwing or duplicating database orders
     const orderCountBefore = ctx.db.orders.length;
     await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(`${ctx.wsBaseUrl}/ws/ai-live?token=${encodeURIComponent(ctx.token)}`);
+      const ws = new WebSocket(`${ctx.wsBaseUrl}/ws/ai-live`, {
+        headers: { Cookie: `wasla_session=${ctx.token}` },
+      });
       const timer = setTimeout(() => {
         ws.close();
         resolve();
@@ -516,6 +534,67 @@ test('Live AI Bridge validates auth & payload on /api/ai/live/transcribe and han
       });
     });
     assert.equal(ctx.db.orders.length, orderCountBefore);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Live AI Bridge executes parallel cached community queries rapidly and supports fast product matching', async () => {
+  const ctx = await startTestServer();
+  try {
+    const authHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${ctx.token}`,
+    };
+
+    const startedAt = Date.now();
+    const responses = await Promise.all([
+      fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: 'interpret_and_prepare',
+          command: 'أظهر لي المستشفيات والعيادات المتاحة',
+        }),
+      }),
+      fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: 'interpret_and_prepare',
+          command: 'ما هي أحدث الوظائف الشاغرة المتوفرة؟',
+        }),
+      }),
+      fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: 'interpret_and_prepare',
+          command: 'كم أسعار الصرف اليوم للريال السعودي والدولار؟',
+        }),
+      }),
+      fetch(`${ctx.baseUrl}/api/ai/live/action`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          action: 'interpret_and_prepare',
+          command: 'أريد شراء عسل سدر دوعني',
+        }),
+      }),
+    ]);
+
+    const elapsedMs = Date.now() - startedAt;
+    for (const r of responses) {
+      assert.equal(r.status, 200);
+    }
+    const [hcJson, jobsJson, qaJson, orderJson] = await Promise.all(
+      responses.map((r) => r.json() as Promise<Record<string, unknown>>)
+    );
+    assert.equal(hcJson.ok, true);
+    assert.equal(jobsJson.ok, true);
+    assert.equal(qaJson.ok, true);
+    assert.equal(orderJson.ok, true);
+    assert.ok(elapsedMs < 2000, `Expected 4 parallel live actions under 2000ms, got ${elapsedMs}ms`);
   } finally {
     await ctx.cleanup();
   }
