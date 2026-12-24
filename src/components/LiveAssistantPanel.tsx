@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getAuthSessionToken } from '../services/localAppStorage';
 import {
   ArrowLeft,
   BellRing,
@@ -115,16 +116,7 @@ interface LiveAssistantPanelProps {
 }
 
 function getSessionToken(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    return (
-      window.localStorage.getItem('kanz_session_token') ||
-      window.localStorage.getItem('wasla_session_token') ||
-      ''
-    ).trim();
-  } catch {
-    return '';
-  }
+  return (getAuthSessionToken() || '').trim();
 }
 
 function resampleTo16kHz(input: Float32Array, sourceRate: number): Float32Array {

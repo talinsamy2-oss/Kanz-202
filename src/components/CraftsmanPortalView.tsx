@@ -1033,7 +1033,7 @@ export const CraftsmanPortalView: React.FC<CraftsmanPortalViewProps> = ({
                             ))}
                           </div>
                         </div>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                           <div>
                             <label className="block text-[11px] font-medium text-[#4B5563] mb-1">
                               السعر المقترح (ر.ي)
@@ -1263,7 +1263,7 @@ export const CraftsmanPortalView: React.FC<CraftsmanPortalViewProps> = ({
                   .join(' · ') || 'اختياري'}
                 defaultOpen={false}
               >
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block font-medium text-[#4B5563] mb-1">
                       المدة التقديرية (دقيقة)
@@ -1303,7 +1303,7 @@ export const CraftsmanPortalView: React.FC<CraftsmanPortalViewProps> = ({
                 </label>
 
                 {/* Main + Sub Category + Inline Create */}
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block font-medium text-[#4B5563] mb-1">
                       القسم الرئيسي

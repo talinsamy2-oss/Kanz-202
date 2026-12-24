@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getAuthBearerHeaders } from '../../services/localAppStorage';
 import {
@@ -18,11 +18,18 @@ import type {
   MediaSearchResponse,
   MediaSearchSourceLink,
   MediaSearchVideoResult,
+  VideoSearchPlatformFilter,
 } from '../../utils/mediaSearchHelpers';
 import {
+  SOCIAL_VIDEO_PLATFORMS,
+  buildAllSocialVideoSearchUrls,
   buildGoogleImagesSearchUrl,
+  buildSocialVideoSearchUrl,
   buildYouTubeSearchUrl,
+  getSocialPlatformMeta,
+  parseSocialVideoUrl,
 } from '../../utils/mediaSearchHelpers';
+import { SocialVideoPlayer } from './SocialVideoPlayer';
 
 export interface WebMediaSearchModalProps {
   isOpen: boolean;
@@ -33,6 +40,25 @@ export interface WebMediaSearchModalProps {
   onSelectImage?: (url: string) => void;
   onSelectVideo?: (url: string) => void;
 }
+
+const SELECTABLE_VIDEO_PLATFORMS = SOCIAL_VIDEO_PLATFORMS.filter((p) => p.supportsServerSearch);
+
+const FOOTER_SOCIAL_LINKS: Array<{ id: VideoSearchPlatformFilter | 'google_videos'; label: string }> = [
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'facebook', label: 'Facebook' },
+  { id: 'x', label: 'X' },
+  { id: 'snapchat', label: 'Snapchat' },
+  { id: 'vimeo', label: 'Vimeo' },
+  { id: 'dailymotion', label: 'Dailymotion' },
+  { id: 'pinterest', label: 'Pinterest' },
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'threads', label: 'Threads' },
+  { id: 'telegram', label: 'Telegram' },
+  { id: 'kwai', label: 'Kwai' },
+  { id: 'google_videos', label: 'فيديو Google' },
+];
 
 function getAuthHeaders(): Record<string, string> {
   return getAuthBearerHeaders({ 'Content-Type': 'application/json' });
@@ -47,6 +73,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   onSelectVideo,
 }) => {
   const [mode, setMode] = useState<'image' | 'video'>(initialMode);
+  const [videoPlatform, setVideoPlatform] = useState<VideoSearchPlatformFilter>('all');
   const [query, setQuery] = useState(initialQuery);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,11 +81,12 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   const [videos, setVideos] = useState<MediaSearchVideoResult[]>([]);
   const [sources, setSources] = useState<MediaSearchSourceLink[]>([]);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
+  const [previewVideoKey, setPreviewVideoKey] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<MediaSearchImageResult | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [fallbackGoogleUrl, setFallbackGoogleUrl] = useState('');
   const [fallbackYoutubeUrl, setFallbackYoutubeUrl] = useState('');
+  const [socialSearchUrls, setSocialSearchUrls] = useState<Record<string, string>>({});
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   const handleCopyLink = useCallback(async (url: string) => {
@@ -76,76 +104,93 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   const quickChips =
     mode === 'image'
       ? ['خلفية بيضاء', 'صورة عالية الدقة', 'الأصلي']
-      : ['مراجعة', 'فتح العلبة', 'شرح استخدام'];
+      : ['مراجعة', 'فتح العلبة', 'شرح استخدام', 'ريلز', 'تجربة'];
+
+  const activePlatformMeta = useMemo(
+    () =>
+      videoPlatform === 'all'
+        ? null
+        : SELECTABLE_VIDEO_PLATFORMS.find((p) => p.id === videoPlatform) || null,
+    [videoPlatform]
+  );
+
+  const wasOpenRef = useRef(false);
+  const requestIdRef = useRef(0);
+
+  const runSearch = useCallback(
+    async (
+      targetMode: 'image' | 'video',
+      targetQuery: string,
+      targetPlatform: VideoSearchPlatformFilter = 'all'
+    ) => {
+      const cleanQ = targetQuery.trim();
+      if (cleanQ.length < 2) {
+        setError('يرجى إدخال اسم المنتج أو القسم (حرفين على الأقل).');
+        return;
+      }
+      const reqId = ++requestIdRef.current;
+      setLoading(true);
+      setError(null);
+      setHasSearched(true);
+      setPreviewVideoKey(null);
+      setPreviewImage(null);
+      setFallbackGoogleUrl(buildGoogleImagesSearchUrl(cleanQ));
+      setFallbackYoutubeUrl(buildYouTubeSearchUrl(cleanQ));
+      setSocialSearchUrls(buildAllSocialVideoSearchUrls(cleanQ));
+
+      try {
+        const res = await fetch('/api/media/search', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          credentials: 'include',
+          body: JSON.stringify({
+            query: cleanQ,
+            type: targetMode,
+            platform: targetMode === 'video' ? targetPlatform : undefined,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<MediaSearchResponse> & {
+          error?: string;
+        };
+        if (reqId !== requestIdRef.current) return;
+        if (!res.ok) {
+          if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
+          if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
+          if (data.socialSearchUrls) setSocialSearchUrls(data.socialSearchUrls);
+          setError(data.error || 'تعذر تنفيذ البحث حالياً. حاول مرة أخرى أو الصق الرابط مباشرة.');
+          return;
+        }
+        setImages(Array.isArray(data.images) ? data.images : []);
+        setVideos(Array.isArray(data.videos) ? data.videos : []);
+        setSources(Array.isArray(data.sources) ? data.sources : []);
+        setFailedImages({});
+        if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
+        if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
+        if (data.socialSearchUrls) setSocialSearchUrls(data.socialSearchUrls);
+      } catch {
+        if (reqId !== requestIdRef.current) return;
+        setError('تعذر الاتصال بالخادم أثناء البحث. تحقق من الاتصال وأعد المحاولة.');
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    []
+  );
 
   const applyQuickChip = (chip: string) => {
     const base = query.trim();
     if (!base) return;
     if (base.includes(chip)) {
-      void runSearch(mode, base);
+      void runSearch(mode, base, videoPlatform);
       return;
     }
     const next = `${base} ${chip}`;
     setQuery(next);
-    void runSearch(mode, next);
+    void runSearch(mode, next, videoPlatform);
   };
 
-  const wasOpenRef = useRef(false);
-  const requestIdRef = useRef(0);
-
-  const runSearch = useCallback(async (targetMode: 'image' | 'video', targetQuery: string) => {
-    const cleanQ = targetQuery.trim();
-    if (cleanQ.length < 2) {
-      setError('يرجى إدخال اسم المنتج أو القسم (حرفين على الأقل).');
-      return;
-    }
-    const reqId = ++requestIdRef.current;
-    setLoading(true);
-    setError(null);
-    setHasSearched(true);
-    setPreviewVideoId(null);
-    setPreviewImage(null);
-    setFallbackGoogleUrl(buildGoogleImagesSearchUrl(cleanQ));
-    setFallbackYoutubeUrl(buildYouTubeSearchUrl(cleanQ));
-
-    try {
-      const res = await fetch('/api/media/search', {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        credentials: 'include',
-        body: JSON.stringify({
-          query: cleanQ,
-          type: targetMode,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as Partial<MediaSearchResponse> & {
-        error?: string;
-      };
-      if (reqId !== requestIdRef.current) return;
-      if (!res.ok) {
-        if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
-        if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
-        setError(data.error || 'تعذر تنفيذ البحث حالياً. حاول مرة أخرى أو الصق الرابط مباشرة.');
-        return;
-      }
-      setImages(Array.isArray(data.images) ? data.images : []);
-      setVideos(Array.isArray(data.videos) ? data.videos : []);
-      setSources(Array.isArray(data.sources) ? data.sources : []);
-      setFailedImages({});
-      if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
-      if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
-    } catch {
-      if (reqId !== requestIdRef.current) return;
-      setError('تعذر الاتصال بالخادم أثناء البحث. تحقق من الاتصال وأعد المحاولة.');
-    } finally {
-      if (reqId === requestIdRef.current) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  // Only initialize state and run auto-search on the closed -> open transition
-  // so typing, re-searching, or parent re-renders never overwrite the user's query.
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
@@ -155,6 +200,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
     wasOpenRef.current = true;
 
     setMode(initialMode);
+    setVideoPlatform('all');
     const cleanedInitial = initialQuery.trim();
     setQuery(cleanedInitial);
     setError(null);
@@ -162,13 +208,14 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
     setVideos([]);
     setSources([]);
     setFailedImages({});
-    setPreviewVideoId(null);
+    setPreviewVideoKey(null);
     setPreviewImage(null);
     setHasSearched(false);
     setFallbackGoogleUrl(cleanedInitial ? buildGoogleImagesSearchUrl(cleanedInitial) : '');
     setFallbackYoutubeUrl(cleanedInitial ? buildYouTubeSearchUrl(cleanedInitial) : '');
+    setSocialSearchUrls(cleanedInitial ? buildAllSocialVideoSearchUrls(cleanedInitial) : {});
     if (cleanedInitial.length >= 2) {
-      void runSearch(initialMode, cleanedInitial);
+      void runSearch(initialMode, cleanedInitial, 'all');
     }
   }, [isOpen, initialMode, initialQuery, runSearch]);
 
@@ -191,12 +238,20 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
 
   const canSelectImage = Boolean(onSelectImage);
   const canSelectVideo = Boolean(onSelectVideo);
+  const effectiveSocialUrls =
+    Object.keys(socialSearchUrls).length > 0
+      ? socialSearchUrls
+      : query.trim().length >= 2
+        ? buildAllSocialVideoSearchUrls(query.trim())
+        : {};
+  const activeExternalPlatformUrl =
+    query.trim().length >= 2 ? buildSocialVideoSearchUrl(videoPlatform, query.trim()) : fallbackYoutubeUrl;
 
   const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="بحث عن صورة أو فيديو يوتيوب"
+      aria-label="بحث صور وفيديوهات مواقع التواصل الاجتماعي"
       dir="rtl"
       data-testid="web-media-search-modal"
       onClick={(e) => {
@@ -209,7 +264,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#161B22] border border-[#E2DFD7] dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden relative"
+        className="w-full max-w-4xl max-h-[92dvh] rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#161B22] border border-[#E2DFD7] dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden relative"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#E2DFD7] dark:border-slate-700 bg-[#FAF9F6] dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0">
@@ -219,10 +274,10 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-[#121619] dark:text-white truncate">
-                بحث صور قوقل وفيديو YouTube
+                بحث الصور وفيديوهات جميع مواقع التواصل الاجتماعي
               </h3>
               <p className="text-[11px] text-[#4B5563] dark:text-slate-400 truncate">
-                يبحث باسم المنتج الكامل · عاين، انسخ الرابط أو اختر مباشرة
+                YouTube · TikTok · Instagram · Facebook · X · Snapchat · Vimeo · Dailymotion · Pinterest والمزيد
               </p>
             </div>
           </div>
@@ -241,7 +296,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
         </div>
 
         {/* Controls */}
-        <div className="px-4 sm:px-5 py-3 border-b border-[#E2DFD7] dark:border-slate-700 space-y-3 shrink-0 bg-white dark:bg-[#161B22]">
+        <div className="px-4 sm:px-5 py-3 border-b border-[#E2DFD7] dark:border-slate-700 space-y-2.5 shrink-0 bg-white dark:bg-[#161B22]">
           <div className="flex flex-wrap items-center gap-2">
             {canSelectImage && (
               <button
@@ -252,7 +307,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                   setMode('image');
                   setError(null);
                   setPreviewImage(null);
-                  if (query.trim().length >= 2) void runSearch('image', query);
+                  if (query.trim().length >= 2) void runSearch('image', query, videoPlatform);
                 }}
                 className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                   mode === 'image'
@@ -273,7 +328,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                   setMode('video');
                   setError(null);
                   setPreviewImage(null);
-                  if (query.trim().length >= 2) void runSearch('video', query);
+                  if (query.trim().length >= 2) void runSearch('video', query, videoPlatform);
                 }}
                 className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                   mode === 'video'
@@ -282,10 +337,55 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                 }`}
               >
                 <Video className="w-3.5 h-3.5" />
-                <span>بحث فيديو YouTube</span>
+                <span>فيديوهات التواصل الاجتماعي</span>
               </button>
             )}
           </div>
+
+          {mode === 'video' && (
+            <div
+              data-testid="video-platform-filter-bar"
+              className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5"
+            >
+              <button
+                type="button"
+                data-testid="video-platform-all"
+                onClick={() => {
+                  setVideoPlatform('all');
+                  if (query.trim().length >= 2) void runSearch('video', query, 'all');
+                }}
+                className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  videoPlatform === 'all'
+                    ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
+                    : 'bg-[#FAF9F6] dark:bg-slate-800 text-[#374151] dark:text-slate-200 border-[#E2DFD7] dark:border-slate-700 hover:border-[#0E7C5B]'
+                }`}
+              >
+                جميع المنصات
+              </button>
+              {SELECTABLE_VIDEO_PLATFORMS.map((p) => {
+                const active = videoPlatform === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    data-testid={`video-platform-${p.id}`}
+                    onClick={() => {
+                      const next = p.id as VideoSearchPlatformFilter;
+                      setVideoPlatform(next);
+                      if (query.trim().length >= 2) void runSearch('video', query, next);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      active
+                        ? p.chipActiveClass
+                        : 'bg-white dark:bg-slate-800 text-[#374151] dark:text-slate-200 border-[#E2DFD7] dark:border-slate-700 hover:border-[#9CA3AF]'
+                    }`}
+                  >
+                    {p.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div role="search" className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
@@ -299,13 +399,15 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                   if (e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation();
-                    void runSearch(mode, query);
+                    void runSearch(mode, query, videoPlatform);
                   }
                 }}
                 placeholder={
                   mode === 'image'
                     ? 'مثال: عسل سدر دوعني عبوة زجاجية'
-                    : 'مثال: مراجعة عسل سدر يمني أصلي'
+                    : activePlatformMeta
+                      ? `ابحث في ${activePlatformMeta.label}: مثال عسل سدر دوعني`
+                      : 'ابحث في يوتيوب وتيك توك وإنستقرام وفيسبوك وإكس وسناب...'
                 }
                 aria-label="عبارة البحث عن صورة أو فيديو"
                 className="w-full min-h-[44px] pr-9 pl-9 rounded-xl border border-[#D1CEC5] dark:border-slate-600 text-sm text-[#121619] dark:text-white bg-white dark:bg-slate-900 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0E7C5B]"
@@ -331,7 +433,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                void runSearch(mode, query);
+                void runSearch(mode, query, videoPlatform);
               }}
               className="min-h-[44px] px-4 rounded-xl bg-[#121619] dark:bg-[#0E7C5B] text-white text-xs font-bold hover:bg-[#272D33] dark:hover:bg-[#0B6449] disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
@@ -372,7 +474,9 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               <span className="text-sm font-semibold">
                 {mode === 'image'
                   ? 'جاري البحث بالاسم الكامل وجلب صور للمعاينة...'
-                  : 'جاري البحث في YouTube وجلب الفيديوهات...'}
+                  : activePlatformMeta
+                    ? `جاري البحث في ${activePlatformMeta.shortLabel} (${activePlatformMeta.label})...`
+                    : 'جاري البحث في يوتيوب وتيك توك وإنستقرام وفيسبوك وباقي المنصات...'}
               </span>
             </div>
           )}
@@ -392,15 +496,17 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                     <span>فتح البحث في صور Google</span>
                   </a>
                 )}
-                {fallbackYoutubeUrl && mode === 'video' && (
+                {mode === 'video' && activeExternalPlatformUrl && (
                   <a
-                    href={fallbackYoutubeUrl}
+                    href={activeExternalPlatformUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>فتح البحث في YouTube</span>
+                    <span>
+                      فتح البحث في {activePlatformMeta ? activePlatformMeta.shortLabel : 'فيديو Google'}
+                    </span>
                   </a>
                 )}
               </div>
@@ -409,7 +515,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
 
           {!loading && !error && !hasSearched && (
             <div className="py-10 text-center text-sm text-[#4B5563] dark:text-slate-400">
-              اكتب اسم المنتج أو القسم أعلاه ثم اضغط <strong className="text-[#121619] dark:text-white">بحث</strong> لاستعراض النتائج ومعاينتها.
+              اكتب اسم المنتج أو القسم أعلاه ثم اضغط <strong className="text-[#121619] dark:text-white">بحث</strong> لاستعراض النتائج ومعاينتها من جميع مواقع التواصل الاجتماعي.
             </div>
           )}
 
@@ -559,66 +665,110 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             </>
           )}
 
-          {/* Video Results */}
+          {/* Video Results (All Social Media Platforms) */}
           {!loading && !error && hasSearched && mode === 'video' && (
             <>
               {videos.length === 0 ? (
-                <div className="py-8 text-center space-y-3">
+                <div className="py-6 text-center space-y-4">
                   <p className="text-sm text-[#4B5563] dark:text-slate-400">
-                    لم نجد فيديوهات YouTube مطابقة. جرّب تعديل عبارة البحث أو افتح بحث YouTube مباشرة.
+                    {activePlatformMeta
+                      ? `لم تظهر نتائج مباشرة داخل ${activePlatformMeta.shortLabel} حالياً. افتح البحث مباشرة في المنصة وانسخ رابط الفيديو:`
+                      : 'لم نجد نتائج فورية حالياً. يمكنك البحث مباشرة في أي منصة تواصل اجتماعي ولصق رابط الفيديو:'}
                   </p>
-                  {fallbackYoutubeUrl && (
-                    <a
-                      href={fallbackYoutubeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-4 rounded-xl bg-[#DC2626] text-white text-xs font-bold hover:bg-[#B91C1C]"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>فتح في YouTube</span>
-                    </a>
-                  )}
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {Object.entries(effectiveSocialUrls).map(([key, url]) => {
+                      const label =
+                        FOOTER_SOCIAL_LINKS.find((l) => l.id === key)?.label || key;
+                      return (
+                        <a
+                          key={key}
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl bg-[#FAF9F6] dark:bg-slate-800 border border-[#D1CEC5] dark:border-slate-600 text-[#121619] dark:text-slate-100 hover:border-[#0E7C5B] text-xs font-bold"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                          <span>{label}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {videos.map((vid) => {
-                    const isPreviewing = previewVideoId === vid.videoId;
+                    const parsedVid = parseSocialVideoUrl(vid.watchUrl);
+                    const platformKey = vid.platform || parsedVid?.platform || 'other';
+                    const meta = getSocialPlatformMeta(platformKey);
+                    const vidKey = `${platformKey}:${vid.videoId}:${vid.watchUrl}`;
+                    const isPreviewing = previewVideoKey === vidKey;
+                    const thumbBroken = Boolean(vid.thumbnailUrl && failedImages[vid.thumbnailUrl]);
+                    const hasThumb = Boolean(vid.thumbnailUrl && !thumbBroken);
+
                     return (
                       <div
-                        key={vid.videoId}
+                        key={vidKey}
                         className="rounded-xl border border-[#E2DFD7] dark:border-slate-700 bg-white dark:bg-slate-800/80 overflow-hidden flex flex-col"
                       >
-                        <div className="aspect-video bg-black relative overflow-hidden">
+                        <div className="aspect-video bg-slate-950 relative overflow-hidden">
                           {isPreviewing ? (
-                            <iframe
-                              src={vid.embedUrl}
+                            <SocialVideoPlayer
+                              url={vid.watchUrl}
                               title={vid.title}
-                              className="w-full h-full"
-                              allowFullScreen
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              autoPlay
+                              compact
+                              showPlatformBar={false}
                             />
                           ) : (
                             <>
-                              <img
-                                src={vid.thumbnailUrl}
-                                alt={vid.title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
+                              {hasThumb ? (
+                                <img
+                                  src={vid.thumbnailUrl}
+                                  alt={vid.title}
+                                  referrerPolicy="no-referrer"
+                                  onError={() =>
+                                    setFailedImages((prev) => ({
+                                      ...prev,
+                                      [vid.thumbnailUrl]: true,
+                                    }))
+                                  }
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div
+                                  className={`w-full h-full bg-gradient-to-br ${meta.surfaceClass} flex flex-col items-center justify-center p-4 text-center text-white/90`}
+                                >
+                                  <span
+                                    className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold mb-1.5 ${meta.badgeClass}`}
+                                  >
+                                    {meta.label}
+                                  </span>
+                                  <span className="text-[11px] text-white/75 line-clamp-2 max-w-[85%]">
+                                    {vid.title}
+                                  </span>
+                                </div>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  setPreviewVideoId(vid.videoId);
+                                  setPreviewVideoKey(vidKey);
                                 }}
                                 aria-label={`معاينة ${vid.title}`}
-                                className="absolute inset-0 bg-black/30 hover:bg-black/45 flex items-center justify-center transition-colors cursor-pointer"
+                                className="absolute inset-0 bg-black/25 hover:bg-black/40 flex items-center justify-center transition-colors cursor-pointer"
                               >
-                                <span className="w-12 h-12 rounded-full bg-[#DC2626] text-white flex items-center justify-center shadow-lg">
+                                <span
+                                  className={`w-12 h-12 rounded-full flex items-center justify-center shadow-lg ${meta.badgeClass}`}
+                                >
                                   <Play className="w-5 h-5 fill-current" />
                                 </span>
                               </button>
+                              <span
+                                className={`absolute top-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-extrabold shadow-xs ${meta.badgeClass}`}
+                              >
+                                {vid.platformLabel || meta.shortLabel}
+                              </span>
                               {vid.duration && (
                                 <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-white text-[10px] font-mono-num">
                                   {vid.duration}
@@ -633,7 +783,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                               {vid.title}
                             </div>
                             <div className="text-[11px] text-[#6B7280] dark:text-slate-400 truncate mt-0.5">
-                              {vid.channel || 'YouTube'}
+                              {vid.channel || meta.label} · {vid.domain}
                             </div>
                           </div>
                           <div className="mt-auto flex items-center gap-2">
@@ -671,7 +821,8 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                               href={vid.watchUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              aria-label="فتح الفيديو في يوتيوب"
+                              aria-label={`فتح الفيديو في ${meta.shortLabel}`}
+                              title={`فتح في ${meta.shortLabel}`}
                               className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#4B5563] dark:text-slate-300 hover:bg-[#FAF9F6] dark:hover:bg-slate-700"
                             >
                               <ExternalLink className="w-4 h-4" />
@@ -708,31 +859,36 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
           )}
         </div>
 
-        {/* Bottom Safe-Area Footer */}
-        <div className="px-4 sm:px-5 py-2.5 border-t border-[#E2DFD7] dark:border-slate-700 bg-[#FAF9F6] dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0 kanz-safe-bottom">
-          <div className="flex items-center gap-3 flex-wrap">
+        {/* Bottom Safe-Area Footer with Quick Search Links to All Social Media Platforms */}
+        <div className="px-4 sm:px-5 py-2.5 border-t border-[#E2DFD7] dark:border-slate-700 bg-[#FAF9F6] dark:bg-slate-900 flex items-center justify-between gap-3 shrink-0 kanz-safe-bottom">
+          <div className="flex items-center gap-2.5 overflow-x-auto min-w-0 py-0.5">
             {fallbackGoogleUrl && (
               <a
                 href={fallbackGoogleUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[11px] font-semibold text-[#0E7C5B] dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                className="text-[11px] font-semibold text-[#0E7C5B] dark:text-emerald-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>صور Google</span>
               </a>
             )}
-            {fallbackYoutubeUrl && (
-              <a
-                href={fallbackYoutubeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] font-semibold text-[#DC2626] dark:text-red-400 hover:underline inline-flex items-center gap-1"
-              >
-                <ExternalLink className="w-3 h-3" />
-                <span>فيديو YouTube</span>
-              </a>
-            )}
+            {FOOTER_SOCIAL_LINKS.map((item) => {
+              const href = effectiveSocialUrls[item.id];
+              if (!href) return null;
+              return (
+                <a
+                  key={item.id}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] font-semibold text-[#374151] dark:text-slate-300 hover:text-[#0E7C5B] dark:hover:text-emerald-400 hover:underline inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                >
+                  <ExternalLink className="w-3 h-3 opacity-70" />
+                  <span>{item.label}</span>
+                </a>
+              );
+            })}
           </div>
           <button
             type="button"
@@ -741,7 +897,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               e.stopPropagation();
               onClose();
             }}
-            className="min-h-[38px] px-3.5 rounded-xl border border-[#D1CEC5] dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold text-[#374151] dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-700 cursor-pointer"
+            className="min-h-[38px] px-3.5 rounded-xl border border-[#D1CEC5] dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold text-[#374151] dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-700 shrink-0 cursor-pointer"
           >
             إغلاق
           </button>

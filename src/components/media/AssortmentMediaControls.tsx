@@ -12,10 +12,14 @@ import {
 } from 'lucide-react';
 import {
   compressImageToDataUrl,
-  extractYouTubeEmbedUrl,
   readVideoToDataUrl,
 } from '../../utils/imageHelpers';
+import {
+  getSocialPlatformMeta,
+  parseSocialVideoUrl,
+} from '../../utils/mediaSearchHelpers';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { SocialVideoPlayer } from './SocialVideoPlayer';
 import { WebMediaSearchModal } from './WebMediaSearchModal';
 
 export type AssortmentMediaSubjectType = 'product' | 'service' | 'category';
@@ -246,7 +250,7 @@ export const AssortmentMediaControls: React.FC<AssortmentMediaControlsProps> = (
         </div>
       </div>
 
-      {/* Video: YouTube Search / Camera Record / Gallery Upload / URL (Collapsible) */}
+      {/* Video: Social Media Search / Camera Record / Gallery Upload / URL (Collapsible) */}
       {includeVideo && onVideoChange && (
         <div className="pt-2 border-t border-[#E2DFD7] dark:border-slate-700 space-y-3">
           {!videoExpanded && !videoValue ? (
@@ -260,7 +264,7 @@ export const AssortmentMediaControls: React.FC<AssortmentMediaControlsProps> = (
                 <span>فيديو توضيحي أو ترويجي (اختياري)</span>
               </span>
               <span className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
-                بحث يوتيوب · تصوير · رفع
+                بحث تواصل · تصوير · رفع
               </span>
             </button>
           ) : (
@@ -270,7 +274,7 @@ export const AssortmentMediaControls: React.FC<AssortmentMediaControlsProps> = (
                   <Video className="w-4 h-4 text-[#0E7C5B] dark:text-emerald-400" />
                   <span>فيديو توضيحي</span>
                   <span className="text-[11px] font-medium text-[#6B7280] dark:text-slate-400">
-                    (يوتيوب · تصوير · رفع)
+                    (كل منصات التواصل · تصوير · رفع)
                   </span>
                 </span>
 
@@ -282,7 +286,7 @@ export const AssortmentMediaControls: React.FC<AssortmentMediaControlsProps> = (
                     className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FEF2F2] dark:bg-red-950/60 border border-[#FECACA] dark:border-red-800 text-[#B91C1C] dark:text-red-200 text-xs font-bold hover:bg-[#FEE2E2] dark:hover:bg-red-900/50 cursor-pointer"
                   >
                     <Search className="w-3.5 h-3.5" />
-                    <span>بحث فيديو YouTube</span>
+                    <span>بحث فيديو تواصل</span>
                   </button>
 
                   <label className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#121619] dark:bg-slate-800 text-white text-xs font-bold hover:bg-[#272D33] dark:hover:bg-slate-700 cursor-pointer">
@@ -330,31 +334,41 @@ export const AssortmentMediaControls: React.FC<AssortmentMediaControlsProps> = (
                 </div>
               </div>
 
-              <input
-                type="text"
-                value={videoValue}
-                onChange={(e) => onVideoChange(e.target.value)}
-                placeholder="أو الصق رابط فيديو https:// أو رابط YouTube..."
-                aria-label="رابط الفيديو التوضيحي"
-                className="w-full min-h-[44px] px-3.5 text-sm bg-white dark:bg-slate-900 text-[#121619] dark:text-white border border-[#D1CEC5] dark:border-slate-600 rounded-xl placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500"
-              />
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={videoValue}
+                  onChange={(e) => onVideoChange(e.target.value)}
+                  placeholder="أو الصق رابط فيديو من YouTube / TikTok / Instagram / Facebook / X / Snapchat / Vimeo..."
+                  aria-label="رابط الفيديو التوضيحي"
+                  className="w-full min-h-[44px] px-3.5 text-sm bg-white dark:bg-slate-900 text-[#121619] dark:text-white border border-[#D1CEC5] dark:border-slate-600 rounded-xl placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500"
+                />
+                {videoValue.trim() && (() => {
+                  const detected = parseSocialVideoUrl(videoValue);
+                  if (!detected) return null;
+                  const meta = getSocialPlatformMeta(detected.platform);
+                  return (
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#4B5563] dark:text-slate-300">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${meta.badgeClass}`}>
+                        {meta.shortLabel}
+                      </span>
+                      <span>
+                        {detected.isDirectVideo
+                          ? 'ملف فيديو مباشر جاهز للعرض داخل المشغل'
+                          : `تم التعرف على رابط ${meta.label} — يُشغّل مباشرة داخل المشغل`}
+                      </span>
+                    </div>
+                  );
+                })()}
+              </div>
 
               {videoValue && (
-                <div className="rounded-xl overflow-hidden border border-[#E2DFD7] dark:border-slate-700 bg-black">
-                  {extractYouTubeEmbedUrl(videoValue) ? (
-                    <iframe
-                      src={extractYouTubeEmbedUrl(videoValue) || undefined}
-                      title="معاينة فيديو الصنف"
-                      className="w-full h-44 sm:h-52"
-                      allowFullScreen
-                    />
-                  ) : (
-                    <video
-                      src={videoValue}
-                      controls
-                      className="w-full max-h-52 object-contain"
-                    />
-                  )}
+                <div className="rounded-xl overflow-hidden border border-[#E2DFD7] dark:border-slate-700 bg-black h-56 sm:h-64">
+                  <SocialVideoPlayer
+                    url={videoValue}
+                    title={itemTitle || 'معاينة فيديو الصنف'}
+                    compact
+                  />
                 </div>
               )}
             </>

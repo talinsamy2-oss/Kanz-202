@@ -366,6 +366,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
             <img
               src={logoSrc}
               alt={siteContent.siteName}
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fbApplied) {
+                  img.dataset.fbApplied = '1';
+                  img.src = '/icon.svg';
+                }
+              }}
               className="w-8 h-8 rounded-lg border object-cover"
               style={{ borderColor: surfaceTheme.borderColor }}
             />
@@ -616,6 +623,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                 <img
                   src={logoSrc}
                   alt={siteContent.siteName}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fbApplied) {
+                      img.dataset.fbApplied = '1';
+                      img.src = '/icon.svg';
+                    }
+                  }}
                   className="w-8 h-8 rounded-xl border shrink-0 object-cover"
                   style={{ borderColor: surfaceTheme.borderColor }}
                 />
@@ -801,6 +815,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                   <img
                     src={logoSrc}
                     alt={siteContent.siteName}
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fbApplied) {
+                        img.dataset.fbApplied = '1';
+                        img.src = '/icon.svg';
+                      }
+                    }}
                     className="w-7 h-7 rounded-lg border shrink-0 object-cover"
                     style={{ borderColor: surfaceTheme.borderColor }}
                   />
@@ -869,6 +890,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                 <img
                   src={logoSrc}
                   alt={siteContent.siteName}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fbApplied) {
+                      img.dataset.fbApplied = '1';
+                      img.src = '/icon.svg';
+                    }
+                  }}
                   className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border object-cover shrink-0"
                   style={{ borderColor: surfaceTheme.borderColor }}
                 />
@@ -1025,6 +1053,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
                 <img
                   src={logoSrc}
                   alt={siteContent.siteName}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fbApplied) {
+                      img.dataset.fbApplied = '1';
+                      img.src = '/icon.svg';
+                    }
+                  }}
                   className="w-7 h-7 rounded-lg border object-cover shrink-0"
                   style={{ borderColor: surfaceTheme.borderColor }}
                 />
@@ -1163,6 +1198,13 @@ export const AppWorkspaceShell: React.FC<AppWorkspaceShellProps> = ({
               <img
                 src={logoSrc}
                 alt={siteContent.siteName}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fbApplied) {
+                    img.dataset.fbApplied = '1';
+                    img.src = '/icon.svg';
+                  }
+                }}
                 className="w-7 h-7 rounded-lg border object-cover shrink-0"
                 style={{ borderColor: surfaceTheme.borderColor }}
               />

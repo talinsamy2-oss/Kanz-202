@@ -1115,7 +1115,7 @@ export const OrderTrackingView: React.FC<OrderTrackingViewProps> = ({
                         </div>
                       ) : (
                         <div className="space-y-4">
-                          <div className="grid grid-cols-4 gap-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                             {SIMPLIFIED_PROGRESS_STEPS.map((step, idx) => {
                               const completed = idx <= stepIndex;
                               const isCurrent = idx === stepIndex;

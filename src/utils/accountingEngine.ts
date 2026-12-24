@@ -238,6 +238,17 @@ export function estimateDeliveryEtaMinutes(params: {
 }
 
 export function generateSecurityPin(): string {
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / 9000) * 9000;
+    let value = 0;
+    do {
+      cryptoObj.getRandomValues(buf);
+      value = buf[0];
+    } while (value >= limit);
+    return String(1000 + (value % 9000));
+  }
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 

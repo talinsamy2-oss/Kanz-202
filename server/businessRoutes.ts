@@ -1427,7 +1427,12 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           return;
         }
       }
-      const cleanAmt = Math.round(Number(amount) || 0);
+      const parsedAmt = Number(amount);
+      if (!Number.isFinite(parsedAmt)) {
+        res.status(400).json({ error: 'قيمة مبلغ التسوية غير صالحة.' });
+        return;
+      }
+      const cleanAmt = Math.round(parsedAmt);
       const dir = direction || (contact.contactType === 'supplier' ? 'pay' : 'collect');
       const currentBal =
         dir === 'collect' ? contact.receivableBalance : contact.payableBalance;
@@ -1748,9 +1753,23 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
 
         if (rawItem.isCustomItem) {
           const customTitle = (rawItem.title || '').trim();
-          const cleanQty = Math.max(1, Math.round(Number(rawItem.qty) || 0));
+          const parsedCustomQty = Number(rawItem.qty);
+          const parsedCustomDiscount = Number(rawItem.discount ?? 0);
+          if (
+            !Number.isFinite(parsedCustomQty) ||
+            parsedCustomQty <= 0 ||
+            parsedCustomQty > 100000 ||
+            !Number.isFinite(parsedCustomDiscount) ||
+            parsedCustomDiscount < 0
+          ) {
+            res.status(400).json({
+              error: `الكمية أو الخصم غير صالح في السطر رقم ${idx + 1}.`,
+            });
+            return;
+          }
+          const cleanQty = Math.round(parsedCustomQty);
           const cleanUnitPrice = Math.round(Number(rawItem.unitPrice));
-          if (!customTitle || !Number.isFinite(cleanUnitPrice) || cleanUnitPrice < 0) {
+          if (!customTitle || !Number.isFinite(cleanUnitPrice) || cleanUnitPrice < 0 || cleanUnitPrice > 100_000_000) {
             res.status(400).json({
               error: `يرجى إدخال اسم البند الحر وسعره بشكل صحيح في السطر رقم ${idx + 1}.`,
             });
@@ -1765,7 +1784,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
             conversionFactor: 1,
             qty: cleanQty,
             unitPrice: cleanUnitPrice,
-            discount: Math.max(0, Math.round(Number(rawItem.discount) || 0)),
+            discount: Math.round(parsedCustomDiscount),
           });
           continue;
         }
@@ -1779,14 +1798,28 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           });
           return;
         }
-        const cleanQty = Math.max(1, Math.round(Number(rawItem.qty) || 0));
+        const parsedQty = Number(rawItem.qty);
+        const parsedDiscount = Number(rawItem.discount ?? 0);
+        if (
+          !Number.isFinite(parsedQty) ||
+          parsedQty <= 0 ||
+          parsedQty > 100000 ||
+          !Number.isFinite(parsedDiscount) ||
+          parsedDiscount < 0
+        ) {
+          res.status(400).json({
+            error: `الكمية أو الخصم غير صالح للصنف (${product.title}).`,
+          });
+          return;
+        }
+        const cleanQty = Math.round(parsedQty);
         const unitInfo = resolveProductUnit(product, rawItem.unitName);
         const baseQty = cleanQty * unitInfo.factorToBase;
 
         // Server is source of truth for catalog sale unit prices (purchase/custom allow explicit price)
         const serverUnitPrice =
           invoiceType === 'purchase'
-            ? typeof rawItem.unitPrice === 'number' && rawItem.unitPrice >= 0
+            ? typeof rawItem.unitPrice === 'number' && Number.isFinite(rawItem.unitPrice) && rawItem.unitPrice >= 0 && rawItem.unitPrice <= 100_000_000
               ? Math.round(rawItem.unitPrice)
               : unitInfo.purchasePrice || unitInfo.salePrice
             : unitInfo.salePrice;
@@ -1832,25 +1865,42 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
       const taxRateBps = store.businessSettings?.taxRateBps ?? 0;
       const defaultFee = store.businessSettings?.defaultInvoiceFee ?? 0;
 
+      const safeDiscount = Number(invoiceDiscount ?? 0);
+      const safeExtraFee = extraFee !== undefined ? Number(extraFee) : defaultFee;
+      if (
+        !Number.isFinite(safeDiscount) ||
+        safeDiscount < 0 ||
+        !Number.isFinite(safeExtraFee) ||
+        safeExtraFee < 0
+      ) {
+        res.status(400).json({ error: 'قيمة الخصم أو الرسوم الإضافية غير صالحة.' });
+        return;
+      }
+
       // Preliminary total to resolve default paidAmount when omitted
       const prelim = calculateBusinessInvoiceTotals({
         items: calcInputs,
-        invoiceDiscount,
+        invoiceDiscount: safeDiscount,
         taxRateBps,
-        extraFee: extraFee !== undefined ? extraFee : defaultFee,
-        paidAmount: paidAmount !== undefined ? paidAmount : 999999999,
+        extraFee: safeExtraFee,
+        paidAmount: paidAmount !== undefined ? 0 : 999999999,
       });
 
-      const actualPaid =
-        paidAmount !== undefined
-          ? Math.max(0, Math.round(Number(paidAmount)))
-          : prelim.grandTotal;
+      let actualPaid = prelim.grandTotal;
+      if (paidAmount !== undefined) {
+        const parsedPaid = Number(paidAmount);
+        if (!Number.isFinite(parsedPaid) || parsedPaid < 0) {
+          res.status(400).json({ error: 'المبلغ المدفوع غير صالح.' });
+          return;
+        }
+        actualPaid = Math.min(prelim.grandTotal, Math.round(parsedPaid));
+      }
 
       const totals = calculateBusinessInvoiceTotals({
         items: calcInputs,
-        invoiceDiscount,
+        invoiceDiscount: safeDiscount,
         taxRateBps,
-        extraFee: extraFee !== undefined ? extraFee : defaultFee,
+        extraFee: safeExtraFee,
         paidAmount: actualPaid,
       });
 
@@ -2109,13 +2159,24 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         return;
       }
 
-      const { amount, paymentMethod, referenceCode, note } = req.body as {
+      const { amount, paymentMethod, referenceCode, note, operationId } = req.body as {
         amount?: number;
         paymentMethod?: WalletProvider;
         referenceCode?: string;
         note?: string;
+        operationId?: string;
       };
-      const cleanAmt = Math.round(Number(amount) || 0);
+      const cleanOpId = operationId?.trim();
+      if (cleanOpId && invoice.payments.some((p) => p.operationId === cleanOpId)) {
+        res.json({ invoice, deduplicated: true });
+        return;
+      }
+      const parsedAmt = Number(amount);
+      if (!Number.isFinite(parsedAmt)) {
+        res.status(400).json({ error: 'مبلغ الدفعة غير صالح.' });
+        return;
+      }
+      const cleanAmt = Math.round(parsedAmt);
       if (cleanAmt <= 0 || cleanAmt > invoice.dueAmount) {
         res.status(400).json({
           error: `مبلغ الدفعة يجب أن يكون بين 1 و ${invoice.dueAmount} ر.ي.`,
@@ -2127,6 +2188,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
       const method: WalletProvider = paymentMethod || 'cod';
       invoice.payments.push({
         id: `bpay-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        operationId: cleanOpId || undefined,
         amount: cleanAmt,
         paymentMethod: method,
         referenceCode: referenceCode?.trim() || undefined,
@@ -3418,7 +3480,14 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           res.status(400).json({ error: 'أحد أصناف الجملة غير متاح لدى البائع.' });
           return;
         }
-        const cleanQty = Math.round(Number(reqItem.qty) || 0);
+        const parsedQty = Number(reqItem.qty);
+        if (!Number.isFinite(parsedQty) || parsedQty <= 0 || parsedQty > 100000) {
+          res.status(400).json({
+            error: `الكمية المطلوبة للصنف (${listing.productTitle}) غير صالحة.`,
+          });
+          return;
+        }
+        const cleanQty = Math.round(parsedQty);
         if (cleanQty < listing.minOrderQty) {
           res.status(400).json({
             error: `الحد الأدنى لطلب (${listing.productTitle}) هو ${listing.minOrderQty} ${listing.unitName}.`,
@@ -3791,12 +3860,14 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         referenceCode?: string;
       };
 
-      const cleanAmt = Math.round(Number(amount) || 0);
+      const parsedAmt = Number(amount);
       if (
         !voucherType ||
         !['receipt', 'payment'].includes(voucherType) ||
         !partyName?.trim() ||
-        cleanAmt <= 0 ||
+        !Number.isFinite(parsedAmt) ||
+        parsedAmt <= 0 ||
+        parsedAmt > 100_000_000 ||
         !description?.trim()
       ) {
         res.status(400).json({
@@ -3804,13 +3875,28 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         });
         return;
       }
+      const cleanAmt = Math.round(parsedAmt);
 
       const method: WalletProvider = paymentMethod || 'cod';
       const cashCode = method === 'cod' ? '1010' : '1020';
       const contraCode = contraAccountCode?.trim() || (voucherType === 'receipt' ? '4010' : '2010');
+      if (contraCode === cashCode) {
+        res.status(400).json({
+          error: 'لا يمكن تسجيل سند مالي يكون فيه الحساب المقابل مطابقاً لحساب الصندوق أو المحفظة.',
+        });
+        return;
+      }
+      const storeAccounts = db.storeAccounts.filter((a) => a.storeId === store.id);
+      if (storeAccounts.length > 0 && !storeAccounts.some((a) => a.code === contraCode)) {
+        res.status(400).json({
+          error: 'الحساب المقابل المحدد غير موجود ضمن دليل حسابات المتجر.',
+        });
+        return;
+      }
 
       const dAccCode = voucherType === 'receipt' ? cashCode : contraCode;
       const cAccCode = voucherType === 'receipt' ? contraCode : cashCode;
+      const cleanRef = referenceCode?.trim() ? ` [مرجع: ${referenceCode.trim().slice(0, 64)}]` : '';
 
       const now = new Date().toISOString();
       const vId = `vch-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -3822,7 +3908,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         amount: cleanAmt,
         sourceType: 'manual_journal',
         sourceId: vId,
-        description: `${voucherType === 'receipt' ? 'سند توريد' : 'سند سحب'} (${partyName.trim()}): ${description.trim()}`,
+        description: `${voucherType === 'receipt' ? 'سند توريد' : 'سند سحب'} (${partyName.trim()}): ${description.trim()}${cleanRef}`,
         actor,
         now,
       });

@@ -5103,7 +5103,16 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const cleanFilename = path.basename(req.params.filename);
-    const targetPath = path.join(backupsDir, cleanFilename);
+    if (!/\.(json|json\.gz)$/i.test(cleanFilename) || cleanFilename.includes('\0')) {
+      res.status(400).json({ error: 'اسم ملف النسخة الاحتياطية غير صالح.' });
+      return;
+    }
+    const resolvedBackupsDir = path.resolve(backupsDir);
+    const targetPath = path.resolve(backupsDir, cleanFilename);
+    if (!targetPath.startsWith(resolvedBackupsDir + path.sep)) {
+      res.status(403).json({ error: 'مسار النسخة الاحتياطية غير مسموح به.' });
+      return;
+    }
     if (!fs.existsSync(targetPath)) {
       res.status(404).json({ error: 'ملف النسخة الاحتياطية غير موجود.' });
       return;
@@ -5121,7 +5130,16 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const cleanFilename = path.basename(req.params.filename);
-    const targetPath = path.join(backupsDir, cleanFilename);
+    if (!/\.(json|json\.gz)$/i.test(cleanFilename) || cleanFilename.includes('\0')) {
+      res.status(400).json({ error: 'اسم ملف النسخة الاحتياطية غير صالح.' });
+      return;
+    }
+    const resolvedBackupsDir = path.resolve(backupsDir);
+    const targetPath = path.resolve(backupsDir, cleanFilename);
+    if (!targetPath.startsWith(resolvedBackupsDir + path.sep)) {
+      res.status(403).json({ error: 'مسار النسخة الاحتياطية غير مسموح به.' });
+      return;
+    }
     if (!fs.existsSync(targetPath)) {
       res.status(404).json({ error: 'ملف النسخة الاحتياطية غير موجود.' });
       return;
@@ -5190,7 +5208,16 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     }
 
     const cleanFilename = path.basename(req.params.filename);
-    const targetPath = path.join(backupsDir, cleanFilename);
+    if (!/\.(json|json\.gz)$/i.test(cleanFilename) || cleanFilename.includes('\0')) {
+      res.status(400).json({ error: 'اسم ملف النسخة الاحتياطية غير صالح.' });
+      return;
+    }
+    const resolvedBackupsDir = path.resolve(backupsDir);
+    const targetPath = path.resolve(backupsDir, cleanFilename);
+    if (!targetPath.startsWith(resolvedBackupsDir + path.sep)) {
+      res.status(403).json({ error: 'مسار النسخة الاحتياطية غير مسموح به.' });
+      return;
+    }
     if (!fs.existsSync(targetPath)) {
       res.status(404).json({ error: 'الملف غير موجود.' });
       return;
@@ -6839,7 +6866,14 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           });
           return;
         }
-        const cleanQty = Math.min(99, Math.max(1, Math.round(Number(item.qty || 1))));
+        const rawQty = item.qty === undefined ? 1 : Number(item.qty);
+        if (!Number.isFinite(rawQty) || rawQty <= 0) {
+          res.status(400).json({
+            error: `الكمية المطلوبة للصنف (${product.title}) غير صالحة.`,
+          });
+          return;
+        }
+        const cleanQty = Math.min(99, Math.max(1, Math.round(rawQty)));
 
         if (product.trackInventory !== false && !product.isService) {
           const prevReq = requestedStockByProduct.get(product.id) || 0;
@@ -8768,11 +8802,6 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         (body.reference || order.doorstepPaymentRef || '').trim() ||
         `WH-${provider.toUpperCase().slice(0, 3)}-${Date.now()}`;
 
-      order.doorstepPaymentMethod = provider;
-      order.doorstepPaymentRef = ref;
-      order.paymentVerificationStatus = 'verified_transfer';
-      order.customerConfirmedReceipt = true;
-
       const assignedDriverUser = order.driverId
         ? db.users.find((u) => u.id === order.driverId)
         : undefined;
@@ -8780,6 +8809,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         ? getOrCreateDriverWallet(assignedDriverUser)
         : undefined;
 
+      const prevVerificationStatus = order.paymentVerificationStatus;
+      order.paymentVerificationStatus = 'verified_transfer';
       const release = confirmDeliveryWithEscrowRelease({
         order,
         users: db.users,
@@ -8789,6 +8820,18 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         actorRole: 'admin',
         now,
       });
+
+      if (!release.ok) {
+        order.paymentVerificationStatus = prevVerificationStatus;
+        res.status(400).json({
+          error: release.error || 'تعذر تحرير الضمان وتسوية الطلب عبر بوابة الدفع.',
+        });
+        return;
+      }
+
+      order.doorstepPaymentMethod = provider;
+      order.doorstepPaymentRef = ref;
+      order.customerConfirmedReceipt = true;
 
       if (release.transactions.length > 0) {
         db.transactions.unshift(...release.transactions);

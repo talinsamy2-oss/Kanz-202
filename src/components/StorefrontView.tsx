@@ -39,6 +39,7 @@ import {
   Flag,
   Box,
   Navigation,
+  Package,
 } from 'lucide-react';
 import { formatCategoryLabel, formatStoreName } from '../utils/arabicTextHelper';
 import {
@@ -145,7 +146,7 @@ import {
   sortStoresByPreference,
   type StoreSortMode,
 } from '../utils/craftEngine';
-import { extractYouTubeEmbedUrl } from '../utils/imageHelpers';
+import { SocialVideoPlayer } from './media/SocialVideoPlayer';
 import { GrowthOffersAndLoyaltyBar } from './growth/GrowthOffersAndLoyaltyBar';
 import {
   buildCraftQuotePdfSpec,
@@ -1887,7 +1888,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       <div
         ref={categoriesScrollRef}
         dir="rtl"
-        className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto overscroll-x-contain scroll-px-1 snap-x snap-mandatory pb-1 no-scrollbar"
+        className="flex items-stretch gap-2.5 sm:gap-3 overflow-x-auto overscroll-x-contain scroll-px-1 snap-x snap-mandatory py-1 px-0.5 no-scrollbar"
       >
         {/* "All Categories" Card */}
         <button
@@ -1895,9 +1896,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           data-testid="carousel-cat-all"
           onClick={() => handleSelectMainCategory('all')}
           aria-pressed={selectedMainCategoryId === 'all'}
-          className={`group w-[112px] sm:w-[136px] lg:w-[148px] shrink-0 rounded-xl overflow-hidden snap-start cursor-pointer transition-all select-none flex flex-col items-stretch text-center border ${
+          className={`group w-[112px] sm:w-[136px] lg:w-[148px] shrink-0 rounded-xl overflow-hidden snap-start cursor-pointer transition-all select-none flex flex-col items-stretch text-center border-2 ${
             selectedMainCategoryId === 'all'
-              ? 'border-[#0E7C5B] ring-1 ring-[#0E7C5B] bg-emerald-50'
+              ? 'border-[#0E7C5B] bg-emerald-50 shadow-xs'
               : 'border-slate-200/90 bg-white hover:border-[#0E7C5B]/50 hover:shadow-xs'
           }`}
         >
@@ -1907,6 +1908,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               alt=""
               className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
               loading="eager"
+              onError={(e) => {
+                const target = e.currentTarget;
+                if (!target.dataset.fbApplied) {
+                  target.dataset.fbApplied = '1';
+                  target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                }
+              }}
             />
           </div>
           <div className="flex-1 min-h-[46px] px-2 py-2 flex items-center justify-center">
@@ -1944,9 +1952,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               data-testid={`carousel-cat-${cat.id}`}
               aria-pressed={isSelected}
               title={`${formattedName} - ${storesCount} متجر و${prodsCount} منتج`}
-              className={`group w-[112px] sm:w-[136px] lg:w-[148px] shrink-0 rounded-xl overflow-hidden snap-start cursor-pointer transition-all select-none flex flex-col items-stretch text-center border ${
+              className={`group w-[112px] sm:w-[136px] lg:w-[148px] shrink-0 rounded-xl overflow-hidden snap-start cursor-pointer transition-all select-none flex flex-col items-stretch text-center border-2 ${
                 isSelected
-                  ? 'border-[#0E7C5B] ring-1 ring-[#0E7C5B] bg-emerald-50'
+                  ? 'border-[#0E7C5B] bg-emerald-50 shadow-xs'
                   : 'border-slate-200/90 bg-white hover:border-[#0E7C5B]/50 hover:shadow-xs'
               }`}
               onClick={() =>
@@ -1957,11 +1965,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 <img
                   src={liveImg}
                   alt=""
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
                   loading="eager"
                   onError={(e) => {
                     const target = e.currentTarget;
-                    if (target.src !== DEFAULT_CATEGORY_FALLBACK_IMAGE) {
+                    if (!target.dataset.fbApplied) {
+                      target.dataset.fbApplied = '1';
                       target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
                     }
                   }}
@@ -2129,22 +2139,32 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 >
                   {!brokenImages[store.id] ? (
                     <img
-                      src={store.image}
+                      src={sanitizeSafeMediaUrl(store.image, DEFAULT_CATEGORY_FALLBACK_IMAGE)}
                       alt={formatStoreName(store.name)}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
-                      onError={() =>
+                      onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.dataset.fbApplied) {
+                          target.dataset.fbApplied = '1';
+                          const fallbackCat = categories.find((c) => c.id === store.categoryId);
+                          target.src = fallbackCat
+                            ? resolveCategoryLiveImage(fallbackCat, stores, products, categories)
+                            : DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                          return;
+                        }
                         setBrokenImages((prev) => ({
                           ...prev,
                           [store.id]: true,
-                        }))
-                      }
+                        }));
+                      }}
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs text-[#4B5563]">
-                      {formatStoreName(store.name)}
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-xs text-[#4B5563] p-3 text-center">
+                      <Store className="w-6 h-6 text-[#0E7C5B]/70" />
+                      <span className="line-clamp-2 font-semibold">{formatStoreName(store.name)}</span>
                     </div>
                   )}
                   <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/70 to-transparent pointer-events-none" />
@@ -2227,7 +2247,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         : 'top-14 md:top-16';
 
   return (
-    <div className="pb-16">
+    <div className="pb-24">
       {orderConfirmation && (
         <section
           aria-label="تأكيد إنشاء الطلب"
@@ -3382,22 +3402,32 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             >
                               {!brokenImages[product.id] ? (
                                 <img
-                                  src={product.image}
+                                  src={sanitizeSafeMediaUrl(product.image, DEFAULT_CATEGORY_FALLBACK_IMAGE)}
                                   alt={product.title}
                                   loading="lazy"
                                   decoding="async"
                                   referrerPolicy="no-referrer"
-                                  onError={() =>
+                                  onError={(e) => {
+                                    const target = e.currentTarget;
+                                    if (!target.dataset.fbApplied) {
+                                      target.dataset.fbApplied = '1';
+                                      const fallbackCat = categories.find((c) => c.id === product.categoryId);
+                                      target.src = fallbackCat
+                                        ? resolveCategoryLiveImage(fallbackCat, stores, products, categories)
+                                        : DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                                      return;
+                                    }
                                     setBrokenImages((prev) => ({
                                       ...prev,
                                       [product.id]: true,
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                   className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-xs text-[#4B5563]">
-                                  {product.title}
+                                <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-xs text-[#4B5563] p-3 text-center">
+                                  <Package className="w-6 h-6 text-[#0E7C5B]/70" />
+                                  <span className="line-clamp-2 font-semibold">{product.title}</span>
                                 </div>
                               )}
                               <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
@@ -3875,11 +3905,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         className="flex items-center gap-3 p-3 bg-white border border-[#E2E9E4] rounded-xl shadow-[0_2px_8px_rgba(16,40,28,0.04)]"
                       >
                         <img
-                          src={entry.variantImage || entry.product.image || DEFAULT_CATEGORY_FALLBACK_IMAGE}
+                          src={sanitizeSafeMediaUrl(entry.variantImage || entry.product.image, DEFAULT_CATEGORY_FALLBACK_IMAGE)}
                           alt=""
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           onError={(event) => {
-                            event.currentTarget.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                            const target = event.currentTarget;
+                            if (!target.dataset.fbApplied) {
+                              target.dataset.fbApplied = '1';
+                              target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                            }
                           }}
                           className="w-16 h-16 rounded-lg object-cover bg-[#F1F4F1] border border-[#E7ECE8] shrink-0"
                         />
@@ -4527,7 +4562,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label
                     htmlFor="quote-gov"
@@ -4708,22 +4743,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               </button>
             </div>
             <div className="p-3 sm:p-4 bg-black flex-1 min-h-0 overflow-y-auto kanz-safe-bottom">
-              {extractYouTubeEmbedUrl(videoPreviewProduct.videoUrl) ? (
-                <iframe
-                  src={extractYouTubeEmbedUrl(videoPreviewProduct.videoUrl) || undefined}
+              <div className="w-full h-80 sm:h-96 rounded-xl overflow-hidden">
+                <SocialVideoPlayer
+                  url={videoPreviewProduct.videoUrl}
                   title={videoPreviewProduct.title}
-                  className="w-full h-72 sm:h-96 rounded-xl"
-                  allowFullScreen
-                />
-              ) : (
-                <video
-                  src={videoPreviewProduct.videoUrl}
-                  controls
                   autoPlay
-                  playsInline
-                  className="w-full max-h-[70vh] rounded-xl object-contain"
                 />
-              )}
+              </div>
             </div>
           </div>
         </div>
@@ -4762,6 +4788,14 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       categories
                     )}
                     alt={modalMainCategory.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const target = e.currentTarget;
+                      if (!target.dataset.fbApplied) {
+                        target.dataset.fbApplied = '1';
+                        target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -4983,6 +5017,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                               }
                               alt={prod.title}
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const target = e.currentTarget;
+                                if (!target.dataset.fbApplied) {
+                                  target.dataset.fbApplied = '1';
+                                  target.src = DEFAULT_CATEGORY_FALLBACK_IMAGE;
+                                }
+                              }}
                               className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                             />
                             {activeOffer && (

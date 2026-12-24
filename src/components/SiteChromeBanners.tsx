@@ -271,6 +271,13 @@ export const InterfacePromoBanners: React.FC<InterfacePromoBannersProps> = ({
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fbApplied) {
+                        img.dataset.fbApplied = '1';
+                        img.src = '/src/assets/images/hero_yemen_commerce_1794956798825.jpg';
+                      }
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -308,6 +315,13 @@ export const SiteFooter: React.FC<SiteFooterProps> = React.memo(({
               alt={content.siteName}
               loading="lazy"
               decoding="async"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fbApplied) {
+                  img.dataset.fbApplied = '1';
+                  img.src = '/icon.svg';
+                }
+              }}
               className="w-9 h-9 rounded-xl border border-white/15 object-cover bg-white/5"
             />
             <div>

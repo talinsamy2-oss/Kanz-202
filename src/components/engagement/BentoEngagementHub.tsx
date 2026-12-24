@@ -36,6 +36,7 @@ import {
   formatVariantCountLabel,
   getProductDisplayPriceRange,
 } from '../../utils/productVariants';
+import { sanitizeSafeMediaUrl } from '../../utils/siteContentEngine';
 
 export interface BentoProductLite {
   id: string;
@@ -650,14 +651,18 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                 >
                   <span className="block w-full h-full rounded-full overflow-hidden bg-white dark:bg-stone-800 border-2 border-white dark:border-stone-900">
                     <img
-                      src={story.mediaUrl || FALLBACK_STORY_IMG}
+                      src={sanitizeSafeMediaUrl(story.mediaUrl, FALLBACK_STORY_IMG)}
                       alt={story.authorName}
                       loading="lazy"
                       decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = FALLBACK_STORY_IMG;
+                        const img = e.currentTarget;
+                        if (!img.dataset.fbApplied) {
+                          img.dataset.fbApplied = '1';
+                          img.src = FALLBACK_STORY_IMG;
+                        }
                       }}
                     />
                   </span>
@@ -684,14 +689,18 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
         {/* Primary Focal Anchor (7 cols desktop) */}
         <div className="lg:col-span-7 relative overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 min-h-[215px] sm:min-h-[245px] flex flex-col justify-end">
           <img
-            src={showcaseImage}
+            src={sanitizeSafeMediaUrl(showcaseImage, heroImage)}
             alt={showcaseTitle}
             fetchPriority="high"
             decoding="async"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = heroImage;
+              const img = e.currentTarget;
+              if (!img.dataset.fbApplied) {
+                img.dataset.fbApplied = '1';
+                img.src = heroImage;
+              }
             }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#090D10]/96 via-[#090D10]/78 to-[#090D10]/32 sm:bg-gradient-to-l sm:from-[#090D10]/95 sm:via-[#090D10]/78 sm:to-[#090D10]/28" />
@@ -778,14 +787,18 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
             {primaryDeal ? (
               <div className="flex items-center gap-3">
                 <img
-                  src={primaryDeal.image || FALLBACK_STORY_IMG}
+                  src={sanitizeSafeMediaUrl(primaryDeal.image, FALLBACK_STORY_IMG)}
                   alt={primaryDeal.title}
                   loading="lazy"
                   decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-xl object-cover shrink-0 bg-stone-100"
                   onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = FALLBACK_STORY_IMG;
+                    const img = e.currentTarget;
+                    if (!img.dataset.fbApplied) {
+                      img.dataset.fbApplied = '1';
+                      img.src = FALLBACK_STORY_IMG;
+                    }
                   }}
                 />
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -965,7 +978,7 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                 >
                   <div className="relative aspect-[4/3] bg-white dark:bg-stone-950 border-b border-stone-100 dark:border-stone-800 p-1.5 overflow-hidden flex items-center justify-center">
                     <img
-                      src={product.image || FALLBACK_STORY_IMG}
+                      src={sanitizeSafeMediaUrl(product.image, FALLBACK_STORY_IMG)}
                       alt={product.title}
                       loading="lazy"
                       decoding="async"
@@ -973,7 +986,11 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                       onClick={() => handleOpenProduct(product)}
                       className="w-full h-full object-contain cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = FALLBACK_STORY_IMG;
+                        const img = e.currentTarget;
+                        if (!img.dataset.fbApplied) {
+                          img.dataset.fbApplied = '1';
+                          img.src = FALLBACK_STORY_IMG;
+                        }
                       }}
                     />
                     {hasVariants && (
@@ -1046,12 +1063,16 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
             onClick={(e) => e.stopPropagation()}
           >
             <img
-              src={activeStory.mediaUrl || FALLBACK_STORY_IMG}
+              src={sanitizeSafeMediaUrl(activeStory.mediaUrl, FALLBACK_STORY_IMG)}
               alt={activeStory.caption}
               referrerPolicy="no-referrer"
               className="absolute inset-0 w-full h-full object-cover"
               onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = FALLBACK_STORY_IMG;
+                const img = e.currentTarget;
+                if (!img.dataset.fbApplied) {
+                  img.dataset.fbApplied = '1';
+                  img.src = FALLBACK_STORY_IMG;
+                }
               }}
             />
             <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/85" />
@@ -1079,8 +1100,16 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-9 h-9 rounded-full overflow-hidden border border-white/40 shrink-0 bg-stone-800">
                     <img
-                      src={activeStory.authorAvatar || activeStory.mediaUrl || FALLBACK_STORY_IMG}
+                      src={sanitizeSafeMediaUrl(activeStory.authorAvatar || activeStory.mediaUrl, FALLBACK_STORY_IMG)}
                       alt={activeStory.authorName}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.fbApplied) {
+                          img.dataset.fbApplied = '1';
+                          img.src = FALLBACK_STORY_IMG;
+                        }
+                      }}
                       className="w-full h-full object-cover"
                     />
                   </div>

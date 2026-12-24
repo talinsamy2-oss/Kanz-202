@@ -36,8 +36,8 @@ import type {
 } from '../../types/platform';
 import { formatCategoryLabel, formatStoreName } from '../../utils/arabicTextHelper';
 import { resolveItemCategoryLabels, DEFAULT_CATEGORY_FALLBACK_IMAGE } from '../../utils/categoryEngine';
-import { extractYouTubeEmbedUrl } from '../../utils/imageHelpers';
 import { sanitizeSafeMediaUrl } from '../../utils/siteContentEngine';
+import { SocialVideoPlayer } from '../media/SocialVideoPlayer';
 import {
   findSiblingSizeProducts,
   formatVariantCountLabel,
@@ -222,7 +222,6 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const activeStockQty =
     selectedVariant?.stockQty !== undefined ? selectedVariant.stockQty : product.stockQty;
   const activeBarcode = selectedVariant?.barcode || product.barcode || product.sku;
-  const youtubeEmbed = extractYouTubeEmbedUrl(product.videoUrl);
   const hasVideo = Boolean(product.videoUrl && product.videoUrl.trim());
   const unitConversions = Array.isArray(product.unitConversions) ? product.unitConversions : [];
 
@@ -287,23 +286,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {/* Uncropped Full-Clarity Visual Viewer (Zero overlays covering photo corners) */}
               <div className="rounded-2xl border border-[#E2DFD7] dark:border-stone-800 bg-white dark:bg-stone-950 overflow-hidden">
                 <div className="relative w-full h-[240px] sm:h-[310px] lg:h-[360px] flex items-center justify-center bg-white dark:bg-stone-950 p-2">
-                  {mediaMode === 'video' && hasVideo ? (
-                    youtubeEmbed ? (
-                      <iframe
-                        src={youtubeEmbed}
+                  {mediaMode === 'video' && hasVideo && product.videoUrl ? (
+                    <div className="w-full h-full rounded-xl overflow-hidden">
+                      <SocialVideoPlayer
+                        url={product.videoUrl}
                         title={`فيديو ${product.title}`}
-                        className="w-full h-full rounded-xl"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    ) : (
-                      <video
-                        src={product.videoUrl}
-                        controls
                         autoPlay
-                        className="w-full h-full object-contain bg-black rounded-xl"
+                        compact
                       />
-                    )
+                    </div>
                   ) : (
                     <button
                       type="button"
@@ -435,6 +426,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                               src={thumb.url}
                               alt={thumb.label}
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fbApplied) {
+                                  img.dataset.fbApplied = '1';
+                                  img.src = FALLBACK_PRODUCT_IMG;
+                                }
+                              }}
                               className="w-full h-full object-contain"
                             />
                             <span className="absolute inset-x-0 bottom-0 bg-black/70 text-white text-[9px] font-semibold px-1 py-0.5 truncate text-center">
@@ -457,6 +455,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                         src={sanitizeSafeMediaUrl(store.image, FALLBACK_PRODUCT_IMG)}
                         alt={store.name}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (!img.dataset.fbApplied) {
+                            img.dataset.fbApplied = '1';
+                            img.src = FALLBACK_PRODUCT_IMG;
+                          }
+                        }}
                         className="w-10 h-10 rounded-xl object-cover border border-[#E2DFD7] dark:border-stone-700 shrink-0"
                       />
                       <div className="min-w-0">
@@ -1047,6 +1052,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               src={mainDisplayImage}
               alt={product.title}
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.dataset.fbApplied) {
+                  img.dataset.fbApplied = '1';
+                  img.src = FALLBACK_PRODUCT_IMG;
+                }
+              }}
               className="max-w-full max-h-[82dvh] w-auto h-auto object-contain rounded-xl"
             />
           </div>
