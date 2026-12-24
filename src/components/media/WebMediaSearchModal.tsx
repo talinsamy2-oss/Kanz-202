@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getAuthBearerHeaders } from '../../services/localAppStorage';
 import {
   Check,
+  Copy,
   ExternalLink,
   Eye,
   Image as ImageIcon,
@@ -40,7 +42,6 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   isOpen,
   initialMode,
   initialQuery = '',
-  category = '',
   onClose,
   onSelectImage,
   onSelectVideo,
@@ -58,59 +59,101 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   const [hasSearched, setHasSearched] = useState(false);
   const [fallbackGoogleUrl, setFallbackGoogleUrl] = useState('');
   const [fallbackYoutubeUrl, setFallbackYoutubeUrl] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
-  const runSearch = useCallback(
-    async (targetMode: 'image' | 'video', targetQuery: string) => {
-      const cleanQ = targetQuery.trim();
-      if (cleanQ.length < 2) {
-        setError('يرجى إدخال اسم المنتج أو القسم (حرفين على الأقل).');
-        return;
-      }
-      setLoading(true);
-      setError(null);
-      setHasSearched(true);
-      setPreviewVideoId(null);
-      setPreviewImage(null);
-      setFallbackGoogleUrl(buildGoogleImagesSearchUrl(cleanQ));
-      setFallbackYoutubeUrl(buildYouTubeSearchUrl(cleanQ));
+  const handleCopyLink = useCallback(async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      window.setTimeout(() => {
+        setCopiedUrl((prev) => (prev === url ? null : prev));
+      }, 1800);
+    } catch {
+      // clipboard blocked in restricted iframes — ignore gracefully
+    }
+  }, []);
 
-      try {
-        const res = await fetch('/api/media/search', {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({
-            query: cleanQ,
-            type: targetMode,
-            category: category || undefined,
-          }),
-        });
-        const data = (await res.json().catch(() => ({}))) as Partial<MediaSearchResponse> & {
-          error?: string;
-        };
-        if (!res.ok) {
-          if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
-          if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
-          setError(data.error || 'تعذر تنفيذ البحث حالياً. حاول مرة أخرى أو الصق الرابط مباشرة.');
-          return;
-        }
-        setImages(Array.isArray(data.images) ? data.images : []);
-        setVideos(Array.isArray(data.videos) ? data.videos : []);
-        setSources(Array.isArray(data.sources) ? data.sources : []);
-        setFailedImages({});
+  const quickChips =
+    mode === 'image'
+      ? ['خلفية بيضاء', 'صورة عالية الدقة', 'الأصلي']
+      : ['مراجعة', 'فتح العلبة', 'شرح استخدام'];
+
+  const applyQuickChip = (chip: string) => {
+    const base = query.trim();
+    if (!base) return;
+    if (base.includes(chip)) {
+      void runSearch(mode, base);
+      return;
+    }
+    const next = `${base} ${chip}`;
+    setQuery(next);
+    void runSearch(mode, next);
+  };
+
+  const wasOpenRef = useRef(false);
+  const requestIdRef = useRef(0);
+
+  const runSearch = useCallback(async (targetMode: 'image' | 'video', targetQuery: string) => {
+    const cleanQ = targetQuery.trim();
+    if (cleanQ.length < 2) {
+      setError('يرجى إدخال اسم المنتج أو القسم (حرفين على الأقل).');
+      return;
+    }
+    const reqId = ++requestIdRef.current;
+    setLoading(true);
+    setError(null);
+    setHasSearched(true);
+    setPreviewVideoId(null);
+    setPreviewImage(null);
+    setFallbackGoogleUrl(buildGoogleImagesSearchUrl(cleanQ));
+    setFallbackYoutubeUrl(buildYouTubeSearchUrl(cleanQ));
+
+    try {
+      const res = await fetch('/api/media/search', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        credentials: 'include',
+        body: JSON.stringify({
+          query: cleanQ,
+          type: targetMode,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as Partial<MediaSearchResponse> & {
+        error?: string;
+      };
+      if (reqId !== requestIdRef.current) return;
+      if (!res.ok) {
         if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
         if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
-      } catch {
-        setError('تعذر الاتصال بالخادم أثناء البحث. تحقق من الاتصال وأعد المحاولة.');
-      } finally {
+        setError(data.error || 'تعذر تنفيذ البحث حالياً. حاول مرة أخرى أو الصق الرابط مباشرة.');
+        return;
+      }
+      setImages(Array.isArray(data.images) ? data.images : []);
+      setVideos(Array.isArray(data.videos) ? data.videos : []);
+      setSources(Array.isArray(data.sources) ? data.sources : []);
+      setFailedImages({});
+      if (data.googleImagesSearchUrl) setFallbackGoogleUrl(data.googleImagesSearchUrl);
+      if (data.youtubeSearchUrl) setFallbackYoutubeUrl(data.youtubeSearchUrl);
+    } catch {
+      if (reqId !== requestIdRef.current) return;
+      setError('تعذر الاتصال بالخادم أثناء البحث. تحقق من الاتصال وأعد المحاولة.');
+    } finally {
+      if (reqId === requestIdRef.current) {
         setLoading(false);
       }
-    },
-    [category]
-  );
+    }
+  }, []);
 
+  // Only initialize state and run auto-search on the closed -> open transition
+  // so typing, re-searching, or parent re-renders never overwrite the user's query.
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     setMode(initialMode);
     const cleanedInitial = initialQuery.trim();
     setQuery(cleanedInitial);
@@ -149,7 +192,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
   const canSelectImage = Boolean(onSelectImage);
   const canSelectVideo = Boolean(onSelectVideo);
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
@@ -176,16 +219,20 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-[#121619] dark:text-white truncate">
-                بحث عن صورة المنتج أو فيديو من YouTube
+                بحث صور قوقل وفيديو YouTube
               </h3>
               <p className="text-[11px] text-[#4B5563] dark:text-slate-400 truncate">
-                استعرض النتائج ومعاينتها بحجم كامل ثم اختر لإضافة الرابط تلقائياً
+                يبحث باسم المنتج الكامل · عاين، انسخ الرابط أو اختر مباشرة
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+            }}
             aria-label="إغلاق نافذة البحث"
             className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-[#E2DFD7] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#121619] dark:text-slate-200 hover:bg-[#F7F6F2] dark:hover:bg-slate-700 shrink-0 cursor-pointer"
           >
@@ -199,7 +246,9 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             {canSelectImage && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setMode('image');
                   setError(null);
                   setPreviewImage(null);
@@ -212,13 +261,15 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>بحث عن صور</span>
+                <span>صور Google / الويب</span>
               </button>
             )}
             {canSelectVideo && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
                   setMode('video');
                   setError(null);
                   setPreviewImage(null);
@@ -236,37 +287,81 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             )}
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runSearch(mode, query);
-            }}
-            className="flex items-center gap-2"
-          >
+          <div role="search" className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
               <Search className="w-4 h-4 text-[#6B7280] dark:text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="search"
+                type="text"
+                enterKeyHint="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void runSearch(mode, query);
+                  }
+                }}
                 placeholder={
                   mode === 'image'
                     ? 'مثال: عسل سدر دوعني عبوة زجاجية'
                     : 'مثال: مراجعة عسل سدر يمني أصلي'
                 }
                 aria-label="عبارة البحث عن صورة أو فيديو"
-                className="w-full min-h-[44px] pr-9 pl-3 rounded-xl border border-[#D1CEC5] dark:border-slate-600 text-sm text-[#121619] dark:text-white bg-white dark:bg-slate-900 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0E7C5B]"
+                className="w-full min-h-[44px] pr-9 pl-9 rounded-xl border border-[#D1CEC5] dark:border-slate-600 text-sm text-[#121619] dark:text-white bg-white dark:bg-slate-900 placeholder:text-[#9CA3AF] dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-[#0E7C5B]"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setQuery('');
+                  }}
+                  aria-label="مسح نص البحث"
+                  className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-[#6B7280] hover:bg-[#F7F6F2] dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
             <button
-              type="submit"
+              type="button"
               disabled={loading}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void runSearch(mode, query);
+              }}
               className="min-h-[44px] px-4 rounded-xl bg-[#121619] dark:bg-[#0E7C5B] text-white text-xs font-bold hover:bg-[#272D33] dark:hover:bg-[#0B6449] disabled:opacity-60 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               <span>{loading ? 'جاري البحث...' : 'بحث'}</span>
             </button>
-          </form>
+          </div>
+
+          {query.trim().length >= 2 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-0.5">
+              <span className="text-[11px] font-semibold text-[#6B7280] dark:text-slate-400 whitespace-nowrap shrink-0">
+                تحسين البحث:
+              </span>
+              {quickChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={loading}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    applyQuickChip(chip);
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[#E2DFD7] dark:border-slate-700 bg-[#FAF9F6] dark:bg-slate-800 hover:border-[#0E7C5B] text-[11px] font-semibold text-[#374151] dark:text-slate-200 whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                >
+                  + {chip}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Results Body */}
@@ -276,7 +371,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               <Loader2 className="w-7 h-7 animate-spin text-[#0E7C5B]" />
               <span className="text-sm font-semibold">
                 {mode === 'image'
-                  ? 'جاري جلب صور مناسبة للمعاينة...'
+                  ? 'جاري البحث بالاسم الكامل وجلب صور للمعاينة...'
                   : 'جاري البحث في YouTube وجلب الفيديوهات...'}
               </span>
             </div>
@@ -324,7 +419,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               {images.length === 0 ? (
                 <div className="py-8 text-center space-y-3">
                   <p className="text-sm text-[#4B5563] dark:text-slate-400">
-                    لم نجد صوراً مطابقة. جرّب عبارة أبسط أو افتح صور Google لإيجاد الرابط المباشر.
+                    لم نجد صوراً مطابقة. جرّب تعديل عبارة البحث أو افتح صور Google لإيجاد الرابط المباشر.
                   </p>
                   {fallbackGoogleUrl && (
                     <a
@@ -349,7 +444,11 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => !imgBroken && setPreviewImage(item)}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (!imgBroken) setPreviewImage(item);
+                          }}
                           disabled={imgBroken}
                           aria-label={`معاينة صورة ${item.title}`}
                           className="aspect-[4/3] bg-[#F7F6F2] dark:bg-slate-900 relative overflow-hidden flex items-center justify-center w-full group cursor-pointer disabled:cursor-default"
@@ -397,7 +496,9 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                           <div className="mt-auto flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
                                 onSelectImage?.(item.imageUrl);
                                 onClose();
                               }}
@@ -409,20 +510,41 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                             {!imgBroken && (
                               <button
                                 type="button"
-                                onClick={() => setPreviewImage(item)}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setPreviewImage(item);
+                                }}
                                 aria-label="معاينة الصورة بحجم أكبر"
                                 className="min-w-[36px] min-h-[38px] rounded-lg border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#374151] dark:text-slate-200 hover:bg-[#FAF9F6] dark:hover:bg-slate-700 cursor-pointer"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void handleCopyLink(item.imageUrl);
+                              }}
+                              aria-label="نسخ رابط الصورة"
+                              title={copiedUrl === item.imageUrl ? 'تم النسخ!' : 'نسخ الرابط'}
+                              className="min-w-[34px] min-h-[38px] rounded-lg border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#374151] dark:text-slate-200 hover:bg-[#FAF9F6] dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              {copiedUrl === item.imageUrl ? (
+                                <Check className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
                             {item.sourceUrl && (
                               <a
                                 href={item.sourceUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label="فتح المصدر"
-                                className="min-w-[36px] min-h-[38px] rounded-lg border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#4B5563] dark:text-slate-300 hover:bg-[#FAF9F6] dark:hover:bg-slate-700"
+                                className="min-w-[34px] min-h-[38px] rounded-lg border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#4B5563] dark:text-slate-300 hover:bg-[#FAF9F6] dark:hover:bg-slate-700"
                               >
                                 <ExternalLink className="w-3.5 h-3.5" />
                               </a>
@@ -443,7 +565,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               {videos.length === 0 ? (
                 <div className="py-8 text-center space-y-3">
                   <p className="text-sm text-[#4B5563] dark:text-slate-400">
-                    لم نجد فيديوهات YouTube مطابقة. جرّب عبارة أخرى أو افتح بحث YouTube مباشرة.
+                    لم نجد فيديوهات YouTube مطابقة. جرّب تعديل عبارة البحث أو افتح بحث YouTube مباشرة.
                   </p>
                   {fallbackYoutubeUrl && (
                     <a
@@ -485,7 +607,11 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                               />
                               <button
                                 type="button"
-                                onClick={() => setPreviewVideoId(vid.videoId)}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setPreviewVideoId(vid.videoId);
+                                }}
                                 aria-label={`معاينة ${vid.title}`}
                                 className="absolute inset-0 bg-black/30 hover:bg-black/45 flex items-center justify-center transition-colors cursor-pointer"
                               >
@@ -513,7 +639,9 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                           <div className="mt-auto flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
                                 onSelectVideo?.(vid.watchUrl);
                                 onClose();
                               }}
@@ -521,6 +649,23 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
                             >
                               <Check className="w-4 h-4" />
                               <span>اختيار وإضافة الرابط</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                void handleCopyLink(vid.watchUrl);
+                              }}
+                              aria-label="نسخ رابط الفيديو"
+                              title={copiedUrl === vid.watchUrl ? 'تم النسخ!' : 'نسخ الرابط'}
+                              className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D1CEC5] dark:border-slate-600 flex items-center justify-center text-[#374151] dark:text-slate-200 hover:bg-[#FAF9F6] dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              {copiedUrl === vid.watchUrl ? (
+                                <Check className="w-4 h-4 text-[#0E7C5B]" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
                             </button>
                             <a
                               href={vid.watchUrl}
@@ -541,7 +686,7 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             </>
           )}
 
-          {/* Grounded Sources Footer */}
+          {/* Sources Footer */}
           {!loading && sources.length > 0 && (
             <div className="pt-3 border-t border-[#E2DFD7] dark:border-slate-700 space-y-2">
               <div className="text-[11px] font-bold text-[#4B5563] dark:text-slate-400">مصادر البحث:</div>
@@ -591,7 +736,11 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+            }}
             className="min-h-[38px] px-3.5 rounded-xl border border-[#D1CEC5] dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold text-[#374151] dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-700 cursor-pointer"
           >
             إغلاق
@@ -615,7 +764,11 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewImage(null)}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setPreviewImage(null);
+                }}
                 aria-label="إغلاق المعاينة"
                 className="min-w-[40px] min-h-[40px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0 cursor-pointer"
               >
@@ -639,7 +792,9 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
             >
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
                   onSelectImage?.(previewImage.imageUrl);
                   setPreviewImage(null);
                   onClose();
@@ -666,4 +821,6 @@ export const WebMediaSearchModal: React.FC<WebMediaSearchModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 };

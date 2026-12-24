@@ -30,7 +30,7 @@ export interface MediaSearchResponse {
   images: MediaSearchImageResult[];
   videos: MediaSearchVideoResult[];
   sources: MediaSearchSourceLink[];
-  provider?: 'gemini_search' | 'openverse' | 'youtube_web' | 'hybrid';
+  provider?: 'gemini_search' | 'openverse' | 'youtube_web' | 'duckduckgo' | 'bing_web' | 'hybrid';
   googleImagesSearchUrl: string;
   youtubeSearchUrl: string;
 }
@@ -401,4 +401,78 @@ export function parseYouTubeSearchHtml(
   }
 
   return normalizeVideoSearchResults(candidates, fallbackQuery, limit);
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'");
+}
+
+export function parseDuckDuckGoImageResults(
+  payload: unknown,
+  fallbackQuery: string,
+  limit = 12
+): MediaSearchImageResult[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const rawResults = (payload as { results?: unknown }).results;
+  if (!Array.isArray(rawResults)) return [];
+  const candidates: Array<{
+    title?: unknown;
+    imageUrl?: unknown;
+    sourceUrl?: unknown;
+  }> = [];
+
+  for (const entry of rawResults) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Record<string, unknown>;
+    const imgUrl = typeof rec.image === 'string' ? rec.image : '';
+    const thumbUrl = typeof rec.thumbnail === 'string' ? rec.thumbnail : '';
+    if (/\.svg(\?|#|$)/i.test(imgUrl)) continue;
+    const chosen = imgUrl || thumbUrl;
+    if (!chosen) continue;
+    candidates.push({
+      title: typeof rec.title === 'string' ? rec.title : fallbackQuery,
+      imageUrl: chosen,
+      sourceUrl: rec.url,
+    });
+  }
+
+  return normalizeImageSearchResults(candidates, fallbackQuery, limit);
+}
+
+export function parseBingImageAsyncHtml(
+  html: string,
+  fallbackQuery: string,
+  limit = 12
+): MediaSearchImageResult[] {
+  if (!html || typeof html !== 'string') return [];
+  const candidates: Array<{
+    title?: unknown;
+    imageUrl?: unknown;
+    sourceUrl?: unknown;
+  }> = [];
+
+  const attrRegex = /m="(\{[^"]*murl[^"]*\})"/g;
+  let match: RegExpExecArray | null;
+  while ((match = attrRegex.exec(html)) !== null && candidates.length < limit * 2) {
+    try {
+      const decoded = decodeHtmlEntities(match[1]);
+      const parsed = JSON.parse(decoded) as Record<string, unknown>;
+      const murl = typeof parsed.murl === 'string' ? parsed.murl : '';
+      if (!murl || /\.svg(\?|#|$)/i.test(murl)) continue;
+      candidates.push({
+        title: typeof parsed.t === 'string' ? parsed.t : fallbackQuery,
+        imageUrl: murl,
+        sourceUrl: parsed.purl,
+      });
+    } catch {
+      // skip malformed card metadata
+    }
+  }
+
+  return normalizeImageSearchResults(candidates, fallbackQuery, limit);
 }

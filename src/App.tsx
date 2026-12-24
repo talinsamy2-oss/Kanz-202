@@ -1120,6 +1120,8 @@ export default function App() {
       qty: number;
       unitPrice: number;
       offerId?: string;
+      variantId?: string;
+      variantLabel?: string;
     }[];
     paymentMethod: WalletProvider;
     paymentReference?: string;

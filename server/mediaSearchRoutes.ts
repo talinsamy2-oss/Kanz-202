@@ -10,6 +10,8 @@ import {
   normalizeImageSearchResults,
   normalizeSourceLinks,
   normalizeVideoSearchResults,
+  parseBingImageAsyncHtml,
+  parseDuckDuckGoImageResults,
   parseOpenverseImageResults,
   parseYouTubeSearchHtml,
   type MediaSearchImageResult,
@@ -37,12 +39,14 @@ const ALLOWED_ROLES = new Set([
   'merchant',
   'craftsman',
   'pharmacy',
-  'medical_wholesale',
-  'medical_center',
+  'medical_wholesaler',
   'clinic',
   'hospital',
   'doctor',
 ]);
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const INITIAL_API_KEY = process.env.GEMINI_API_KEY?.trim() || '';
 const defaultSearchAi = new GoogleGenAI({
@@ -120,46 +124,84 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+async function searchDuckDuckGoImages(
+  searchPhrase: string,
+  fallbackQuery: string
+): Promise<MediaSearchImageResult[]> {
+  try {
+    const tokenUrl = `https://duckduckgo.com/?q=${encodeURIComponent(searchPhrase)}&iax=images&ia=images`;
+    const tokenRes = await fetch(tokenUrl, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept-Language': 'ar,en;q=0.8',
+      },
+    });
+    if (!tokenRes.ok) return [];
+    const html = await tokenRes.text();
+    const vqd =
+      html.match(/vqd=["']([^"']+)["']/)?.[1] ||
+      html.match(/vqd=([0-9-]+)/)?.[1] ||
+      '';
+    if (!vqd) return [];
+
+    const apiUrl = `https://duckduckgo.com/i.js?l=xa-ar&o=json&q=${encodeURIComponent(searchPhrase)}&vqd=${encodeURIComponent(vqd)}&f=,,,,,&p=1`;
+    const dataRes = await fetch(apiUrl, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        'User-Agent': BROWSER_UA,
+        Referer: 'https://duckduckgo.com/',
+        Accept: 'application/json',
+      },
+    });
+    if (!dataRes.ok) return [];
+    const payload = await dataRes.json();
+    return parseDuckDuckGoImageResults(payload, fallbackQuery, 12);
+  } catch {
+    return [];
+  }
+}
+
+async function searchBingImagesAsync(
+  searchPhrase: string,
+  fallbackQuery: string
+): Promise<MediaSearchImageResult[]> {
+  try {
+    const endpoint = `https://www.bing.com/images/async?q=${encodeURIComponent(searchPhrase)}&first=0&count=14&mmasync=1`;
+    const res = await fetch(endpoint, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept-Language': 'ar,en;q=0.8',
+      },
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    return parseBingImageAsyncHtml(html, fallbackQuery, 12);
+  } catch {
+    return [];
+  }
+}
+
 async function searchOpenverseImages(
   searchPhrase: string,
   fallbackQuery: string
 ): Promise<MediaSearchImageResult[]> {
-  const fetchQuery = async (q: string): Promise<MediaSearchImageResult[]> => {
-    try {
-      const endpoint = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=18`;
-      const res = await fetch(endpoint, {
-        signal: AbortSignal.timeout(5000),
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'aistudio-build',
-        },
-      });
-      if (!res.ok) return [];
-      const payload = await res.json();
-      return parseOpenverseImageResults(payload, fallbackQuery, 12);
-    } catch {
-      return [];
-    }
-  };
-
-  const primary = await fetchQuery(searchPhrase);
-  if (primary.length >= 4) return primary;
-
-  // Retry with the primary keyword when a narrow phrase yields very few photos
-  const words = searchPhrase.split(/\s+/).filter((w) => w.length >= 2);
-  if (words.length >= 2) {
-    const broader = await fetchQuery(words[0]);
-    const seen = new Set(primary.map((p) => p.imageUrl));
-    const merged = [...primary];
-    for (const item of broader) {
-      if (seen.has(item.imageUrl)) continue;
-      seen.add(item.imageUrl);
-      merged.push(item);
-      if (merged.length >= 12) break;
-    }
-    return merged;
+  try {
+    const endpoint = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(searchPhrase)}&page_size=18`;
+    const res = await fetch(endpoint, {
+      signal: AbortSignal.timeout(4500),
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'aistudio-build',
+      },
+    });
+    if (!res.ok) return [];
+    const payload = await res.json();
+    return parseOpenverseImageResults(payload, fallbackQuery, 12);
+  } catch {
+    return [];
   }
-  return primary;
 }
 
 async function searchYouTubeWeb(
@@ -171,14 +213,13 @@ async function searchYouTubeWeb(
     const res = await fetch(endpoint, {
       signal: AbortSignal.timeout(7000),
       headers: {
-        'User-Agent':
-          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'User-Agent': BROWSER_UA,
         'Accept-Language': 'ar,en;q=0.8',
       },
     });
     if (!res.ok) return [];
     const html = await res.text();
-    return parseYouTubeSearchHtml(html, fallbackQuery, 10);
+    return parseYouTubeSearchHtml(html, fallbackQuery, 12);
   } catch {
     return [];
   }
@@ -196,12 +237,12 @@ async function searchWithGeminiGrounding(
 }> {
   const prompt =
     type === 'image'
-      ? `Use Google Search to find up to 8 REAL, publicly accessible direct product photo URLs (.jpg, .jpeg, .png, .webp or images.unsplash.com / images.pexels.com / upload.wikimedia.org / official product image CDN URLs) for the product: "${searchPhrase}".
+      ? `Use Google Search to find up to 8 REAL, publicly accessible direct product photo URLs (.jpg, .jpeg, .png, .webp or images.unsplash.com / images.pexels.com / upload.wikimedia.org / official product image CDN URLs) for the exact product: "${searchPhrase}".
 Prefer high-resolution clean product photography with no watermarks.
 Return ONLY a strict JSON object with this shape:
 {"items":[{"title":"وصف مختصر للصورة","imageUrl":"https://...","sourceUrl":"https://..."}]}
 Do NOT invent or guess URLs; only include real URLs returned by Google Search.`
-      : `Use Google Search to find up to 8 REAL YouTube videos (youtube.com/watch?v=... or youtu.be/...) reviewing, showcasing, or demonstrating the product: "${searchPhrase}".
+      : `Use Google Search to find up to 8 REAL YouTube videos (youtube.com/watch?v=... or youtu.be/...) reviewing, showcasing, or demonstrating the exact product: "${searchPhrase}".
 Prefer Arabic or clear visual product showcase videos.
 Return ONLY a strict JSON object with this shape:
 {"items":[{"title":"عنوان الفيديو","url":"https://www.youtube.com/watch?v=...","channel":"اسم القناة"}]}
@@ -240,7 +281,7 @@ Do NOT invent video IDs; only include real YouTube URLs found via Google Search.
       ...extractedTextUrls.map((url) => ({ title: query, imageUrl: url })),
     ];
     return {
-      images: normalizeImageSearchResults(combinedImageCandidates, query, 10),
+      images: normalizeImageSearchResults(combinedImageCandidates, query, 12),
       videos: [],
       sources,
     };
@@ -259,7 +300,7 @@ Do NOT invent video IDs; only include real YouTube URLs found via Google Search.
   ];
   return {
     images: [],
-    videos: normalizeVideoSearchResults(combinedVideoCandidates, query, 10),
+    videos: normalizeVideoSearchResults(combinedVideoCandidates, query, 12),
     sources,
   };
 }
@@ -278,17 +319,16 @@ export function registerMediaSearchRoutes(deps: MediaSearchRouteDeps): void {
       return;
     }
 
-    if (checkRateLimit && !checkRateLimit(req, res, 'media-search', 18, 60_000, actor.id)) {
+    if (checkRateLimit && !checkRateLimit(req, res, 'media-search', 24, 60_000, actor.id)) {
       return;
     }
 
     const body = (req.body || {}) as {
       query?: unknown;
       type?: unknown;
-      category?: unknown;
     };
-    const query = cleanPlainText(body.query, 120);
-    const category = cleanPlainText(body.category, 60);
+    // Always preserve the FULL product name entered by the user (never truncate to the first word or pollute with broad category labels).
+    const query = cleanPlainText(body.query, 160);
     const type: 'image' | 'video' = body.type === 'video' ? 'video' : 'image';
 
     if (query.length < 2) {
@@ -296,32 +336,30 @@ export function registerMediaSearchRoutes(deps: MediaSearchRouteDeps): void {
       return;
     }
 
-    const searchPhrase = category && !query.includes(category) ? `${query} ${category}` : query;
-    const googleImagesSearchUrl = buildGoogleImagesSearchUrl(searchPhrase);
-    const youtubeSearchUrl = buildYouTubeSearchUrl(searchPhrase);
+    const googleImagesSearchUrl = buildGoogleImagesSearchUrl(query);
+    const youtubeSearchUrl = buildYouTubeSearchUrl(query);
     const ai = getSearchAiClient();
 
     if (type === 'video') {
-      // Fast primary path: live YouTube search gives exact titles, durations, channels, and valid embeds
-      let videos = await searchYouTubeWeb(searchPhrase, query);
+      let videos = await searchYouTubeWeb(query, query);
       let sources: MediaSearchSourceLink[] = [];
       let provider: MediaSearchResponse['provider'] = 'youtube_web';
 
       if (videos.length === 0 && ai) {
         try {
-          const grounded = await searchWithGeminiGrounding(ai, 'video', searchPhrase, query);
+          const grounded = await searchWithGeminiGrounding(ai, 'video', query, query);
           videos = grounded.videos;
           sources = grounded.sources;
           provider = 'gemini_search';
         } catch {
-          // keep empty graceful response with fallback link
+          // keep graceful empty response with fallback link
         }
       }
 
       if (videos.length > 0 && sources.length === 0) {
         sources = [
           {
-            title: `بحث YouTube: ${searchPhrase}`,
+            title: `بحث YouTube: ${query}`,
             url: youtubeSearchUrl,
             domain: 'youtube.com',
           },
@@ -331,7 +369,7 @@ export function registerMediaSearchRoutes(deps: MediaSearchRouteDeps): void {
       const response: MediaSearchResponse = {
         ok: true,
         type: 'video',
-        query: searchPhrase,
+        query,
         images: [],
         videos,
         sources,
@@ -343,25 +381,19 @@ export function registerMediaSearchRoutes(deps: MediaSearchRouteDeps): void {
       return;
     }
 
-    // Image search: fast Openverse lookup first (with automatic broader-term retry)
-    const openverseImages = await searchOpenverseImages(searchPhrase, query);
-    const directOpenverseCount = openverseImages.filter((i) => i.isDirectImage).length;
+    // Image search: run full-query DuckDuckGo Images & Bing Images Async in parallel for accurate multi-word Arabic product matches
+    const [ddgImages, bingImages] = await Promise.all([
+      searchDuckDuckGoImages(query, query),
+      searchBingImagesAsync(query, query),
+    ]);
 
-    const geminiResult =
-      directOpenverseCount < 6 && ai
-        ? await searchWithGeminiGrounding(ai, 'image', searchPhrase, query).catch(() => null)
-        : null;
-
-    const geminiImages = geminiResult?.images ?? [];
     const seenUrls = new Set<string>();
     const merged: MediaSearchImageResult[] = [];
-
-    // Prioritize direct image URLs from both Gemini grounding and Openverse
     for (const img of [
-      ...geminiImages.filter((i) => i.isDirectImage),
-      ...openverseImages.filter((i) => i.isDirectImage),
-      ...geminiImages.filter((i) => !i.isDirectImage),
-      ...openverseImages.filter((i) => !i.isDirectImage),
+      ...bingImages.filter((i) => i.isDirectImage),
+      ...ddgImages.filter((i) => i.isDirectImage),
+      ...bingImages.filter((i) => !i.isDirectImage),
+      ...ddgImages.filter((i) => !i.isDirectImage),
     ]) {
       if (seenUrls.has(img.imageUrl)) continue;
       seenUrls.add(img.imageUrl);
@@ -369,24 +401,44 @@ export function registerMediaSearchRoutes(deps: MediaSearchRouteDeps): void {
       if (merged.length >= 12) break;
     }
 
-    const provider: MediaSearchResponse['provider'] =
-      geminiImages.length > 0 && openverseImages.length > 0
+    let extraSources: MediaSearchSourceLink[] = [];
+    let provider: MediaSearchResponse['provider'] =
+      bingImages.length > 0 && ddgImages.length > 0
         ? 'hybrid'
-        : geminiImages.length > 0
-          ? 'gemini_search'
-          : 'openverse';
+        : bingImages.length > 0
+          ? 'bing_web'
+          : 'duckduckgo';
+
+    // Only if both primary web engines return zero images for the FULL query, query Openverse & Gemini with the FULL query (never words[0])
+    if (merged.length === 0) {
+      const [openverseImages, geminiResult] = await Promise.all([
+        searchOpenverseImages(query, query),
+        ai ? searchWithGeminiGrounding(ai, 'image', query, query).catch(() => null) : Promise.resolve(null),
+      ]);
+      for (const img of [
+        ...(geminiResult?.images ?? []),
+        ...openverseImages,
+      ]) {
+        if (seenUrls.has(img.imageUrl)) continue;
+        seenUrls.add(img.imageUrl);
+        merged.push(img);
+        if (merged.length >= 12) break;
+      }
+      extraSources = geminiResult?.sources ?? [];
+      provider = (geminiResult?.images?.length ?? 0) > 0 ? 'gemini_search' : 'openverse';
+    }
 
     const sources: MediaSearchSourceLink[] = [
-      ...(geminiResult?.sources ?? []),
-      ...(openverseImages.length > 0
-        ? [{ title: `Openverse: ${searchPhrase}`, url: `https://openverse.org/search/image?q=${encodeURIComponent(searchPhrase)}`, domain: 'openverse.org' }]
+      ...extraSources,
+      ...(merged.length > 0
+        ? [{ title: `بحث صور Google: ${query}`, url: googleImagesSearchUrl, domain: 'google.com' }]
         : []),
     ].slice(0, 8);
 
     const response: MediaSearchResponse = {
       ok: true,
       type: 'image',
-      query: searchPhrase,
+      query,
       images: merged,
       videos: [],
       sources,

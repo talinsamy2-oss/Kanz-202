@@ -148,7 +148,8 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const hmrDisabled =
+      process.env.DISABLE_HMR === 'true' || Boolean(process.env.K_SERVICE);
     app.use((req, res, next) => {
       if (!req.path.startsWith('/api/') && !req.path.startsWith('/ws')) {
         const isVersionedViteDep =
@@ -174,6 +175,13 @@ async function startServer() {
         middlewareMode: true,
         allowedHosts: true,
         hmr: hmrDisabled ? false : { server: httpServer },
+        watch: hmrDisabled
+          ? null
+          : {
+              usePolling: true,
+              interval: 300,
+              ignored: ['**/data/**', '**/.playwright-cli/**', '**/dist/**', '**/backups/**'],
+            },
       },
       appType: 'spa',
     });

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { CollapsibleFormSection } from './ui/CollapsibleFormSection';
 import {
   Shield,
   Sliders,
@@ -47,7 +48,10 @@ import {
   Stethoscope,
 } from 'lucide-react';
 import { AssortmentMediaControls } from './media/AssortmentMediaControls';
+import { ProductVariantsEditor } from './media/ProductVariantsEditor';
 import { WebMediaSearchModal } from './media/WebMediaSearchModal';
+import { normalizeProductVariants } from '../utils/productVariants';
+import type { ProductVariant } from '../types/platform';
 
 const LazyEngagementAnalyticsPanel = lazy(() =>
   import('./admin/EngagementAnalyticsPanel').then((m) => ({
@@ -1032,6 +1036,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const [editProdDesc, setEditProdDesc] = useState('');
   const [editProdImage, setEditProdImage] = useState('');
   const [editProdVideoUrl, setEditProdVideoUrl] = useState('');
+  const [editProdVariants, setEditProdVariants] = useState<ProductVariant[]>([]);
   const [editProdMainCatId, setEditProdMainCatId] = useState('');
   const [editProdSubCatId, setEditProdSubCatId] = useState('');
   const [docBusyId, setDocBusyId] = useState<string | null>(null);
@@ -3876,8 +3881,8 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
+              <div className="space-y-3">
+                <div>
                   <label
                     htmlFor="admin-main-cat-name"
                     className="block text-xs font-semibold text-[#121619] mb-1"
@@ -3891,156 +3896,170 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                     value={newMainCatName}
                     onChange={(e) => setNewMainCatName(e.target.value)}
                     placeholder="مثال: صيدلية وعناية صحية"
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
+                    className="w-full min-h-[42px] px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
                   />
                 </div>
-                <div>
-                  <label
-                    htmlFor="admin-main-cat-type"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    نطاق النشاط
-                  </label>
-                  <select
-                    id="admin-main-cat-type"
-                    value={newMainCatVendorType}
-                    onChange={(e) =>
-                      setNewMainCatVendorType(
-                        e.target.value as 'all' | 'store' | 'craftsman'
-                      )
-                    }
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
-                  >
-                    <option value="all">الكل (متاجر ومهن)</option>
-                    <option value="store">متاجر تجارية فقط</option>
-                    <option value="craftsman">أصحاب مهن فقط</option>
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="admin-main-cat-order"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    ترتيب العرض
-                  </label>
-                  <input
-                    id="admin-main-cat-order"
-                    type="number"
-                    min={1}
-                    value={newMainCatOrder}
-                    onChange={(e) => setNewMainCatOrder(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg font-mono-num"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="admin-main-cat-desc"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    وصف مختصر (اختياري)
-                  </label>
-                  <input
-                    id="admin-main-cat-desc"
-                    type="text"
-                    value={newMainCatDesc}
-                    onChange={(e) => setNewMainCatDesc(e.target.value)}
-                    placeholder="توضيح موجز لما يندرج تحت هذا القسم..."
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
-                  />
-                </div>
-                <div className="sm:col-span-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="admin-main-cat-image-url"
-                      className="text-xs font-semibold text-[#121619] flex items-center gap-1.5"
-                    >
-                      <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
-                      <span>صورة القسم الحية (تظهر في الشريط المتحرك أعلى السوق)</span>
-                    </label>
-                    {newMainCatImage && (
-                      <button
-                        type="button"
-                        onClick={() => setNewMainCatImage('')}
-                        className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+
+                <CollapsibleFormSection
+                  title="خيارات وصورة القسم"
+                  icon={<ImagePlus className="w-4 h-4" />}
+                  summary={
+                    newMainCatImage || newMainCatDesc
+                      ? [newMainCatDesc && 'يوجد وصف', newMainCatImage && 'تم اختيار صورة'].filter(Boolean).join(' · ')
+                      : 'اختياري · نطاق النشاط، الترتيب، الوصف والصورة'
+                  }
+                  defaultOpen={false}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="admin-main-cat-type"
+                        className="block text-xs font-semibold text-[#121619] mb-1"
                       >
-                        مسح الصورة
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
-                      {sanitizeSafeMediaUrl(newMainCatImage, '') ? (
-                        <img
-                          src={sanitizeSafeMediaUrl(newMainCatImage, '')}
-                          alt="معاينة صورة القسم"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <ImagePlus className="w-4 h-4 text-[#6B7280]" />
-                      )}
+                        نطاق النشاط
+                      </label>
+                      <select
+                        id="admin-main-cat-type"
+                        value={newMainCatVendorType}
+                        onChange={(e) =>
+                          setNewMainCatVendorType(
+                            e.target.value as 'all' | 'store' | 'craftsman'
+                          )
+                        }
+                        className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg bg-white"
+                      >
+                        <option value="all">الكل (متاجر ومهن)</option>
+                        <option value="store">متاجر تجارية فقط</option>
+                        <option value="craftsman">أصحاب مهن فقط</option>
+                      </select>
                     </div>
-                    <input
-                      id="admin-main-cat-image-url"
-                      type="text"
-                      value={newMainCatImage}
-                      onChange={(e) => setNewMainCatImage(e.target.value)}
-                      placeholder="رابط صورة https://... أو ابحث أو ارفع صورة"
-                      className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCatMediaSearchTarget('newMain')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      <span>بحث صورة</span>
-                    </button>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
-                      <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
-                      <span>رفع صورة</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
-                          try {
-                            const dataUrl = await compressImageToDataUrl(file, 900, 0.82);
-                            setNewMainCatImage(dataUrl);
-                          } catch {
-                            setErrorNote('تعذر ضغط أو قراءة ملف الصورة المحدد.');
-                          }
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto pt-1">
-                    <span className="text-[11px] text-[#4B5563] whitespace-nowrap shrink-0">
-                      صور جاهزة:
-                    </span>
-                    {CATEGORY_PRESET_IMAGES.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setNewMainCatImage(preset.url)}
-                        className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
-                          newMainCatImage === preset.url
-                            ? 'border-[#0E7C5B] bg-[#E6F4EF] text-[#0E7C5B]'
-                            : 'border-[#D1CEC5] bg-white text-[#121619] hover:border-[#0E7C5B]'
-                        }`}
+                    <div>
+                      <label
+                        htmlFor="admin-main-cat-order"
+                        className="block text-xs font-semibold text-[#121619] mb-1"
                       >
-                        <img
-                          src={preset.url}
-                          alt={preset.label}
-                          className="w-5 h-5 rounded object-cover"
+                        ترتيب العرض
+                      </label>
+                      <input
+                        id="admin-main-cat-order"
+                        type="number"
+                        min={1}
+                        value={newMainCatOrder}
+                        onChange={(e) => setNewMainCatOrder(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg font-mono-num bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="admin-main-cat-desc"
+                        className="block text-xs font-semibold text-[#121619] mb-1"
+                      >
+                        وصف مختصر (اختياري)
+                      </label>
+                      <input
+                        id="admin-main-cat-desc"
+                        type="text"
+                        value={newMainCatDesc}
+                        onChange={(e) => setNewMainCatDesc(e.target.value)}
+                        placeholder="توضيح موجز لما يندرج تحت هذا القسم..."
+                        className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="admin-main-cat-image-url"
+                          className="text-xs font-semibold text-[#121619] flex items-center gap-1.5"
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
+                          <span>صورة القسم الحية (تظهر في الشريط المتحرك أعلى السوق)</span>
+                        </label>
+                        {newMainCatImage && (
+                          <button
+                            type="button"
+                            onClick={() => setNewMainCatImage('')}
+                            className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                          >
+                            مسح الصورة
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
+                          {sanitizeSafeMediaUrl(newMainCatImage, '') ? (
+                            <img
+                              src={sanitizeSafeMediaUrl(newMainCatImage, '')}
+                              alt="معاينة صورة القسم"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImagePlus className="w-4 h-4 text-[#6B7280]" />
+                          )}
+                        </div>
+                        <input
+                          id="admin-main-cat-image-url"
+                          type="text"
+                          value={newMainCatImage}
+                          onChange={(e) => setNewMainCatImage(e.target.value)}
+                          placeholder="رابط صورة https://... أو ابحث أو ارفع صورة"
+                          className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
                         />
-                        <span>{preset.label}</span>
-                      </button>
-                    ))}
+                        <button
+                          type="button"
+                          onClick={() => setCatMediaSearchTarget('newMain')}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                          <span>بحث صورة</span>
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
+                          <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                          <span>رفع صورة</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                const dataUrl = await compressImageToDataUrl(file, 900, 0.82);
+                                setNewMainCatImage(dataUrl);
+                              } catch {
+                                setErrorNote('تعذر ضغط أو قراءة ملف الصورة المحدد.');
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pt-1">
+                        <span className="text-[11px] text-[#4B5563] whitespace-nowrap shrink-0">
+                          صور جاهزة:
+                        </span>
+                        {CATEGORY_PRESET_IMAGES.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setNewMainCatImage(preset.url)}
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                              newMainCatImage === preset.url
+                                ? 'border-[#0E7C5B] bg-[#E6F4EF] text-[#0E7C5B]'
+                                : 'border-[#D1CEC5] bg-white text-[#121619] hover:border-[#0E7C5B]'
+                            }`}
+                          >
+                            <img
+                              src={preset.url}
+                              alt={preset.label}
+                              className="w-5 h-5 rounded object-cover"
+                            />
+                            <span>{preset.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                </CollapsibleFormSection>
               </div>
 
               <button
@@ -4104,166 +4123,182 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="admin-sub-cat-parent"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    القسم الرئيسي الأب
-                  </label>
-                  <select
-                    id="admin-sub-cat-parent"
-                    value={newSubCatParentId}
-                    onChange={(e) => setNewSubCatParentId(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
-                  >
-                    {allMainCategories.length === 0 ? (
-                      <option value="">أضف قسماً رئيسياً أولاً</option>
-                    ) : (
-                      allMainCategories.map((mc) => (
-                        <option key={mc.id} value={mc.id}>
-                          {mc.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="admin-sub-cat-name"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    اسم القسم الفرعي
-                  </label>
-                  <input
-                    id="admin-sub-cat-name"
-                    type="text"
-                    required
-                    value={newSubCatName}
-                    onChange={(e) => setNewSubCatName(e.target.value)}
-                    placeholder="مثال: أدوية ومكملات"
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="admin-sub-cat-order"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    ترتيب العرض
-                  </label>
-                  <input
-                    id="admin-sub-cat-order"
-                    type="number"
-                    min={1}
-                    value={newSubCatOrder}
-                    onChange={(e) => setNewSubCatOrder(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg font-mono-num"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="admin-sub-cat-desc"
-                    className="block text-xs font-semibold text-[#121619] mb-1"
-                  >
-                    وصف مختصر (اختياري)
-                  </label>
-                  <input
-                    id="admin-sub-cat-desc"
-                    type="text"
-                    value={newSubCatDesc}
-                    onChange={(e) => setNewSubCatDesc(e.target.value)}
-                    placeholder="وصف الأصناف التابعة لهذا الفرع..."
-                    className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
-                  />
-                </div>
-                <div className="sm:col-span-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
                     <label
-                      htmlFor="admin-sub-cat-image"
-                      className="text-xs font-semibold text-[#121619] flex items-center gap-1.5"
+                      htmlFor="admin-sub-cat-parent"
+                      className="block text-xs font-semibold text-[#121619] mb-1"
                     >
-                      <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
-                      صورة القسم الفرعي (اختياري)
+                      القسم الرئيسي الأب
                     </label>
-                    {newSubCatImage && (
-                      <button
-                        type="button"
-                        onClick={() => setNewSubCatImage('')}
-                        className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
-                      >
-                        مسح الصورة
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
-                      {sanitizeSafeMediaUrl(newSubCatImage, '') ? (
-                        <img
-                          src={sanitizeSafeMediaUrl(newSubCatImage, '')}
-                          alt="معاينة صورة القسم الفرعي"
-                          className="w-full h-full object-cover"
-                        />
+                    <select
+                      id="admin-sub-cat-parent"
+                      value={newSubCatParentId}
+                      onChange={(e) => setNewSubCatParentId(e.target.value)}
+                      required
+                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
+                    >
+                      {allMainCategories.length === 0 ? (
+                        <option value="">أضف قسماً رئيسياً أولاً</option>
                       ) : (
-                        <ImagePlus className="w-4 h-4 text-[#6B7280]" />
+                        allMainCategories.map((mc) => (
+                          <option key={mc.id} value={mc.id}>
+                            {mc.name}
+                          </option>
+                        ))
                       )}
-                    </div>
-                    <input
-                      id="admin-sub-cat-image"
-                      type="text"
-                      value={newSubCatImage}
-                      onChange={(e) => setNewSubCatImage(e.target.value)}
-                      placeholder="رابط صورة أو ابحث أو ارفع صورة"
-                      className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setCatMediaSearchTarget('newSub')}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      <span>بحث صورة</span>
-                    </button>
-                    <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
-                      <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
-                      رفع صورة
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
-                          try {
-                            setNewSubCatImage(await compressImageToDataUrl(file, 900, 0.82));
-                          } catch {
-                            setErrorNote('تعذر ضغط أو قراءة ملف الصورة المحدد.');
-                          }
-                        }}
-                      />
-                    </label>
+                    </select>
                   </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto">
-                    {CATEGORY_PRESET_IMAGES.map((preset) => (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setNewSubCatImage(preset.url)}
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] whitespace-nowrap shrink-0 cursor-pointer ${
-                          newSubCatImage === preset.url
-                            ? 'border-[#0E7C5B] bg-[#E6F4EF] text-[#0E7C5B] font-semibold'
-                            : 'border-[#E2DFD7] bg-white text-[#121619]' 
-                        }`}
-                      >
-                        <img src={preset.url} alt={preset.label} className="w-4 h-4 rounded object-cover" />
-                        <span>{preset.label}</span>
-                      </button>
-                    ))}
+                  <div>
+                    <label
+                      htmlFor="admin-sub-cat-name"
+                      className="block text-xs font-semibold text-[#121619] mb-1"
+                    >
+                      اسم القسم الفرعي
+                    </label>
+                    <input
+                      id="admin-sub-cat-name"
+                      type="text"
+                      required
+                      value={newSubCatName}
+                      onChange={(e) => setNewSubCatName(e.target.value)}
+                      placeholder="مثال: أدوية ومكملات"
+                      className="w-full min-h-[42px] px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg"
+                    />
                   </div>
                 </div>
+
+                <CollapsibleFormSection
+                  title="خيارات وصورة القسم الفرعي"
+                  icon={<ImagePlus className="w-4 h-4" />}
+                  summary={
+                    newSubCatImage || newSubCatDesc
+                      ? [newSubCatDesc && 'يوجد وصف', newSubCatImage && 'تم اختيار صورة'].filter(Boolean).join(' · ')
+                      : 'اختياري · الترتيب، الوصف والصورة'
+                  }
+                  defaultOpen={false}
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="admin-sub-cat-order"
+                        className="block text-xs font-semibold text-[#121619] mb-1"
+                      >
+                        ترتيب العرض
+                      </label>
+                      <input
+                        id="admin-sub-cat-order"
+                        type="number"
+                        min={1}
+                        value={newSubCatOrder}
+                        onChange={(e) => setNewSubCatOrder(e.target.value)}
+                        className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg font-mono-num bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="admin-sub-cat-desc"
+                        className="block text-xs font-semibold text-[#121619] mb-1"
+                      >
+                        وصف مختصر (اختياري)
+                      </label>
+                      <input
+                        id="admin-sub-cat-desc"
+                        type="text"
+                        value={newSubCatDesc}
+                        onChange={(e) => setNewSubCatDesc(e.target.value)}
+                        placeholder="وصف الأصناف التابعة لهذا الفرع..."
+                        className="w-full px-3 py-2 text-sm border border-[#D1CEC5] rounded-lg bg-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="admin-sub-cat-image"
+                          className="text-xs font-semibold text-[#121619] flex items-center gap-1.5"
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#0E7C5B]" />
+                          صورة القسم الفرعي (اختياري)
+                        </label>
+                        {newSubCatImage && (
+                          <button
+                            type="button"
+                            onClick={() => setNewSubCatImage('')}
+                            className="text-[11px] font-semibold text-red-700 hover:underline cursor-pointer"
+                          >
+                            مسح الصورة
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="w-16 h-12 rounded-lg overflow-hidden border border-[#D1CEC5] bg-white shrink-0 flex items-center justify-center">
+                          {sanitizeSafeMediaUrl(newSubCatImage, '') ? (
+                            <img
+                              src={sanitizeSafeMediaUrl(newSubCatImage, '')}
+                              alt="معاينة صورة القسم الفرعي"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImagePlus className="w-4 h-4 text-[#6B7280]" />
+                          )}
+                        </div>
+                        <input
+                          id="admin-sub-cat-image"
+                          type="text"
+                          value={newSubCatImage}
+                          onChange={(e) => setNewSubCatImage(e.target.value)}
+                          placeholder="رابط صورة أو ابحث أو ارفع صورة"
+                          className="flex-1 min-w-[160px] px-3 py-2 text-xs bg-white border border-[#D1CEC5] rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setCatMediaSearchTarget('newSub')}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-[#EEF2FF] border border-[#C7D2FE] text-[#3730A3] rounded-lg hover:bg-[#E0E7FF] cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                          <span>بحث صورة</span>
+                        </button>
+                        <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-[#D1CEC5] rounded-lg hover:border-[#0E7C5B] cursor-pointer whitespace-nowrap shrink-0">
+                          <Upload className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                          رفع صورة
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!file) return;
+                              try {
+                                setNewSubCatImage(await compressImageToDataUrl(file, 900, 0.82));
+                              } catch {
+                                setErrorNote('تعذر ضغط أو قراءة ملف الصورة المحدد.');
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto">
+                        {CATEGORY_PRESET_IMAGES.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setNewSubCatImage(preset.url)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] whitespace-nowrap shrink-0 cursor-pointer ${
+                              newSubCatImage === preset.url
+                                ? 'border-[#0E7C5B] bg-[#E6F4EF] text-[#0E7C5B] font-semibold'
+                                : 'border-[#E2DFD7] bg-white text-[#121619]' 
+                            }`}
+                          >
+                            <img src={preset.url} alt={preset.label} className="w-4 h-4 rounded object-cover" />
+                            <span>{preset.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </CollapsibleFormSection>
               </div>
 
               <button
@@ -5436,6 +5471,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                         />
                         <div className="sm:col-span-2 pt-1">
                           <AssortmentMediaControls
+                            key={`admin-edit-media-${p.id}`}
                             subjectType="product"
                             itemTitle={editProdTitle}
                             itemDescription={editProdDesc}
@@ -5445,9 +5481,20 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                             onImageChange={setEditProdImage}
                             videoValue={editProdVideoUrl}
                             onVideoChange={setEditProdVideoUrl}
+                            defaultVideoExpanded
                             compact
                             onErrorToast={(msg) => setErrorNote(msg)}
                           />
+                          <div className="pt-2.5">
+                            <ProductVariantsEditor
+                              key={`admin-edit-variants-${p.id}`}
+                              variants={editProdVariants}
+                              onChange={setEditProdVariants}
+                              fallbackPrice={Number(editProdPrice) || p.price}
+                              defaultOpen={editProdVariants.length > 0}
+                              onErrorToast={(msg) => setErrorNote(msg)}
+                            />
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -5461,6 +5508,10 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                                   description: editProdDesc.trim(),
                                   image: editProdImage.trim(),
                                   videoUrl: editProdVideoUrl.trim(),
+                                  variants: normalizeProductVariants(
+                                    editProdVariants,
+                                    Number(editProdPrice) || p.price
+                                  ),
                                   categoryId: editProdMainCatId || undefined,
                                   subCategoryId: editProdSubCatId || undefined,
                                 });
@@ -5538,6 +5589,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
                               setEditProdDesc(p.description || '');
                               setEditProdImage(p.image || '');
                               setEditProdVideoUrl(p.videoUrl || '');
+                              setEditProdVariants(p.variants ? [...p.variants] : []);
                               setEditProdMainCatId(p.categoryId || '');
                               setEditProdSubCatId(p.subCategoryId || '');
                             }}

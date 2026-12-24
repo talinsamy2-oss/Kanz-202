@@ -1,9 +1,3 @@
-import crypto from 'crypto';
-import { execFile } from 'child_process';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-import { promisify } from 'util';
 import type {
   PlatformUser,
   YemeniDialectRegion,
@@ -17,16 +11,6 @@ import {
 } from '../src/utils/kanzAiHelpers';
 import { formatYER } from '../src/utils/commissionEngine';
 import { YEMEN_GOVERNORATES } from '../src/data/yemenLocations';
-import {
-  PRODUCT_AI_STYLE_PALETTES,
-  type ProductAiImageAspectRatio,
-  type ProductAiReferenceImage,
-  type ProductAiStylePresetId,
-  type ProductAiVideoAspectRatio,
-  type ProductAiVideoDuration,
-  type ProductAiVideoMotionStyle,
-  type ProductAiVideoResolution,
-} from '../src/utils/productAiMedia';
 import type { AiInterfaceDomain } from '../src/lib/ai/privateModelCore';
 import {
   formatReplyForVoiceSpeech,
@@ -47,7 +31,6 @@ import {
   normalizeArabicDigits,
   normalizeArabicText,
   scoreTextRelevance,
-  shapeArabicTextForRaster,
   SOVEREIGN_BENCHMARK_CASES,
   type SovereignBenchmarkCaseResult,
   type SovereignEvaluationSummary,
@@ -55,8 +38,6 @@ import {
 } from '../src/lib/ai/sovereignNlpCore';
 import type { HealthcareFacility, JobListing } from '../src/utils/communityHubEngine';
 import type { PlatformDatabase } from './app';
-
-const execFileAsync = promisify(execFile);
 
 export const SOVEREIGN_MODEL_ID = 'kanz-sovereign-arabic-v1';
 
@@ -444,8 +425,21 @@ export function runSovereignLocalAssistant(params: {
     DEFAULT_CURRENCY_CONFIG
   );
 
+  // 0. Detect explicit product/service description copy requests so math,
+  // currency conversion ("بسعر 15000 ر.ي"), and tutorial rules never hijack them.
+  const isProductOrServiceCopyRequest =
+    params.mode === 'merchant_assist' &&
+    (params.interfaceDomain === 'merchant_catalog' ||
+      params.interfaceDomain === 'craftsman_services') &&
+    (Boolean(params.productTitle?.trim()) ||
+      /(?:اكتب|صغ|صياغ|توليد|انشئ|انشاء|اعد\s*صياغ).*(?:وصف|تسويقي|اعلان|عرض\s*ترويج|باقه)/i.test(
+        normPrompt
+      ));
+
   // 1. Direct arithmetic / margin calculations run first so math is never shadowed
-  const mathCheck = evaluateSafeArithmetic(cleanPrompt);
+  const mathCheck = isProductOrServiceCopyRequest
+    ? { matched: false as const }
+    : evaluateSafeArithmetic(cleanPrompt);
   if (mathCheck.matched && mathCheck.result !== undefined) {
     return finalize({
       mode: params.mode,
@@ -469,10 +463,12 @@ export function runSovereignLocalAssistant(params: {
       normPrompt
     );
   const asksLiveRateOrConversion =
-    Boolean(
+    !isProductOrServiceCopyRequest &&
+    (Boolean(
       liveConvertMatch &&
-        /(?:كم|حول|تحويل|تعادل|يساوي|بكم|قيمه|قيمة|سعر)/i.test(normDigits)
-    ) || /(?:سعر|اسعار)\s*(?:ال)?(?:صرف|مصارفه|مصارفة)/i.test(normPrompt);
+        /(?:كم|حول|تحويل|تعادل|يساوي|بكم|قيمه|قيمة|سعر\s*الصرف|كم\s*سعر)/i.test(normDigits)
+    ) ||
+      /(?:سعر|اسعار)\s*(?:ال)?(?:صرف|مصارفه|مصارفة)/i.test(normPrompt));
 
   if (asksLiveRateOrConversion && !isLikelyProductSearch) {
     const { ratesToBaseYer } = currencyCfg;
@@ -527,15 +523,16 @@ export function runSovereignLocalAssistant(params: {
       normDigits
     );
 
-  const rankedCandidates = isStructuredErpTelemetry
-    ? []
-    : findTopRankedRules({
-        entries: params.db.sovereignTrainingEntries || [],
-        domain: params.interfaceDomain,
-        prompt: `${params.productTitle || ''} ${cleanPrompt}`.trim(),
-        matchAllDomains: params.matchAllDomains,
-        limit: 3,
-      });
+  const rankedCandidates =
+    isStructuredErpTelemetry || isProductOrServiceCopyRequest
+      ? []
+      : findTopRankedRules({
+          entries: params.db.sovereignTrainingEntries || [],
+          domain: params.interfaceDomain,
+          prompt: `${params.productTitle || ''} ${cleanPrompt}`.trim(),
+          matchAllDomains: params.matchAllDomains,
+          limit: 3,
+        });
 
   const topCandidatesSummary = rankedCandidates.map((c) => ({
     id: c.entry.id,
@@ -548,7 +545,9 @@ export function runSovereignLocalAssistant(params: {
   }));
 
   const trainedMatch =
-    rankedCandidates[0] && rankedCandidates[0].score >= 1.65
+    !isProductOrServiceCopyRequest &&
+    rankedCandidates[0] &&
+    rankedCandidates[0].score >= 1.65
       ? rankedCandidates[0]
       : null;
 
@@ -705,44 +704,59 @@ export function runSovereignLocalAssistant(params: {
 
   // 3. Domain-Specific Sovereign AI Branches
   if (params.interfaceDomain === 'merchant_catalog') {
-    const baseTitle = (params.productTitle || cleanPrompt).slice(0, 80).trim();
-    const categoryLabel = params.category || 'المنتجات المختارة';
-    const relatedProducts = params.db.products
-      .filter((p) =>
-        params.category ? p.category === params.category : true
-      )
-      .slice(0, 6);
-    const avgPrice =
-      relatedProducts.length > 0
-        ? Math.round(
-            relatedProducts.reduce((s, p) => s + p.price, 0) /
-              relatedProducts.length
-          )
-        : 0;
+    const baseTitle = (params.productTitle || cleanPrompt).slice(0, 120).trim();
+    const normTitle = normalizeArabicText(`${baseTitle} ${params.category || ''}`);
+    const categoryLabel = params.category?.trim() || 'منتجات المتجر';
+    const priceMatch = /بسعر\s*(\d+(?:[.,]\d+)?)/.exec(normDigits);
+    const parsedPrice = priceMatch ? Number(priceMatch[1].replace(',', '')) : 0;
 
-    const generatedTitle = `${baseTitle} — جودة موثقة وتوصيل مضمون`;
+    let nicheHighlights =
+      'يتميز بجودة تصنيع عالية وأداء عملي موثوق يناسب الاستخدام اليومي، مع تغليف آمن يحفظ المنتج حتى لحظة التسليم.';
+    let promoOfferText = `عرض خاص لفترة محدودة على "${baseTitle}": اطلب قطعتين أو أكثر واحصل على أولوية الشحن السريع وتغليف مميز مجاناً!`;
+
+    if (/(?:عسل|سدر|بن|قهو|بهار|تمر|زيت|مكسرات|شوكولات|بسكويت|حلويات|غذائ|مأكولات|وجب|برجر|مندي|كبسه|عصير)/.test(normTitle)) {
+      nicheHighlights =
+        'منتج طازج وأصلي مختار بعناية من أجود المصادر بنكهة غنية وقيمة غذائية عالية، مع تعبئة محكمة تحفظ الطعم والنضارة.';
+      promoOfferText = `عرض التذوق على "${baseTitle}": اطلب عبوتين واستمتع بأولوية التوصيل السريع وتغليف حفظ النكهة مجاناً!`;
+    } else if (/(?:هاتف|جوال|موبايل|سامسونج|ايفون|شاحن|سماع|كيبل|باور\s*بانك|لاب\s*توب|كمبيوتر|شاش|طاقه|شمس|بطاري|محول|انفرتر|راوتر)/.test(normTitle)) {
+      nicheHighlights =
+        'مواصفات موثقة وأداء مستقر يلبي متطلبات العمل والاستخدام اليومي، مع فحص فني كامل قبل التغليف والشحن الآمن.';
+      promoOfferText = `عرض التجهيز على "${baseTitle}": فحص الصندوق 24 ساعة وتغليف حماية ضد الصدمات مع أولوية الشحن!`;
+    } else if (/(?:عطر|بخور|عود|دهن|مسك|مكياج|كريم|شامبو|عنايه|بشره|شعر|تجميل)/.test(normTitle)) {
+      nicheHighlights =
+        'تركيبة أصلية مميزة وثبات رائع يمنحك إطلالة وحضوراً أنيقاً طوال اليوم، مع تعبئة أنيقة جاهزة للاستخدام أو الإهداء.';
+      promoOfferText = `عرض الإهداء على "${baseTitle}": تغليف هدية فاخر مجاني مع الطلبات الفورية لهذا الأسبوع!`;
+    } else if (/(?:ملابس|ثوب|فستان|عبايه|حذاء|جزمه|شنط|حقيب|ساع|نظار|اكسسوار|قماش)/.test(normTitle)) {
+      nicheHighlights =
+        'خامة ممتازة وتشطيب متقن يجمع بين الأناقة والراحة في اللبس، مع توفر معاينة المنتج عند الاستلام.';
+      promoOfferText = `عرض الأناقة على "${baseTitle}": اطلب قطعتين واحصل على تغليف أنيق وأولوية توصيل لبابك!`;
+    } else if (/(?:دواء|علاج|فيتامين|مكمل|طبي|صيدل|جهاز\s*ضغط|جهاز\s*سكر|كمام|معقم)/.test(normTitle)) {
+      nicheHighlights =
+        'منتج طبي معتمد ومحفوظ وفق شروط التخزين السليمة مع تاريخ صلاحية واضح، يُنصح بمراجعة المختص أو الصيدلي عند الاستخدام.';
+      promoOfferText = `توصيل سريع ومحفوظ لـ "${baseTitle}" مع ضمان سلامة العبوة والختم الأصلي.`;
+    }
+
+    const generatedTitle = `${baseTitle} — أصلي وجودة مضمونة`;
     const generatedDescription = [
-      `اقتنِ الآن "${baseTitle}" ضمن قسم ${categoryLabel} بجودة مختارة بعناية تلبي احتياجات السوق اليمني.`,
-      `يتم تجهيز الطلب وتغليفه باحترافية مع التزام كامل بضمان فحص الصندوق لمدة 24 ساعة وحماية الدفع عبر المحافظ الرسمية أو الدفع عند الاستلام.`,
-      avgPrice > 0
-        ? `مؤشر السوق المحلي لصنف مشابه يبلغ قرابة ${formatYER(avgPrice)}.`
-        : '',
+      `${baseTitle} متوفر الآن ضمن قسم ${categoryLabel}.`,
+      nicheHighlights,
+      parsedPrice > 0 ? `السعر الحالي: ${formatYER(parsedPrice)}.` : '',
+      'يشمل ضمان فحص الصندوق لمدة 24 ساعة وخيارات دفع مرنة عبر المحافظ الرسمية أو الدفع عند الاستلام.',
     ]
       .filter(Boolean)
       .join(' ');
-    const promoOfferText = `عرض خاص لفترة محدودة على "${baseTitle}": اطلب عبوتين واحصل على أولوية الشحن السريع وتغليف هدية مجاني!`;
 
     return finalize({
       mode: params.mode,
       model: SOVEREIGN_MODEL_ID,
       engineUsed: 'sovereign_local',
       interfaceDomain: params.interfaceDomain,
-      reply: `${opener}\n\nتمت صياغة الوصف التسويقي والعرض الترويجي لصنف "${baseTitle}" محلياً عبر نموذجك المستقل:\n\n• الوصف المقترح: ${generatedDescription}\n• العرض الترويجي: ${promoOfferText}`,
+      reply: generatedDescription,
       matches: [],
       suggestedActions: [
         { type: 'apply_merchant_draft', label: 'اعتماد الوصف في البطاقة' },
       ],
-      followUpChips: ['توليد صورة إعلانية للصنف', 'عرض جملة للتجار'],
+      followUpChips: ['عرض جملة للتجار', 'صياغة وصف منتج آخر'],
       generatedTitle,
       generatedDescription,
       promoOfferText,
@@ -859,7 +873,7 @@ export function runSovereignLocalAssistant(params: {
       reply: `${opener}\n\n🎬 تم تحويل المحتوى إلى سيناريو إعلاني متكامل:\n${storyboardDesc}`,
       matches: [],
       suggestedActions: [],
-      followUpChips: ['توليد بوستر إعلاني الآن', 'إنتاج فيديو MP4 قصير'],
+      followUpChips: ['صياغة وصف منتج احترافي', 'كتابة نص إعلاني قصير'],
       generatedTitle: cleanTitle,
       generatedDescription: storyboardDesc,
       promoOfferText: promo,
@@ -1067,627 +1081,91 @@ export function runSovereignLocalAssistant(params: {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Local Self-Contained Ad Image & MP4 Video Synthesizer (0 External APIs)
-// ---------------------------------------------------------------------------
-function resolvePosterSize(aspectRatio: ProductAiImageAspectRatio | ProductAiVideoAspectRatio): {
-  width: number;
-  height: number;
-} {
-  switch (aspectRatio) {
-    case '16:9':
-      return { width: 1280, height: 720 };
-    case '9:16':
-      return { width: 720, height: 1280 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    case '3:4':
-      return { width: 768, height: 1024 };
-    default:
-      return { width: 1024, height: 1024 };
-  }
-}
-
-function escapeXmlText(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => {
-    switch (char) {
-      case '&': return '&amp;';
-      case '<': return '&lt;';
-      case '>': return '&gt;';
-      case '"': return '&quot;';
-      default: return '&apos;';
-    }
-  });
-}
-
-function renderSvgTextLines(
-  lines: string[],
-  startY: number,
-  lineHeight: number,
-  fontSize: number,
-  fill: string,
-  weight = 500
-): string {
-  return lines
-    .map(
-      (line, index) =>
-        `<text x="50%" y="${startY + index * lineHeight}" fill="${fill}" font-size="${fontSize}" font-weight="${weight}" text-anchor="middle" direction="rtl" unicode-bidi="plaintext">${escapeXmlText(line)}</text>`
-    )
-    .join('');
-}
-
-function estimatePillHalfWidth(
-  text: string,
-  minHalf: number,
-  maxHalf: number,
-  charFactor: number
-): number {
-  const cleanLen = Math.max(4, text.trim().length);
-  return Math.max(minHalf, Math.min(maxHalf, Math.round(cleanLen * charFactor + 44)));
-}
-
-function hexWithAlpha(hex: string, alphaHex: string): string {
-  const clean = hex.startsWith('#') && hex.length === 7 ? hex : '#0E7C5B';
-  return `${clean}${alphaHex}`;
-}
-
-export async function generateSovereignAdPoster(params: {
-  title: string;
-  description?: string;
-  category?: string;
-  price?: number;
-  badgeText?: string;
-  ctaText?: string;
-  showPrice?: boolean;
-  stylePreset: ProductAiStylePresetId;
-  aspectRatio: ProductAiImageAspectRatio | ProductAiVideoAspectRatio;
-  referenceImage?: ProductAiReferenceImage;
-}): Promise<{ bytes: Buffer; mimeType: string; model: string }> {
-  const { width, height } = resolvePosterSize(params.aspectRatio);
-  const isWide = width > height;
-  const isTall = height > width;
-  const palette = PRODUCT_AI_STYLE_PALETTES[params.stylePreset] || PRODUCT_AI_STYLE_PALETTES.studio_clean;
-  const tmpWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kanz-sov-img-'));
-  const outputPng = path.join(tmpWorkDir, 'poster.png');
-  const fontBold = '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf';
-  const fontRegular = '/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf';
-  const chosenFont = fs.existsSync(fontBold)
-    ? fontBold
-    : fs.existsSync(fontRegular)
-      ? fontRegular
-      : 'DejaVu-Sans';
-
-  const shouldShowPrice = params.showPrice !== false && typeof params.price === 'number' && params.price > 0;
-  const cleanBadge = (params.badgeText || '').trim().slice(0, 32);
-  const cleanCta = (params.ctaText || '').trim().slice(0, 44);
-  const cleanCategory = (params.category || '').trim().slice(0, 48);
-  const pillSourceText = shouldShowPrice
-    ? formatYER(params.price!)
-    : cleanCta || cleanCategory || 'متوفر الآن عبر كنز اليمن';
-  const footerLineText = shouldShowPrice && cleanCta
-    ? cleanCta
-    : !shouldShowPrice && cleanCta && cleanCategory
-      ? cleanCategory
-      : '';
-
-  try {
-    const titleWrapChars = isWide ? 34 : isTall ? 20 : 25;
-    const descWrapChars = isWide ? 54 : isTall ? 30 : 40;
-    const rawTitleLines = wrapTextLines(params.title, titleWrapChars, 2);
-    const rawDescLines = wrapTextLines(
-      params.description || cleanCategory || 'جودة موثقة عبر منصة كنز اليمن',
-      descWrapChars,
-      2
-    );
-
-    const titleLines = rawTitleLines.map((line) => shapeArabicTextForRaster(line));
-    const descLines = rawDescLines.map((line) => shapeArabicTextForRaster(line));
-    const pillText = shapeArabicTextForRaster(pillSourceText);
-    const brandTextRight = shapeArabicTextForRaster('كنز اليمن');
-    const brandTextLeft = shapeArabicTextForRaster('ضمان وجودة');
-    const badgeShaped = cleanBadge ? shapeArabicTextForRaster(cleanBadge) : '';
-    const categoryShaped = cleanCategory ? shapeArabicTextForRaster(cleanCategory) : '';
-    const footerShaped = footerLineText ? shapeArabicTextForRaster(footerLineText) : '';
-
-    // Card frame geometry
-    const cardPadX = Math.round(width * (isWide ? 0.05 : 0.065));
-    const cardPadY = Math.round(height * (isTall ? 0.055 : 0.07));
-    const cardLeft = cardPadX;
-    const cardTop = cardPadY;
-    const cardRight = width - cardPadX;
-    const cardBottom = height - cardPadY;
-    const cardW = cardRight - cardLeft;
-    const cardH = cardBottom - cardTop;
-    const centerX = Math.round(width / 2);
-
-    const args: string[] = [
-      '-size',
-      `${width}x${height}`,
-      `gradient:${palette.bgTop}-${palette.bgBottom}`,
-      // Soft atmospheric accent circles behind card
-      '-stroke',
-      'none',
-      '-fill',
-      hexWithAlpha(palette.accent, '24'),
-      '-draw',
-      `circle ${Math.round(width * 0.12)},${Math.round(height * 0.12)} ${Math.round(width * 0.12 + width * 0.2)},${Math.round(height * 0.12)}`,
-      '-fill',
-      hexWithAlpha(palette.accent, '1A'),
-      '-draw',
-      `circle ${Math.round(width * 0.9)},${Math.round(height * 0.88)} ${Math.round(width * 0.9 + width * 0.22)},${Math.round(height * 0.88)}`,
-      // Subtle drop shadow behind card
-      '-fill',
-      '#00000022',
-      '-draw',
-      `roundrectangle ${cardLeft + 6},${cardTop + 10} ${cardRight + 6},${cardBottom + 10} 30,30`,
-      // Main card surface
-      '-fill',
-      palette.cardBg,
-      '-stroke',
-      palette.border,
-      '-strokewidth',
-      '2',
-      '-draw',
-      `roundrectangle ${cardLeft},${cardTop} ${cardRight},${cardBottom} 28,28`,
-      // Inner subtle hairline frame
-      '-fill',
-      'none',
-      '-stroke',
-      hexWithAlpha(palette.accent, '40'),
-      '-strokewidth',
-      '1.5',
-      '-draw',
-      `roundrectangle ${cardLeft + 14},${cardTop + 14} ${cardRight - 14},${cardBottom - 14} 20,20`,
-      // Top accent bar centered inside card
-      '-stroke',
-      'none',
-      '-fill',
-      palette.accent,
-      '-draw',
-      `roundrectangle ${centerX - Math.round(cardW * 0.12)},${cardTop + 2},${centerX + Math.round(cardW * 0.12)},${cardTop + 10} 4,4`,
-      // Header divider line
-      '-stroke',
-      hexWithAlpha(palette.border, 'CC'),
-      '-strokewidth',
-      '1',
-      '-draw',
-      `line ${cardLeft + 44},${cardTop + Math.round(cardH * 0.1)} ${cardRight - 44},${cardTop + Math.round(cardH * 0.1)}`,
-    ];
-
-    // Visual hero zone coordinates
-    const headerY = cardTop + Math.round(cardH * 0.056);
-    const hasBadge = Boolean(badgeShaped);
-    const badgeTop = cardTop + Math.round(cardH * 0.125);
-    const badgeH = isWide ? 36 : 42;
-    const badgeHalfW = hasBadge
-      ? estimatePillHalfWidth(cleanBadge, 74, Math.round(cardW * 0.34), isWide ? 7 : 8.2)
-      : 0;
-
-    if (hasBadge) {
-      args.push(
-        '-stroke',
-        'none',
-        '-fill',
-        palette.badgeBg,
-        '-draw',
-        `roundrectangle ${centerX - badgeHalfW},${badgeTop} ${centerX + badgeHalfW},${badgeTop + badgeH} ${Math.round(badgeH / 2)},${Math.round(badgeH / 2)}`
-      );
-    }
-
-    const heroTop = hasBadge
-      ? badgeTop + badgeH + Math.round(cardH * 0.03)
-      : cardTop + Math.round(cardH * 0.135);
-    const heroBoxH = Math.round(cardH * (params.referenceImage ? (isWide ? 0.42 : 0.38) : (isWide ? 0.2 : 0.18)));
-    const heroBoxW = Math.round(cardW * (isWide ? 0.48 : 0.78));
-    const heroBoxLeft = centerX - Math.round(heroBoxW / 2);
-    const heroBoxRight = centerX + Math.round(heroBoxW / 2);
-
-    if (params.referenceImage) {
-      const refExt =
-        params.referenceImage.mimeType === 'image/png'
-          ? 'png'
-          : params.referenceImage.mimeType === 'image/webp'
-            ? 'webp'
-            : 'jpg';
-      const refPath = path.join(tmpWorkDir, `ref.${refExt}`);
-      fs.writeFileSync(refPath, Buffer.from(params.referenceImage.data, 'base64'));
-      const imgMaxW = Math.max(120, heroBoxW - 32);
-      const imgMaxH = Math.max(100, heroBoxH - 28);
-
-      args.push(
-        // Clean studio backdrop behind reference image
-        '-stroke',
-        palette.border,
-        '-strokewidth',
-        '1.5',
-        '-fill',
-        palette.accentSoft,
-        '-draw',
-        `roundrectangle ${heroBoxLeft},${heroTop} ${heroBoxRight},${heroTop + heroBoxH} 22,22`,
-        '(',
-        refPath,
-        '-auto-orient',
-        '-resize',
-        `${imgMaxW}x${imgMaxH}`,
-        '-background',
-        'none',
-        '-gravity',
-        'Center',
-        '-extent',
-        `${heroBoxW - 16}x${heroBoxH - 16}`,
-        ')',
-        '-gravity',
-        'North',
-        '-geometry',
-        `+0+${heroTop + 8}`,
-        '-composite'
-      );
-    } else {
-      // Refined geometric brand emblem so typographic posters look intentional and rich
-      const ringCy = heroTop + Math.round(heroBoxH / 2);
-      const outerR = Math.min(Math.round(heroBoxH * 0.44), isWide ? 62 : 76);
-      const midR = Math.round(outerR * 0.74);
-      const innerR = Math.round(outerR * 0.28);
-      args.push(
-        '-stroke',
-        hexWithAlpha(palette.accent, '4D'),
-        '-strokewidth',
-        '2',
-        '-fill',
-        palette.accentSoft,
-        '-draw',
-        `circle ${centerX},${ringCy} ${centerX + outerR},${ringCy}`,
-        '-stroke',
-        palette.accent,
-        '-strokewidth',
-        '2',
-        '-fill',
-        'none',
-        '-draw',
-        `circle ${centerX},${ringCy} ${centerX + midR},${ringCy}`,
-        '-stroke',
-        'none',
-        '-fill',
-        palette.accent,
-        '-draw',
-        `polygon ${centerX},${ringCy - innerR} ${centerX + innerR},${ringCy} ${centerX},${ringCy + innerR} ${centerX - innerR},${ringCy}`
-      );
-      // Decorative side bars flanking the emblem
-      const lineLen = Math.round(cardW * 0.16);
-      const lineGap = outerR + 22;
-      args.push(
-        '-stroke',
-        hexWithAlpha(palette.accent, '70'),
-        '-strokewidth',
-        '2',
-        '-draw',
-        `line ${centerX - lineGap - lineLen},${ringCy} ${centerX - lineGap},${ringCy}`,
-        '-draw',
-        `line ${centerX + lineGap},${ringCy} ${centerX + lineGap + lineLen},${ringCy}`
-      );
-    }
-
-    // Bottom pill geometry
-    const pillH = isWide ? 54 : isTall ? 66 : 62;
-    const pillTop = cardBottom - Math.round(cardH * (footerShaped ? 0.16 : 0.135)) - Math.round(pillH / 2);
-    const pillHalfW = estimatePillHalfWidth(
-      pillSourceText,
-      Math.round(cardW * 0.24),
-      Math.round(cardW * 0.44),
-      isWide ? 9 : 10
-    );
-
-    args.push(
-      '-stroke',
-      'none',
-      '-fill',
-      palette.accent,
-      '-draw',
-      `roundrectangle ${centerX - pillHalfW},${pillTop} ${centerX + pillHalfW},${pillTop + pillH} ${Math.round(pillH / 2)},${Math.round(pillH / 2)}`
-    );
-
-    // Optional category chip above title when we have room
-    const showCategoryChip = Boolean(categoryShaped && shouldShowPrice && !isWide);
-    const textZoneTop = heroTop + heroBoxH + Math.round(cardH * (isWide ? 0.045 : 0.045));
-    const titlePt = isWide ? 36 : isTall ? 38 : 42;
-    const titleLineStep = Math.round(titlePt * 1.45);
-    const descPt = isWide ? 22 : isTall ? 23 : 24;
-    const descLineStep = Math.round(descPt * 1.55);
-
-    let cursorY = textZoneTop;
-    if (showCategoryChip) {
-      const catH = 34;
-      const catHalfW = estimatePillHalfWidth(cleanCategory, 68, Math.round(cardW * 0.34), 7.5);
-      args.push(
-        '-stroke',
-        hexWithAlpha(palette.accent, '45'),
-        '-strokewidth',
-        '1',
-        '-fill',
-        palette.accentSoft,
-        '-draw',
-        `roundrectangle ${centerX - catHalfW},${cursorY} ${centerX + catHalfW},${cursorY + catH} 17,17`,
-        '-stroke',
-        'none',
-        '-font',
-        chosenFont,
-        '-gravity',
-        'North',
-        '-fill',
-        palette.accent,
-        '-pointsize',
-        '19',
-        '-annotate',
-        `+0+${cursorY + 3}`,
-        categoryShaped
-      );
-      cursorY += catH + Math.round(cardH * 0.025);
-    }
-
-    // Apply text annotations using North gravity with exact computed Y
-    args.push('-stroke', 'none', '-font', chosenFont, '-gravity', 'North');
-
-    // Top brand header with crisp drawn accent dot divider
-    const headerPt = isWide ? 19 : 21;
-    args.push(
-      '-fill',
-      palette.accent,
-      '-draw',
-      `circle ${centerX},${headerY + 2} ${centerX + 4},${headerY + 2}`,
-      '-pointsize',
-      String(headerPt),
-      '-annotate',
-      `+68+${headerY - 12}`,
-      brandTextRight,
-      '-annotate',
-      `-76+${headerY - 12}`,
-      brandTextLeft
-    );
-
-    // Promo badge text
-    if (hasBadge) {
-      args.push(
-        '-fill',
-        palette.badgeText,
-        '-pointsize',
-        String(isWide ? 18 : 20),
-        '-annotate',
-        `+0+${badgeTop + Math.round((badgeH - (isWide ? 18 : 20)) / 2) - 4}`,
-        badgeShaped
-      );
-    }
-
-    // Title lines
-    const maxTitleY = pillTop - descLines.length * descLineStep - titleLines.length * titleLineStep - 16;
-    const safeTitleStartY = Math.min(cursorY, Math.max(textZoneTop - 8, maxTitleY));
-    titleLines.forEach((line, idx) => {
-      args.push(
-        '-fill',
-        palette.text,
-        '-pointsize',
-        String(titlePt),
-        '-annotate',
-        `+0+${safeTitleStartY + idx * titleLineStep}`,
-        line
-      );
-    });
-
-    // Description lines
-    const descStartY = safeTitleStartY + titleLines.length * titleLineStep + 14;
-    descLines.forEach((line, idx) => {
-      args.push(
-        '-fill',
-        palette.subtext,
-        '-pointsize',
-        String(descPt),
-        '-annotate',
-        `+0+${descStartY + idx * descLineStep}`,
-        line
-      );
-    });
-
-    // Pill text (guaranteed readable contrast via palette.pillText!)
-    const pillPt = isWide ? 24 : isTall ? 26 : 28;
-    args.push(
-      '-fill',
-      palette.pillText,
-      '-pointsize',
-      String(pillPt),
-      '-annotate',
-      `+0+${pillTop + Math.round((pillH - pillPt) / 2) - 6}`,
-      pillText
-    );
-
-    // Footer CTA text under the pill
-    if (footerShaped) {
-      args.push(
-        '-fill',
-        palette.subtext,
-        '-pointsize',
-        String(isWide ? 18 : 20),
-        '-annotate',
-        `+0+${pillTop + pillH + 14}`,
-        footerShaped
-      );
-    }
-
-    args.push(outputPng);
-
-    try {
-      await execFileAsync('convert', args, { timeout: 25_000 });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-
-      // Crisp SVG fallback with matching palette & new controls
-      const titleStartY = params.referenceImage
-        ? Math.round(height * 0.56)
-        : Math.round(height * 0.42);
-      const titleMarkup = renderSvgTextLines(
-        rawTitleLines,
-        titleStartY,
-        Math.round(height * 0.065),
-        Math.round(width * 0.044),
-        palette.text,
-        700
-      );
-      const descriptionMarkup = renderSvgTextLines(
-        rawDescLines,
-        titleStartY + rawTitleLines.length * Math.round(height * 0.065) + Math.round(height * 0.055),
-        Math.round(height * 0.045),
-        Math.round(width * 0.025),
-        palette.subtext
-      );
-      const badgeSvg = cleanBadge
-        ? `<rect x="${centerX - badgeHalfW}" y="${badgeTop}" width="${badgeHalfW * 2}" height="${badgeH}" rx="${Math.round(badgeH / 2)}" fill="${palette.badgeBg}"/><text x="50%" y="${badgeTop + Math.round(badgeH * 0.68)}" fill="${palette.badgeText}" font-size="${isWide ? 18 : 20}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText(cleanBadge)}</text>`
-        : '';
-      const referenceSvg = params.referenceImage
-        ? `<rect x="${heroBoxLeft}" y="${heroTop}" width="${heroBoxW}" height="${heroBoxH}" rx="22" fill="${palette.accentSoft}" stroke="${palette.border}" stroke-width="1.5"/><image href="data:${params.referenceImage.mimeType};base64,${params.referenceImage.data}" x="${heroBoxLeft + 16}" y="${heroTop + 14}" width="${heroBoxW - 32}" height="${heroBoxH - 28}" preserveAspectRatio="xMidYMid meet"/>`
-        : '';
-      const footerSvg = footerLineText
-        ? `<text x="50%" y="${pillTop + pillH + 34}" fill="${palette.subtext}" font-size="${isWide ? 18 : 20}" text-anchor="middle" direction="rtl">${escapeXmlText(footerLineText)}</text>`
-        : '';
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.bgTop}"/><stop offset="1" stop-color="${palette.bgBottom}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#bg)"/><rect x="${cardLeft}" y="${cardTop}" width="${cardW}" height="${cardH}" rx="28" fill="${palette.cardBg}" stroke="${palette.border}" stroke-width="2"/><rect x="${centerX - Math.round(cardW * 0.12)}" y="${cardTop + 2}" width="${Math.round(cardW * 0.24)}" height="8" rx="4" fill="${palette.accent}"/><text x="50%" y="${headerY + 8}" fill="${palette.accent}" font-size="${isWide ? 19 : 21}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText('كنز اليمن | ضمان وجودة')}</text>${badgeSvg}${referenceSvg}${titleMarkup}${descriptionMarkup}<rect x="${centerX - pillHalfW}" y="${pillTop}" width="${pillHalfW * 2}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="${palette.accent}"/><text x="50%" y="${pillTop + Math.round(pillH * 0.65)}" fill="${palette.pillText}" font-size="${pillPt}" font-weight="700" text-anchor="middle" direction="rtl">${escapeXmlText(pillSourceText)}</text>${footerSvg}</svg>`;
-      return {
-        bytes: Buffer.from(svg, 'utf8'),
-        mimeType: 'image/svg+xml',
-        model: SOVEREIGN_MODEL_ID,
-      };
-    }
-
-    const bytes = fs.readFileSync(outputPng);
-    return {
-      bytes,
-      mimeType: 'image/png',
-      model: SOVEREIGN_MODEL_ID,
-    };
-  } finally {
-    fs.rmSync(tmpWorkDir, { recursive: true, force: true });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Knowledge Gap Queue (Real unanswered / user-flagged prompts for continuous training)
-// ---------------------------------------------------------------------------
 export interface SovereignKnowledgeGap {
   id: string;
   query: string;
   domain: AiInterfaceDomain | 'all';
-  source: 'low_confidence' | 'user_feedback' | 'kanz_live';
-  occurrences: number;
-  lastConfidencePercent: number;
+  source: 'low_confidence' | 'kanz_live' | 'user_feedback';
+  confidencePercent?: number;
   lastReplyPreview?: string;
+  occurrences: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
   note?: string;
-  createdAt: string;
-  updatedAt: string;
 }
 
-const GAPS_FILE = path.resolve(process.cwd(), 'data', 'sovereign-gaps.json');
-const MAX_GAPS = 150;
-let gapsLoaded = false;
-let memoryGaps: SovereignKnowledgeGap[] = [];
+const sovereignKnowledgeGaps: SovereignKnowledgeGap[] = [];
+const MAX_KNOWLEDGE_GAPS = 120;
 
-function loadGapsOnce(): void {
-  if (gapsLoaded) return;
-  gapsLoaded = true;
-  try {
-    if (fs.existsSync(GAPS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(GAPS_FILE, 'utf8'));
-      if (Array.isArray(parsed)) {
-        memoryGaps = parsed.slice(0, MAX_GAPS);
-      }
-    }
-  } catch {
-    memoryGaps = [];
-  }
-}
-
-function persistGaps(): void {
-  try {
-    const dir = path.dirname(GAPS_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${GAPS_FILE}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(memoryGaps.slice(0, MAX_GAPS), null, 2), 'utf8');
-    fs.renameSync(tmp, GAPS_FILE);
-  } catch {
-    // Non-fatal persistence
-  }
-}
+const PRIVATE_QUERY_PATTERN =
+  /\b(?:KNZ|ORD|TRK|INV)-?\d{4,}\b|(?:\+?967|00967)?[\s-]?\b7[01378]\d{7}\b/i;
 
 export function listSovereignKnowledgeGaps(): SovereignKnowledgeGap[] {
-  loadGapsOnce();
-  return [...memoryGaps].sort((a, b) => {
-    if (b.occurrences !== a.occurrences) return b.occurrences - a.occurrences;
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
+  return [...sovereignKnowledgeGaps].sort(
+    (a, b) => b.occurrences - a.occurrences || b.lastSeenAt.localeCompare(a.lastSeenAt)
+  );
 }
 
-export function recordSovereignKnowledgeGap(input: {
+export function recordSovereignKnowledgeGap(params: {
   query: string;
-  domain: AiInterfaceDomain | 'all';
-  source: SovereignKnowledgeGap['source'];
-  confidencePercent: number;
+  domain?: AiInterfaceDomain | 'all';
+  source: 'low_confidence' | 'kanz_live' | 'user_feedback';
+  confidencePercent?: number;
   replyPreview?: string;
   note?: string;
 }): SovereignKnowledgeGap | null {
-  loadGapsOnce();
-  const cleanQuery = String(input.query || '').trim().slice(0, 260);
-  if (cleanQuery.length < 5) return null;
-  // Avoid recording private tracking codes or phone numbers
-  if (/\b(?:KNZ|TR)-\d{3,6}\b/i.test(cleanQuery) || /\b7[01378]\d{7}\b/.test(cleanQuery)) {
-    return null;
-  }
-  const normKey = normalizeArabicText(cleanQuery);
-  if (normKey.length < 4) return null;
+  const cleanQuery = String(params.query || '').trim().slice(0, 240);
+  if (cleanQuery.length < 4) return null;
+  if (PRIVATE_QUERY_PATTERN.test(cleanQuery)) return null;
 
-  const now = new Date().toISOString();
-  const existing = memoryGaps.find((g) => normalizeArabicText(g.query) === normKey);
+  const domain = params.domain || 'all';
+  const normalizedKey = `${domain}:${normalizeArabicText(cleanQuery)}`;
+  const nowIso = new Date().toISOString();
+
+  const existing = sovereignKnowledgeGaps.find(
+    (g) => `${g.domain}:${normalizeArabicText(g.query)}` === normalizedKey
+  );
   if (existing) {
     existing.occurrences += 1;
-    existing.updatedAt = now;
-    existing.lastConfidencePercent = Math.min(100, Math.max(0, Math.round(input.confidencePercent)));
-    if (input.replyPreview) existing.lastReplyPreview = input.replyPreview.slice(0, 240);
-    if (input.note) existing.note = input.note.slice(0, 240);
-    if (input.source === 'user_feedback' || input.source === 'kanz_live') {
-      existing.source = input.source;
+    existing.lastSeenAt = nowIso;
+    if (typeof params.confidencePercent === 'number') {
+      existing.confidencePercent = params.confidencePercent;
     }
-    persistGaps();
+    if (params.replyPreview) {
+      existing.lastReplyPreview = params.replyPreview.slice(0, 220);
+    }
+    if (params.note) {
+      existing.note = params.note.slice(0, 220);
+    }
     return existing;
   }
 
-  const created: SovereignKnowledgeGap = {
-    id: `gap-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`,
+  const gap: SovereignKnowledgeGap = {
+    id: `gap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
     query: cleanQuery,
-    domain: input.domain,
-    source: input.source,
+    domain,
+    source: params.source,
+    confidencePercent: params.confidencePercent,
+    lastReplyPreview: params.replyPreview ? params.replyPreview.slice(0, 220) : undefined,
     occurrences: 1,
-    lastConfidencePercent: Math.min(100, Math.max(0, Math.round(input.confidencePercent))),
-    lastReplyPreview: input.replyPreview ? input.replyPreview.slice(0, 240) : undefined,
-    note: input.note ? input.note.slice(0, 240) : undefined,
-    createdAt: now,
-    updatedAt: now,
+    firstSeenAt: nowIso,
+    lastSeenAt: nowIso,
+    note: params.note ? params.note.slice(0, 220) : undefined,
   };
-  memoryGaps.unshift(created);
-  if (memoryGaps.length > MAX_GAPS) {
-    memoryGaps = memoryGaps.slice(0, MAX_GAPS);
+  sovereignKnowledgeGaps.unshift(gap);
+  if (sovereignKnowledgeGaps.length > MAX_KNOWLEDGE_GAPS) {
+    sovereignKnowledgeGaps.length = MAX_KNOWLEDGE_GAPS;
   }
-  persistGaps();
-  return created;
+  return gap;
 }
 
 export function dismissSovereignKnowledgeGap(id: string): boolean {
-  loadGapsOnce();
-  const before = memoryGaps.length;
-  memoryGaps = memoryGaps.filter((g) => g.id !== id);
-  if (memoryGaps.length !== before) {
-    persistGaps();
-    return true;
-  }
-  return false;
+  const idx = sovereignKnowledgeGaps.findIndex((g) => g.id === id);
+  if (idx === -1) return false;
+  sovereignKnowledgeGaps.splice(idx, 1);
+  return true;
 }
 
-// ---------------------------------------------------------------------------
-// Real Benchmark Evaluator (runs actual local engine, zero fake scores)
-// ---------------------------------------------------------------------------
 export function evaluateSovereignModelAccuracy(params: {
   db: PlatformDatabase;
   actor: PlatformUser;
@@ -1696,204 +1174,55 @@ export function evaluateSovereignModelAccuracy(params: {
     jobs: JobListing[];
   };
 }): SovereignEvaluationSummary {
-  const results: SovereignBenchmarkCaseResult[] = [];
-  for (const tc of SOVEREIGN_BENCHMARK_CASES) {
-    const startMs = Date.now();
-    const response = runSovereignLocalAssistant({
-      db: params.db,
-      actor: params.actor,
-      interfaceDomain: tc.domain,
-      mode: 'customer_chat',
-      prompt: tc.prompt,
-      dialect: 'yemeni_balanced',
-      personaName: 'مختبر الدقة',
-      matchAllDomains: tc.matchAllDomains,
-      communitySnapshot: params.communitySnapshot,
-    });
-    const latencyMs = Math.max(0, Date.now() - startMs);
-    const replyLower = response.reply.toLowerCase();
-    const matchedKeywordsFound: string[] = [];
-    const missingKeywords: string[] = [];
-    for (const kw of tc.expectedKeywords) {
-      if (replyLower.includes(kw.toLowerCase())) {
-        matchedKeywordsFound.push(kw);
-      } else {
-        missingKeywords.push(kw);
-      }
-    }
-    const keywordsOk =
-      tc.expectedKeywords.length === 0 ||
-      matchedKeywordsFound.length >= Math.max(1, Math.ceil(tc.expectedKeywords.length * 0.66));
-    const ruleOk = tc.expectRuleMatch ? Boolean(response.matchedRule) : true;
-    const mathOk = tc.expectArithmetic ? response.reply.includes(tc.expectArithmetic) : true;
-    const passed = keywordsOk && ruleOk && mathOk;
+  const results: SovereignBenchmarkCaseResult[] = SOVEREIGN_BENCHMARK_CASES.map(
+    (bench) => {
+      const startedAt = Date.now();
+      const response = runSovereignLocalAssistant({
+        db: params.db,
+        actor: params.actor,
+        interfaceDomain: bench.domain,
+        mode: 'customer_chat',
+        prompt: bench.prompt,
+        dialect: 'yemeni_balanced',
+        personaName: 'كنز لايف',
+        matchAllDomains: bench.matchAllDomains,
+        communitySnapshot: params.communitySnapshot,
+      });
+      const latencyMs = Math.max(0, Date.now() - startedAt);
+      const replyNorm = normalizeArabicText(response.reply || '');
+      const matchedKeywordsFound: string[] = [];
+      const missingKeywords: string[] = [];
 
-    results.push({
-      id: tc.id,
-      labelAr: tc.labelAr,
-      domain: tc.domain,
-      prompt: tc.prompt,
-      passed,
-      confidencePercent:
-        response.matchedRule?.confidencePercent ??
-        response.confidencePercent ??
-        (tc.expectArithmetic && mathOk ? 100 : 0),
-      latencyMs,
-      matchedRuleId: response.matchedRule?.id,
-      matchedKeywordsFound,
-      missingKeywords,
-      replyPreview: response.reply.slice(0, 180),
-    });
-  }
+      for (const kw of bench.expectedKeywords) {
+        const kwNorm = normalizeArabicText(kw);
+        if (replyNorm.includes(kwNorm) || (response.reply || '').includes(kw)) {
+          matchedKeywordsFound.push(kw);
+        } else {
+          missingKeywords.push(kw);
+        }
+      }
+
+      const ruleOk = bench.expectRuleMatch ? Boolean(response.matchedRule) : true;
+      const arithmeticOk = bench.expectArithmetic
+        ? (response.reply || '').includes(bench.expectArithmetic)
+        : true;
+      const passed = missingKeywords.length === 0 && ruleOk && arithmeticOk;
+
+      return {
+        id: bench.id,
+        labelAr: bench.labelAr,
+        domain: bench.domain,
+        prompt: bench.prompt,
+        passed,
+        confidencePercent: response.confidencePercent ?? (response.matchedRule ? 90 : 50),
+        latencyMs,
+        matchedRuleId: response.matchedRule?.id,
+        matchedKeywordsFound,
+        missingKeywords,
+        replyPreview: (response.reply || '').slice(0, 220),
+      };
+    }
+  );
 
   return computeEvaluationSummary(results);
-}
-
-export async function generateSovereignAdVideo(params: {
-  title: string;
-  description?: string;
-  category?: string;
-  price?: number;
-  badgeText?: string;
-  ctaText?: string;
-  showPrice?: boolean;
-  stylePreset: ProductAiStylePresetId;
-  videoAspectRatio: ProductAiVideoAspectRatio;
-  videoDuration: ProductAiVideoDuration;
-  videoResolution: ProductAiVideoResolution;
-  motionStyle?: ProductAiVideoMotionStyle;
-  includeAudio?: boolean;
-  referenceImage?: ProductAiReferenceImage;
-}): Promise<{ bytes: Buffer; mimeType: string; model: string }> {
-  const poster = await generateSovereignAdPoster({
-    title: params.title,
-    description: params.description,
-    category: params.category,
-    price: params.price,
-    badgeText: params.badgeText,
-    ctaText: params.ctaText,
-    showPrice: params.showPrice,
-    stylePreset: params.stylePreset,
-    aspectRatio: params.videoAspectRatio,
-    referenceImage: params.referenceImage,
-  });
-
-  if (poster.mimeType !== 'image/png') {
-    throw new Error('تعذر توليد الإطار المرجعي للفيديو محلياً.');
-  }
-
-  const seconds =
-    params.videoDuration === '15s' ? 15 : params.videoDuration === '10s' ? 10 : 5;
-  const fps = 24;
-  const frames = seconds * fps;
-  const isVertical = params.videoAspectRatio === '9:16';
-  const rawW =
-    params.videoResolution === '1080p'
-      ? isVertical
-        ? 1080
-        : 1920
-      : isVertical
-        ? 720
-        : 1280;
-  const rawH =
-    params.videoResolution === '1080p'
-      ? isVertical
-        ? 1920
-        : 1080
-      : isVertical
-        ? 1280
-        : 720;
-  const outW = Math.floor(rawW / 2) * 2;
-  const outH = Math.floor(rawH / 2) * 2;
-  const motion = params.motionStyle || 'zoom_in';
-
-  let zoomExpr: string;
-  let xExpr = 'iw/2-(iw/zoom/2)';
-  let yExpr = 'ih/2-(ih/zoom/2)';
-  switch (motion) {
-    case 'zoom_out':
-      zoomExpr = `max(1.08-0.08*(on/${Math.max(1, frames - 1)}),1.0)`;
-      break;
-    case 'pan_horizontal':
-      zoomExpr = '1.07';
-      xExpr = `(iw-iw/zoom)*(on/${Math.max(1, frames - 1)})`;
-      break;
-    case 'showcase_pulse':
-      zoomExpr = `1.035+0.035*sin(on*2*PI/${Math.max(24, Math.round(fps * 2.5))})`;
-      break;
-    default:
-      zoomExpr = `min(1.0+0.08*(on/${Math.max(1, frames - 1)}),1.09)`;
-      break;
-  }
-
-  const tmpWorkDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), `kanz-sov-vid-${crypto.randomBytes(3).toString('hex')}-`)
-  );
-  const posterPath = path.join(tmpWorkDir, 'poster.png');
-  const outMp4Path = path.join(tmpWorkDir, 'ad.mp4');
-
-  try {
-    fs.writeFileSync(posterPath, poster.bytes);
-    const fadeOutStart = Math.max(0.5, seconds - 0.6).toFixed(2);
-    const vf = `scale=${outW}:${outH},zoompan=z='${zoomExpr}':x='${xExpr}':y='${yExpr}':d=${frames}:s=${outW}x${outH}:fps=${fps},fade=t=in:st=0:d=0.35,fade=t=out:st=${fadeOutStart}:d=0.55,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`;
-
-    const buildArgs = (withAudio: boolean): string[] => {
-      const base = ['-y', '-loop', '1', '-i', posterPath];
-      if (withAudio) {
-        const audioFilter = `sine=frequency=432:duration=${seconds}`;
-        base.push('-f', 'lavfi', '-i', audioFilter);
-      }
-      base.push(
-        '-vf',
-        vf,
-        '-t',
-        String(seconds),
-        '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
-        '-crf',
-        '23',
-        '-pix_fmt',
-        'yuv420p',
-        '-movflags',
-        '+faststart'
-      );
-      if (withAudio) {
-        const audioFadeOut = Math.max(0.4, seconds - 1.0).toFixed(2);
-        base.push(
-          '-af',
-          `lowpass=f=900,volume=0.055,afade=t=in:st=0:d=0.6,afade=t=out:st=${audioFadeOut}:d=0.9`,
-          '-c:a',
-          'aac',
-          '-b:a',
-          '96k',
-          '-shortest'
-        );
-      }
-      base.push(outMp4Path);
-      return base;
-    };
-
-    const timeoutMs = seconds >= 15 ? 90_000 : seconds >= 10 ? 60_000 : 40_000;
-    if (params.includeAudio) {
-      try {
-        await execFileAsync('ffmpeg', buildArgs(true), { timeout: timeoutMs });
-      } catch {
-        // Fallback gracefully to silent MP4 if audio filter is unavailable
-        await execFileAsync('ffmpeg', buildArgs(false), { timeout: timeoutMs });
-      }
-    } else {
-      await execFileAsync('ffmpeg', buildArgs(false), { timeout: timeoutMs });
-    }
-
-    const bytes = fs.readFileSync(outMp4Path);
-    return {
-      bytes,
-      mimeType: 'video/mp4',
-      model: SOVEREIGN_MODEL_ID,
-    };
-  } finally {
-    fs.rmSync(tmpWorkDir, { recursive: true, force: true });
-  }
 }

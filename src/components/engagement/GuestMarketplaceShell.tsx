@@ -39,6 +39,11 @@ import { BentoEngagementHub } from './BentoEngagementHub';
 import { GuestAuthSheet } from './GuestAuthModal';
 import { AppManualUpdateControl, AppUpdateButton } from '../PWAInstallButton';
 import type { NearbyPlaceItem } from '../maps/NearbyDiscoveryMapModal';
+import { ProductDetailModal } from '../storefront/ProductDetailModal';
+import {
+  formatVariantCountLabel,
+  getProductDisplayPriceRange,
+} from '../../utils/productVariants';
 
 const LazyGuestHealthcareView = lazy(() =>
   import('../HealthcareView').then((m) => ({ default: m.HealthcareView }))
@@ -989,42 +994,68 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
                 >
                   {filteredProducts.map((product) => {
                     const store = storeById.get(product.storeId);
+                    const hasVariants = Boolean(product.variants && product.variants.length > 0);
+                    const priceRange = getProductDisplayPriceRange(product);
                     return (
                       <article
                         key={product.id}
-                        className="cv-auto rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:-translate-y-0.5 transition-transform duration-150"
+                        className="group cv-auto rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col hover:-translate-y-0.5 transition-transform duration-150"
                       >
-                        <img
-                          src={product.image || FALLBACK_IMG}
-                          alt={product.title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
+                        <div
                           onClick={() => setSelectedProduct(product)}
-                          className="aspect-[4/3] w-full object-cover bg-stone-100 dark:bg-stone-800 cursor-pointer"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = FALLBACK_IMG;
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedProduct(product);
+                            }
                           }}
-                        />
+                          aria-label={`عرض تفاصيل ${product.title}`}
+                          className="relative aspect-[4/3] w-full bg-white dark:bg-stone-950 border-b border-stone-100 dark:border-stone-800 p-1.5 overflow-hidden cursor-pointer flex items-center justify-center"
+                        >
+                          <img
+                            src={product.image || FALLBACK_IMG}
+                            alt={product.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = FALLBACK_IMG;
+                            }}
+                          />
+                          {hasVariants && (
+                            <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-white/95 dark:bg-stone-900/95 text-[#0E7C5B] dark:text-emerald-400 text-[10px] font-extrabold shadow-xs backdrop-blur-xs">
+                              {formatVariantCountLabel(product.variants)}
+                            </span>
+                          )}
+                        </div>
                         <div className="p-2.5 sm:p-3.5 flex flex-col flex-1 justify-between gap-2">
                           <div className="space-y-0.5">
                             <div className="text-[11px] text-stone-500 truncate">
                               {store ? formatStoreName(store.name) : 'متجر كنز'} · {formatCategoryLabel(product.category)}
                             </div>
-                            <h3 className="text-[13px] sm:text-sm font-bold text-stone-900 dark:text-stone-100 line-clamp-2 sm:line-clamp-1 leading-snug">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedProduct(product)}
+                              className="text-right w-full text-[13px] sm:text-sm font-bold text-stone-900 dark:text-stone-100 hover:text-amber-700 dark:hover:text-amber-400 line-clamp-2 sm:line-clamp-1 leading-snug cursor-pointer"
+                            >
                               {product.title}
-                            </h3>
+                            </button>
                           </div>
                           <div className="flex flex-col min-[460px]:flex-row min-[460px]:items-center min-[460px]:justify-between gap-1.5 pt-2 border-t border-stone-100 dark:border-stone-800">
                             <span className="text-[13px] sm:text-sm font-bold tabular-nums whitespace-nowrap">
-                              {formatYer(product.price)}
+                              {hasVariants && priceRange.hasRange
+                                ? `من ${formatYer(priceRange.min)}`
+                                : formatYer(hasVariants ? priceRange.min : product.price)}
                             </span>
                             <button
                               type="button"
                               onClick={() => setSelectedProduct(product)}
                               className="w-full min-[460px]:w-auto min-h-[36px] px-2.5 sm:px-3 rounded-lg bg-stone-100 dark:bg-stone-800 hover:bg-amber-700 hover:text-white text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              اطلب الآن
+                              {hasVariants ? 'الأحجام والأسعار' : 'التفاصيل والطلب'}
                             </button>
                           </div>
                         </div>
@@ -1413,65 +1444,32 @@ export const GuestMarketplaceShell: React.FC<GuestMarketplaceShellProps> = ({
         </button>
       </nav>
 
-      {/* Guest Product Quick View Modal */}
+      {/* Guest Advanced Product Details Modal */}
       {selectedProduct && (
-        <div
-          className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedProduct(null)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative aspect-[16/10] max-h-[42dvh] w-full bg-stone-100 shrink-0">
-              <img
-                src={selectedProduct.image || FALLBACK_IMG}
-                alt={selectedProduct.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = FALLBACK_IMG;
-                }}
-              />
-              <button
-                type="button"
-                aria-label="إغلاق المعاينة"
-                onClick={() => setSelectedProduct(null)}
-                className="absolute top-3 left-3 min-w-[44px] min-h-[44px] rounded-full bg-black/50 text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 sm:p-5 space-y-3 overflow-y-auto flex-1 min-h-0 overscroll-contain kanz-safe-bottom">
-              <div className="text-xs text-stone-500">
-                {formatStoreName(storeById.get(selectedProduct.storeId)?.name || 'متجر كنز')} · {formatCategoryLabel(selectedProduct.category)}
-              </div>
-              <h3 className="text-lg font-bold">{selectedProduct.title}</h3>
-              <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                {selectedProduct.description || 'منتج متوفر للطلب عبر كنز اليمن مع ضمان التوصيل الآمن.'}
-              </p>
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xl font-extrabold text-amber-800 dark:text-amber-400 tabular-nums">
-                  {formatYer(selectedProduct.price)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const p = selectedProduct;
-                    setSelectedProduct(null);
-                    openAuthPrompt('checkout', `إتمام طلب "${p.title}"`);
-                  }}
-                  className="min-h-[46px] inline-flex items-center gap-2 px-5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-semibold cursor-pointer"
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span>سجّل لإتمام الطلب</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ProductDetailModal
+          isGuest
+          product={selectedProduct}
+          allProducts={products}
+          onSwitchProduct={(nextProd) => setSelectedProduct(nextProd)}
+          store={storeById.get(selectedProduct.storeId)}
+          categories={categories}
+          formatPrice={formatYer}
+          ctaColor="#B45309"
+          onOpenStore={(sid) => {
+            setSelectedProduct(null);
+            setSelectedStoreId(sid);
+            document.getElementById('guest-products-section')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          onCheckoutWithProduct={(variant) => {
+            const p = selectedProduct;
+            setSelectedProduct(null);
+            openAuthPrompt(
+              'checkout',
+              variant ? `إتمام طلب "${p.title}" (${variant.label})` : `إتمام طلب "${p.title}"`
+            );
+          }}
+          onClose={() => setSelectedProduct(null)}
+        />
       )}
 
       {/* On-Demand Sign-In Sheet */}

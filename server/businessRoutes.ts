@@ -27,6 +27,7 @@ import type {
   WholesaleOrderMessage,
 } from '../src/types/platform';
 import type { DispatchNotificationInput, PlatformDatabase } from './app';
+import { normalizeProductVariants } from '../src/utils/productVariants';
 import {
   DEFAULT_STORE_BUSINESS_SETTINGS,
   applyStockMovementToProduct,
@@ -800,6 +801,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         purchasePrice?: number;
         baseUnit?: string;
         unitConversions?: ProductItem['unitConversions'];
+        variants?: ProductItem['variants'];
         initialStockQty?: number;
         minStock?: number;
         supplierId?: string;
@@ -881,6 +883,12 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         unitLabel: cleanBaseUnit,
         baseUnit: cleanBaseUnit,
         unitConversions: cleanConversions,
+        variants: (() => {
+          const rawVariants = (req.body as { variants?: unknown })?.variants;
+          if (!Array.isArray(rawVariants)) return undefined;
+          const normalized = normalizeProductVariants(rawVariants, Math.round(Number(price)));
+          return normalized.length > 0 ? normalized : undefined;
+        })(),
         stockQty: cleanTrack ? openingQty : 0,
         minStock: Math.max(0, Math.round(Number(minStock ?? store.businessSettings?.lowStockThresholdDefault ?? 5))),
         supplierId: supplierId || undefined,
@@ -1003,6 +1011,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         purchasePrice,
         baseUnit,
         unitConversions,
+        variants,
         minStock,
         supplierId,
         categoryId,
@@ -1049,6 +1058,10 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
                 : undefined,
             barcode: u.barcode ? normalizeBarcode(u.barcode) : undefined,
           }));
+      }
+      if (variants !== undefined) {
+        const normalized = normalizeProductVariants(variants, product.price);
+        product.variants = normalized.length > 0 ? normalized : undefined;
       }
       if (typeof minStock === 'number' && minStock >= 0) {
         product.minStock = Math.round(minStock);

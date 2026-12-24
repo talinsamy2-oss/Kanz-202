@@ -41,6 +41,12 @@ import {
   Navigation,
 } from 'lucide-react';
 import { formatCategoryLabel, formatStoreName } from '../utils/arabicTextHelper';
+import {
+  formatVariantCountLabel,
+  getProductDisplayPriceRange,
+  isVariantAvailable,
+  resolveCartLineKey,
+} from '../utils/productVariants';
 import type { NearbyPlaceItem } from './maps/NearbyDiscoveryMapModal';
 import {
   buildGoogleMapsDirectionsUrl,
@@ -96,6 +102,7 @@ import type {
   PlatformOrder,
   PlatformUser,
   ProductItem,
+  ProductVariant,
   QuickReview,
   ReviewTargetType,
   StoreVendor,
@@ -158,6 +165,7 @@ import type { AppSection } from './TopNavbar';
 import { notifySystem } from '../utils/systemNotifications';
 import { trackStorefrontEvent } from '../utils/storefrontAnalytics';
 import { BentoEngagementHub } from './engagement/BentoEngagementHub';
+import { ProductDetailModal } from './storefront/ProductDetailModal';
 
 const LazyDocumentExportModal = lazy(() =>
   import('./business/DocumentExportModal').then((m) => ({ default: m.DocumentExportModal }))
@@ -182,6 +190,9 @@ interface CartEntry {
   product: ProductItem;
   qty: number;
   offerId?: string;
+  variantId?: string;
+  variantLabel?: string;
+  variantImage?: string;
   effectiveUnitPrice: number;
 }
 
@@ -222,6 +233,8 @@ interface StorefrontViewProps {
       qty: number;
       unitPrice: number;
       offerId?: string;
+      variantId?: string;
+      variantLabel?: string;
     }[];
     paymentMethod: WalletProvider;
     paymentReference?: string;
@@ -477,6 +490,21 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   // Quick View (العرض السريع) Modal State & Back-button interception
   const [quickViewProduct, setQuickViewProduct] = useState<ProductItem | null>(null);
+  const [quickViewVariantId, setQuickViewVariantId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!quickViewProduct) {
+      setQuickViewVariantId(undefined);
+      return;
+    }
+    const variants = quickViewProduct.variants || [];
+    if (variants.length > 0) {
+      const firstAvail = variants.find((v) => isVariantAvailable(v, quickViewProduct.inStock));
+      setQuickViewVariantId((firstAvail || variants[0]).id);
+    } else {
+      setQuickViewVariantId(undefined);
+    }
+  }, [quickViewProduct]);
 
   useEffect(() => {
     if (!quickViewProduct) return;
@@ -1336,43 +1364,78 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const addToCart = (
     product: ProductItem,
     offer?: BusinessOffer,
-    options?: { openDrawer?: boolean }
+    options?: { openDrawer?: boolean; variant?: ProductVariant }
   ) => {
-    if (!product.inStock) return;
+    const selectedVariant = options?.variant;
+    if (selectedVariant) {
+      if (!isVariantAvailable(selectedVariant, product.inStock)) return;
+    } else if (!product.inStock) {
+      return;
+    }
     setCheckoutError('');
+    const unitPrice = offer
+      ? offer.offerPrice
+      : selectedVariant
+        ? selectedVariant.price
+        : product.price;
+    const offerId = offer?.id;
+    const variantId = selectedVariant?.id;
     trackStorefrontEvent('add_to_cart', {
       storeId: product.storeId,
       productId: product.id,
       qty: 1,
-      value: offer ? offer.offerPrice : product.price,
+      value: unitPrice,
     });
-    const unitPrice = offer ? offer.offerPrice : product.price;
-    const offerId = offer?.id;
     setCart((prev) => {
       const existing = prev.find(
-        (e) => e.product.id === product.id && e.offerId === offerId
+        (e) =>
+          e.product.id === product.id &&
+          e.offerId === offerId &&
+          e.variantId === variantId
       );
       if (existing) {
         return prev.map((e) =>
-          e.product.id === product.id && e.offerId === offerId
+          e.product.id === product.id &&
+          e.offerId === offerId &&
+          e.variantId === variantId
             ? { ...e, qty: e.qty + 1 }
             : e
         );
       }
-      return [...prev, { product, qty: 1, offerId, effectiveUnitPrice: unitPrice }];
+      return [
+        ...prev,
+        {
+          product,
+          qty: 1,
+          offerId,
+          variantId,
+          variantLabel: selectedVariant?.label,
+          variantImage: selectedVariant?.image,
+          effectiveUnitPrice: unitPrice,
+        },
+      ];
     });
     if (options?.openDrawer !== false) {
       setCartOpen(true);
     }
   };
 
-  const updateCartQty = (productId: string, delta: number, offerId?: string) => {
+  const updateCartQty = (
+    productId: string,
+    delta: number,
+    offerId?: string,
+    variantId?: string
+  ) => {
     setCart((prev) =>
       prev
         .map((e) => {
           const matchesProduct = e.product.id === productId;
           const matchesOffer = offerId === undefined ? true : e.offerId === offerId;
-          return matchesProduct && matchesOffer ? { ...e, qty: e.qty + delta } : e;
+          const matchesVariant =
+            variantId === undefined ? true : (e.variantId || '') === (variantId || '');
+          return matchesProduct && matchesOffer && matchesVariant
+            ? { ...e, qty: e.qty + delta }
+            : e;
         })
         .filter((e) => e.qty > 0)
     );
@@ -1398,6 +1461,23 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     const inCartQty = getProductCartQty(product.id);
     const widthCls = options?.fullWidthOnMobile ? 'w-full sm:w-auto justify-between' : '';
     const btnWidthCls = options?.fullWidthOnMobile ? 'w-full sm:w-auto' : '';
+    const hasVariants = Boolean(product.variants && product.variants.length > 0);
+    if (hasVariants && product.inStock && !storeClosed) {
+      return (
+        <button
+          type="button"
+          data-testid={`card-cart-variants-${product.id}`}
+          onClick={() => setQuickViewProduct(product)}
+          className={`${
+            options?.sizeClass || 'px-3.5 py-2 min-h-[38px]'
+          } ${btnWidthCls} text-white text-xs font-bold rounded-lg whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center justify-center gap-1`}
+          style={{ backgroundColor: ctaBg }}
+        >
+          <span>{inCartQty > 0 ? `الأحجام (${inCartQty})` : 'اختر الحجم'}</span>
+        </button>
+      );
+    }
+
     if (inCartQty > 0 && product.inStock && !storeClosed) {
       return (
         <div
@@ -1457,6 +1537,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   const handleModalQuickAdd = (product: ProductItem, offer?: BusinessOffer) => {
     if (!product.inStock) return;
+    if (product.variants && product.variants.length > 0) {
+      setQuickViewProduct(product);
+      return;
+    }
     const parentStore = storeById.get(product.storeId);
     if (parentStore && !parentStore.isOpen) return;
     if (cart.length > 0 && cart[0].product.storeId !== product.storeId) {
@@ -1561,10 +1645,30 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     );
   }, [quickViewProduct, activeOffersByStoreId]);
 
+  const quickViewSelectedVariant = useMemo(() => {
+    if (!quickViewProduct?.variants || quickViewProduct.variants.length === 0) {
+      return undefined;
+    }
+    return (
+      quickViewProduct.variants.find((v) => v.id === quickViewVariantId) ||
+      quickViewProduct.variants[0]
+    );
+  }, [quickViewProduct, quickViewVariantId]);
+
   const quickViewEffectivePrice = useMemo(() => {
     if (!quickViewProduct) return 0;
-    return quickViewOffer ? quickViewOffer.offerPrice : quickViewProduct.price;
-  }, [quickViewProduct, quickViewOffer]);
+    if (quickViewOffer) return quickViewOffer.offerPrice;
+    if (quickViewSelectedVariant) return quickViewSelectedVariant.price;
+    return quickViewProduct.price;
+  }, [quickViewProduct, quickViewOffer, quickViewSelectedVariant]);
+
+  const quickViewCanAdd = useMemo(() => {
+    if (!quickViewProduct) return false;
+    if (quickViewSelectedVariant) {
+      return isVariantAvailable(quickViewSelectedVariant, quickViewProduct.inStock);
+    }
+    return quickViewProduct.inStock;
+  }, [quickViewProduct, quickViewSelectedVariant]);
 
   const quickViewCartEntry = useMemo(() => {
     if (!quickViewProduct) return null;
@@ -1572,10 +1676,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       cart.find(
         (e) =>
           e.product.id === quickViewProduct.id &&
-          e.offerId === quickViewOffer?.id
+          e.offerId === quickViewOffer?.id &&
+          e.variantId === quickViewSelectedVariant?.id
       ) || null
     );
-  }, [quickViewProduct, quickViewOffer, cart]);
+  }, [quickViewProduct, quickViewOffer, quickViewSelectedVariant, cart]);
 
   const quickViewCartQty = quickViewCartEntry?.qty || 0;
 
@@ -1666,10 +1771,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         dropoffLng: dropoffLng ?? undefined,
         items: cart.map((c) => ({
           productId: c.product.id,
-          title: c.product.title,
+          title: c.variantLabel ? `${c.product.title} (${c.variantLabel})` : c.product.title,
           qty: c.qty,
           unitPrice: c.effectiveUnitPrice,
           offerId: c.offerId,
+          variantId: c.variantId,
+          variantLabel: c.variantLabel,
         })),
         paymentMethod,
         paymentReference: normalizedRef,
@@ -2426,6 +2533,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               price: p.price,
               image: p.image,
               unitLabel: p.unitLabel,
+              variants: p.variants,
             }))}
             stores={stores.map((s) => ({
               id: s.id,
@@ -2438,7 +2546,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             harajCount={0}
             realEstateCount={0}
             heroImage={heroImageUrl}
-            onSelectProduct={(_pid, sid) => {
+            onSelectProduct={(pid, sid) => {
+              const found = productById.get(pid);
+              if (found) {
+                setQuickViewProduct(found);
+                return;
+              }
               if (sid) setActiveStoreId(sid);
             }}
             onSelectStore={(sid) => {
@@ -3254,7 +3367,19 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           className="cv-auto bg-white border border-[#E2DFD7] hover:border-[#0E7C5B]/50 rounded-2xl overflow-hidden flex flex-col justify-between transition-all duration-200"
                         >
                           <div>
-                            <div className="aspect-4/3 bg-[#ECEAE3] overflow-hidden relative">
+                            <div
+                              onClick={() => setQuickViewProduct(product)}
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setQuickViewProduct(product);
+                                }
+                              }}
+                              aria-label={`عرض تفاصيل ${product.title}`}
+                              className="group aspect-4/3 bg-white border-b border-[#E2DFD7] overflow-hidden relative cursor-pointer p-1.5 flex items-center justify-center"
+                            >
                               {!brokenImages[product.id] ? (
                                 <img
                                   src={product.image}
@@ -3268,7 +3393,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                       [product.id]: true,
                                     }))
                                   }
-                                  className="w-full h-full object-cover"
+                                  className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                                 />
                               ) : (
                                 <div className="w-full h-full flex items-center justify-center text-xs text-[#4B5563]">
@@ -3278,14 +3403,15 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                               <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
                                 <button
                                   type="button"
-                                  onClick={() =>
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     openQuickReviewModal(
                                       'product',
                                       product.id,
                                       product.storeId,
                                       product.title
-                                    )
-                                  }
+                                    );
+                                  }}
                                   aria-label={`مراجعة سريعة لـ ${product.title}`}
                                   title="مراجعة سريعة"
                                   className="p-1.5 rounded-lg bg-white/90 text-[#F59E0B] hover:bg-white shadow-xs backdrop-blur-xs cursor-pointer"
@@ -3294,18 +3420,30 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setQuickViewProduct(product)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setQuickViewProduct(product);
+                                  }}
                                   aria-label={`عرض سريع لـ ${product.title}`}
-                                  title="عرض سريع"
+                                  title="عرض التفاصيل والأحجام"
                                   className="p-1.5 rounded-lg bg-white/90 text-[#121619] hover:text-[#0E7C5B] shadow-xs hover:bg-white backdrop-blur-xs cursor-pointer"
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </button>
                               </div>
+                              {product.variants && product.variants.length > 0 && (
+                                <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 text-[#0E7C5B] text-[10px] font-extrabold shadow-xs backdrop-blur-xs">
+                                  <Layers className="w-3 h-3" />
+                                  <span>{formatVariantCountLabel(product.variants)}</span>
+                                </span>
+                              )}
                               {product.videoUrl && (
                                 <button
                                   type="button"
-                                  onClick={() => setVideoPreviewProduct(product)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setVideoPreviewProduct(product);
+                                  }}
                                   className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 bg-[#121619]/90 text-white text-[10px] font-bold rounded-lg hover:bg-[#0E7C5B] cursor-pointer"
                                 >
                                   <Film className="w-3 h-3" />
@@ -3317,7 +3455,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             <div className="p-2.5 sm:p-3.5 space-y-1">
                               <div className="flex items-center justify-between gap-2 text-[11px] text-[#4B5563]">
                                 <span className="truncate font-semibold text-[#0E7C5B]">
-                                  {prodCats.subName || prodCats.mainName} · {product.unitLabel}
+                                  {prodCats.subName || prodCats.mainName} ·{' '}
+                                  {product.variants && product.variants.length > 0
+                                    ? formatVariantCountLabel(product.variants)
+                                    : product.unitLabel}
                                 </span>
                                 {prodRevStats.totalCount > 0 && (
                                   <span className="font-mono-num text-[#121619] shrink-0">
@@ -3325,9 +3466,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <h3 className="text-[13px] sm:text-sm font-bold text-[#121619] line-clamp-2 sm:line-clamp-1 leading-snug">
+                              <button
+                                type="button"
+                                onClick={() => setQuickViewProduct(product)}
+                                className="text-right w-full text-[13px] sm:text-sm font-bold text-[#121619] hover:text-[#0E7C5B] line-clamp-2 sm:line-clamp-1 leading-snug cursor-pointer"
+                              >
                                 {product.title}
-                              </h3>
+                              </button>
                               <p className="hidden sm:line-clamp-2 text-xs text-[#4B5563] leading-relaxed">
                                 {product.description}
                               </p>
@@ -3337,7 +3482,15 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           <div className="px-2.5 sm:px-3.5 pb-2.5 sm:pb-3.5 pt-2 border-t border-[#E2DFD7] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                             <div className="font-mono-num whitespace-nowrap">
                               <div className="text-[13px] sm:text-[15px] font-extrabold text-[#121619]">
-                                {fmtPrice(effectivePrice)}
+                                {(() => {
+                                  if (!activeOffer && product.variants && product.variants.length > 0) {
+                                    const pr = getProductDisplayPriceRange(product);
+                                    return pr.hasRange
+                                      ? `من ${fmtPrice(pr.min)}`
+                                      : fmtPrice(pr.min);
+                                  }
+                                  return fmtPrice(effectivePrice);
+                                })()}
                               </div>
                               {activeOffer && (
                                 <div className="text-[11px] text-[#6B7280] line-through">
@@ -3715,11 +3868,14 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                     </div>
                     {cart.map((entry) => (
                       <div
-                        key={entry.product.id}
+                        key={resolveCartLineKey(
+                          entry.offerId ? `${entry.product.id}@${entry.offerId}` : entry.product.id,
+                          entry.variantId
+                        )}
                         className="flex items-center gap-3 p-3 bg-white border border-[#E2E9E4] rounded-xl shadow-[0_2px_8px_rgba(16,40,28,0.04)]"
                       >
                         <img
-                          src={entry.product.image || DEFAULT_CATEGORY_FALLBACK_IMAGE}
+                          src={entry.variantImage || entry.product.image || DEFAULT_CATEGORY_FALLBACK_IMAGE}
                           alt=""
                           loading="lazy"
                           onError={(event) => {
@@ -3730,10 +3886,15 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         <div className="flex-1 min-w-0 self-stretch flex flex-col justify-center gap-1">
                           <div className="text-[13px] font-bold text-[#18231D] leading-snug line-clamp-2">
                             {entry.product.title}
+                            {entry.variantLabel && (
+                              <span className="inline-block mr-1.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold align-middle">
+                                {entry.variantLabel}
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-[#66736C]">
                             {entry.offerId && <span className="text-[#0E7C5B] font-semibold">سعر عرض · </span>}
-                            {fmtPrice(entry.effectiveUnitPrice)} / {entry.product.unitLabel || 'وحدة'}
+                            {fmtPrice(entry.effectiveUnitPrice)} / {entry.variantLabel || entry.product.unitLabel || 'وحدة'}
                           </div>
                           <div className="text-sm font-extrabold text-[#0B6449] font-mono-num">
                             {fmtPrice(entry.effectiveUnitPrice * entry.qty)}
@@ -3743,7 +3904,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           <div className="flex items-center gap-1 rounded-lg bg-[#F4F7F4] p-1 border border-[#E7ECE8]">
                           <button
                             type="button"
-                            onClick={() => updateCartQty(entry.product.id, -1)}
+                            onClick={() =>
+                              updateCartQty(entry.product.id, -1, entry.offerId, entry.variantId)
+                            }
                             aria-label={`إنقاص كمية ${entry.product.title}`}
                             className="w-8 h-8 flex items-center justify-center bg-white border border-[#DFE7E1] rounded-md hover:bg-[#EAF4EF] cursor-pointer"
                           >
@@ -3754,7 +3917,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => updateCartQty(entry.product.id, 1)}
+                            onClick={() =>
+                              updateCartQty(entry.product.id, 1, entry.offerId, entry.variantId)
+                            }
                             aria-label={`زيادة كمية ${entry.product.title}`}
                             className="w-8 h-8 flex items-center justify-center bg-white border border-[#DFE7E1] rounded-md hover:bg-[#EAF4EF] cursor-pointer"
                           >
@@ -3764,7 +3929,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              updateCartQty(entry.product.id, -entry.qty)
+                              updateCartQty(
+                                entry.product.id,
+                                -entry.qty,
+                                entry.offerId,
+                                entry.variantId
+                              )
                             }
                             aria-label={`حذف ${entry.product.title}`}
                             className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-[#A13D32] hover:bg-red-50 rounded-md cursor-pointer"
@@ -4788,7 +4958,19 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         }`}
                       >
                         <div>
-                          <div className="relative h-36 bg-[#FAF9F6] overflow-hidden">
+                          <div
+                            onClick={() => setQuickViewProduct(prod)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setQuickViewProduct(prod);
+                              }
+                            }}
+                            aria-label={`عرض تفاصيل ${prod.title}`}
+                            className="group relative h-40 bg-white border-b border-[#E2DFD7] overflow-hidden cursor-pointer p-1.5 flex items-center justify-center"
+                          >
                             <img
                               src={
                                 sanitizeSafeMediaUrl(prod.image, '') ||
@@ -4801,18 +4983,27 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                               }
                               alt={prod.title}
                               referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
+                              className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                             />
                             {activeOffer && (
                               <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold">
                                 عرض خاص
                               </span>
                             )}
+                            {prod.variants && prod.variants.length > 0 && (
+                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/95 text-[#0E7C5B] text-[10px] font-extrabold shadow-xs">
+                                <Layers className="w-3 h-3" />
+                                <span>{formatVariantCountLabel(prod.variants)}</span>
+                              </span>
+                            )}
                             <div className="absolute bottom-2 left-2 flex items-center gap-1">
                               {onToggleFollowProduct && currentUser && (
                                 <button
                                   type="button"
-                                  onClick={() => void handleBellFollowProduct(prod)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleBellFollowProduct(prod);
+                                  }}
                                   aria-label={
                                     followedProductSet.has(prod.id)
                                       ? `إيقاف تنبيهات ${prod.title}`
@@ -4838,9 +5029,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                               )}
                               <button
                                 type="button"
-                                onClick={() => setQuickViewProduct(prod)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setQuickViewProduct(prod);
+                                }}
                                 aria-label={`عرض سريع لـ ${prod.title}`}
-                                title="عرض سريع"
+                                title="عرض التفاصيل والأحجام"
                                 className="p-1.5 rounded-lg bg-white/90 text-[#121619] hover:text-[#0E7C5B] shadow-xs hover:bg-white backdrop-blur-xs transition-colors cursor-pointer"
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -4867,12 +5061,18 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                                 {storeOpen ? 'مفتوح' : 'مغلق'}
                               </span>
                             </div>
-                            <h3 className="text-sm font-bold text-[#121619] line-clamp-1">
+                            <button
+                              type="button"
+                              onClick={() => setQuickViewProduct(prod)}
+                              className="text-right w-full text-sm font-bold text-[#121619] hover:text-[#0E7C5B] line-clamp-1 cursor-pointer"
+                            >
                               {prod.title}
-                            </h3>
+                            </button>
                             <div className="text-[11px] text-[#6B7280]">
                               {prodLabels.subName || prodLabels.mainName} ·{' '}
-                              {prod.unitLabel || 'قطعة'}
+                              {prod.variants && prod.variants.length > 0
+                                ? formatVariantCountLabel(prod.variants)
+                                : prod.unitLabel || 'قطعة'}
                             </div>
                             <p className="text-xs text-[#4B5563] line-clamp-2 leading-relaxed">
                               {prod.description}
@@ -4883,7 +5083,13 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         <div className="px-3.5 py-3 border-t border-[#E2DFD7] flex items-center justify-between gap-2 bg-[#FAF9F6]">
                           <div className="font-mono-num">
                             <div className="text-sm font-bold text-[#0E7C5B]">
-                              {fmtPrice(effectivePrice)}
+                              {(() => {
+                                if (!activeOffer && prod.variants && prod.variants.length > 0) {
+                                  const pr = getProductDisplayPriceRange(prod);
+                                  return pr.hasRange ? `من ${fmtPrice(pr.min)}` : fmtPrice(pr.min);
+                                }
+                                return fmtPrice(effectivePrice);
+                              })()}
                             </div>
                             {activeOffer && (
                               <div className="text-[11px] text-[#6B7280] line-through">
@@ -4995,292 +5201,88 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         </div>
       )}
 
-      {/* Quick View (العرض السريع) Modal */}
+      {/* Advanced Product Details Modal */}
       {quickViewProduct && (
-        <div
-          data-testid="product-quick-view-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`عرض سريع: ${quickViewProduct.title}`}
-          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setQuickViewProduct(null);
+        <ProductDetailModal
+          product={quickViewProduct}
+          allProducts={products}
+          onSwitchProduct={(nextProd) => setQuickViewProduct(nextProd)}
+          store={storeById.get(quickViewProduct.storeId)}
+          offer={quickViewOffer}
+          categories={categories}
+          formatPrice={fmtPrice}
+          selectedVariantId={quickViewSelectedVariant?.id}
+          onSelectVariantId={setQuickViewVariantId}
+          cartQty={quickViewCartQty}
+          storeClosed={Boolean(
+            quickViewProduct.storeId &&
+              storeById.get(quickViewProduct.storeId) &&
+              !storeById.get(quickViewProduct.storeId)?.isOpen
+          )}
+          ctaColor={marketPalette.ctaBg}
+          onIncrementCart={(variant) =>
+            addToCart(quickViewProduct, quickViewOffer ?? undefined, {
+              openDrawer: false,
+              variant: variant || quickViewSelectedVariant,
+            })
+          }
+          onDecrementCart={(variant) => {
+            if (quickViewCartQty > 0) {
+              updateCartQty(
+                quickViewProduct.id,
+                -1,
+                quickViewOffer?.id,
+                (variant || quickViewSelectedVariant)?.id
+              );
             }
           }}
-        >
-          <div className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl border border-[#E2DFD7] shadow-2xl flex flex-col max-h-[92dvh] overflow-hidden">
-            {/* Modal Header */}
-            <div className="px-4 sm:px-6 py-3.5 border-b border-[#E2DFD7] flex items-center justify-between gap-3 bg-[#FAF9F6] shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="p-1.5 rounded-lg bg-[#E6F4EF] text-[#0E7C5B]">
-                  <Eye className="w-4 h-4" />
-                </span>
-                <span className="text-xs sm:text-sm font-bold text-[#121619] truncate">
-                  عرض سريع للمنتج
-                </span>
-                {quickViewProduct.storeId && (
-                  <span className="text-xs text-[#4B5563] truncate hidden sm:inline">
-                    · {storeById.get(quickViewProduct.storeId)?.name}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setQuickViewProduct(null)}
-                aria-label="إغلاق العرض السريع"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-[#E2DFD7] bg-white text-[#121619] hover:bg-[#F7F6F2] shrink-0 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4 kanz-safe-bottom">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                {/* Enlarged Image Section */}
-                <div className="relative rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] overflow-hidden aspect-4/3 flex items-center justify-center">
-                  <img
-                    src={quickViewProduct.image}
-                    alt={quickViewProduct.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                  {quickViewOffer && (
-                    <span className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-amber-500 text-white text-xs font-bold shadow-xs">
-                      عرض خاص
-                    </span>
-                  )}
-                  {quickViewProduct.videoUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const prod = quickViewProduct;
-                        setQuickViewProduct(null);
-                        setVideoPreviewProduct(prod);
-                      }}
-                      className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#121619]/90 text-white text-xs font-bold rounded-lg hover:bg-[#0E7C5B] cursor-pointer"
-                    >
-                      <Film className="w-3.5 h-3.5" />
-                      <span>مشاهدة الفيديو</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setThreeDModalProduct(quickViewProduct);
-                    }}
-                    className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0E7C5B] text-white text-xs font-bold rounded-lg hover:bg-[#0B6449] shadow-md cursor-pointer"
-                  >
-                    <Box className="w-3.5 h-3.5" />
-                    <span>معاينة ثلاثية الأبعاد (3D)</span>
-                  </button>
-                </div>
-
-                {/* Details Section */}
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B5563]">
-                      <span className="font-semibold text-[#0E7C5B]">
-                        {storeById.get(quickViewProduct.storeId)?.name || 'متجر معتمد'}
-                      </span>
-                      <span>·</span>
-                      <span>{quickViewProduct.unitLabel || 'قطعة'}</span>
-                      <span>·</span>
-                      <span
-                        className={`font-semibold ${
-                          quickViewProduct.inStock ? 'text-[#0E7C5B]' : 'text-red-600'
-                        }`}
-                      >
-                        {quickViewProduct.inStock ? 'متوفر' : 'غير متوفر'}
-                      </span>
-                    </div>
-
-                    <h2 className="text-base sm:text-lg font-bold text-[#121619]">
-                      {quickViewProduct.title}
-                    </h2>
-
-                    <div className="flex items-baseline gap-2 pt-1">
-                      <span className="text-lg sm:text-xl font-bold font-mono-num text-[#0E7C5B]">
-                        {fmtPrice(quickViewEffectivePrice)}
-                      </span>
-                      {quickViewOffer && (
-                        <span className="text-xs text-[#6B7280] line-through font-mono-num">
-                          {fmtPrice(quickViewProduct.price)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-[#FAF9F6] border border-[#E2DFD7] text-xs text-[#4B5563] leading-relaxed">
-                    {quickViewProduct.description || 'لا يوجد وصف تفصيلي إضافي لهذا الصنف.'}
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2.5 rounded-lg border border-[#E2DFD7] bg-white">
-                      <span className="block text-[#6B7280] mb-0.5">التوفر</span>
-                      <strong className={quickViewProduct.inStock ? 'text-[#0E7C5B]' : 'text-red-700'}>
-                        {quickViewProduct.inStock
-                          ? quickViewProduct.stockQty != null
-                            ? `${quickViewProduct.stockQty} متوفرة حالياً`
-                            : 'متوفر للطلب'
-                          : 'غير متوفر حالياً'}
-                      </strong>
-                    </div>
-                    <div className="p-2.5 rounded-lg border border-[#E2DFD7] bg-white">
-                      <span className="block text-[#6B7280] mb-0.5">الضمان والإرجاع</span>
-                      <strong className="text-[#121619]">
-                        {quickViewProduct.warrantyIncluded ? 'ضمان مشمول' : 'راجع سياسة المتجر'}
-                      </strong>
-                    </div>
-                  </div>
-
-                  {quickViewProduct.estimatedDurationMinutes != null && (
-                    <div className="text-[11px] text-[#4B5563] flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-[#0E7C5B]" />
-                      <span>المدة المتوقعة: {quickViewProduct.estimatedDurationMinutes} دقيقة</span>
-                    </div>
-                  )}
-
-                  {/* Cart Controls inside Quick View */}
-                  <div className="pt-2 border-t border-[#E2DFD7] space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-xs font-bold text-[#121619]">الكمية المطلوبة:</span>
-                      <div className="flex items-center gap-1.5 bg-[#F7F6F2] border border-[#D1CEC5] rounded-xl p-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (quickViewCartQty > 0) {
-                              updateCartQty(quickViewProduct.id, -1, quickViewOffer?.id);
-                            }
-                          }}
-                          disabled={quickViewCartQty === 0}
-                          aria-label="تقليل الكمية"
-                          className="w-7 h-7 flex items-center justify-center font-bold text-[#121619] rounded-lg bg-white disabled:opacity-40 cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-8 text-center text-xs font-bold font-mono-num text-[#121619]">
-                          {quickViewCartQty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            addToCart(quickViewProduct, quickViewOffer ?? undefined, {
-                              openDrawer: false,
-                            });
-                          }}
-                          disabled={!quickViewProduct.inStock}
-                          aria-label="زيادة الكمية"
-                          className="w-7 h-7 flex items-center justify-center font-bold text-[#121619] rounded-lg bg-white disabled:opacity-40 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={!quickViewProduct.inStock}
-                        onClick={() => {
-                          if (quickViewCartQty === 0) {
-                            addToCart(quickViewProduct, quickViewOffer ?? undefined);
-                          }
-                          setQuickViewProduct(null);
-                          setCartOpen(true);
-                        }}
-                        className="flex-1 py-2.5 px-4 text-xs sm:text-sm font-bold text-white rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-45 cursor-pointer"
-                        style={{ backgroundColor: marketPalette.ctaBg }}
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span>
-                          {quickViewCartQty > 0
-                            ? `إتمام الطلب (${quickViewCartQty})`
-                            : 'إضافة للسلة والطلب'}
-                        </span>
-                      </button>
-                      {onToggleFollowProduct && currentUser && (
-                        <button
-                          type="button"
-                          onClick={() => void handleBellFollowProduct(quickViewProduct)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold rounded-xl border whitespace-nowrap cursor-pointer transition-colors ${
-                            followedProductSet.has(quickViewProduct.id)
-                              ? 'bg-[#0E7C5B] border-[#0E7C5B] text-white'
-                              : 'border-[#D1CEC5] bg-[#F7F6F2] hover:bg-[#E2DFD7] text-[#121619]'
-                          }`}
-                        >
-                          <Bell
-                            className={`w-3.5 h-3.5 ${
-                              followedProductSet.has(quickViewProduct.id)
-                                ? 'fill-white'
-                                : ''
-                            }`}
-                          />
-                          <span>
-                            {followedProductSet.has(quickViewProduct.id)
-                              ? 'تتابع السلعة ✓'
-                              : 'تنبيه الجديد'}
-                          </span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const target = quickViewProduct;
-                          setQuickViewProduct(null);
-                          openQuickReviewModal(
-                            'product',
-                            target.id,
-                            target.storeId,
-                            target.title
-                          );
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold rounded-xl border border-[#D1CEC5] bg-[#F7F6F2] hover:bg-[#E2DFD7] text-[#121619] whitespace-nowrap cursor-pointer"
-                      >
-                        <Star className="w-3.5 h-3.5 text-[#F59E0B] fill-[#F59E0B]" />
-                        <span>مراجعة سريعة</span>
-                      </button>
-                      {quickViewProduct.storeId && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const storeId = quickViewProduct.storeId;
-                            setQuickViewProduct(null);
-                            openDedicatedStore(storeId);
-                          }}
-                          className="px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-[#D1CEC5] bg-[#F7F6F2] hover:bg-[#E2DFD7] text-[#121619] whitespace-nowrap cursor-pointer"
-                        >
-                          صفحة المتجر
-                        </button>
-                      )}
-                      {onReportContent && (
-                        <button
-                          type="button"
-                          data-testid="quickview-report-product-btn"
-                          onClick={() => {
-                            if (!currentUser) {
-                              setQuickViewProduct(null);
-                              _onOpenAuth();
-                              return;
-                            }
-                            const target = quickViewProduct;
-                            setQuickViewProduct(null);
-                            setReportingProduct(target);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 whitespace-nowrap cursor-pointer"
-                        >
-                          <Flag className="w-3.5 h-3.5" />
-                          <span>إبلاغ</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          onCheckoutWithProduct={(variant) => {
+            if (quickViewCartQty === 0) {
+              addToCart(quickViewProduct, quickViewOffer ?? undefined, {
+                variant: variant || quickViewSelectedVariant,
+              });
+            }
+            setQuickViewProduct(null);
+            setCartOpen(true);
+          }}
+          isFollowed={followedProductSet.has(quickViewProduct.id)}
+          onToggleFollow={
+            onToggleFollowProduct && currentUser
+              ? () => void handleBellFollowProduct(quickViewProduct)
+              : undefined
+          }
+          reviewStats={computeReviewStats(reviews, {
+            targetType: 'product',
+            targetId: quickViewProduct.id,
+          })}
+          onOpenReview={() => {
+            const target = quickViewProduct;
+            setQuickViewProduct(null);
+            openQuickReviewModal('product', target.id, target.storeId, target.title);
+          }}
+          onOpenStore={(storeId) => {
+            setQuickViewProduct(null);
+            openDedicatedStore(storeId);
+          }}
+          onOpen3D={() => {
+            setThreeDModalProduct(quickViewProduct);
+          }}
+          onReport={
+            onReportContent
+              ? () => {
+                  if (!currentUser) {
+                    setQuickViewProduct(null);
+                    _onOpenAuth();
+                    return;
+                  }
+                  const target = quickViewProduct;
+                  setQuickViewProduct(null);
+                  setReportingProduct(target);
+                }
+              : undefined
+          }
+          onClose={() => setQuickViewProduct(null)}
+        />
       )}
 
       {/* Hidden Options Drawer */}

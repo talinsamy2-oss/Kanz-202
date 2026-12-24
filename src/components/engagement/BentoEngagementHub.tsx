@@ -16,7 +16,7 @@ import {
   Eye,
   Compass,
 } from 'lucide-react';
-import type { TodayPickConfig } from '../../types/platform';
+import type { ProductVariant, TodayPickConfig } from '../../types/platform';
 import type {
   EngagementFeedResponse,
   EngagementStoryItem,
@@ -32,6 +32,10 @@ import {
 } from '../../utils/engagementEngine';
 import { notifySystem } from '../../utils/systemNotifications';
 import { formatCategoryLabel, formatStoreName } from '../../utils/arabicTextHelper';
+import {
+  formatVariantCountLabel,
+  getProductDisplayPriceRange,
+} from '../../utils/productVariants';
 
 export interface BentoProductLite {
   id: string;
@@ -41,6 +45,7 @@ export interface BentoProductLite {
   price: number;
   image: string;
   unitLabel?: string;
+  variants?: ProductVariant[];
 }
 
 export interface BentoStoreLite {
@@ -945,12 +950,20 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
             {displayedProducts.map((product) => {
               const store = storeById.get(product.storeId);
               const isFav = favoriteIds.has(`product:${product.id}`);
+              const hasVariants = Boolean(product.variants && product.variants.length > 0);
+              const priceRange = hasVariants
+                ? getProductDisplayPriceRange({
+                    price: product.price,
+                    variants: product.variants,
+                    inStock: true,
+                  })
+                : null;
               return (
                 <article
                   key={product.id}
                   className="group rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 flex flex-col"
                 >
-                  <div className="relative aspect-[4/3] bg-stone-100 dark:bg-stone-800 overflow-hidden">
+                  <div className="relative aspect-[4/3] bg-white dark:bg-stone-950 border-b border-stone-100 dark:border-stone-800 p-1.5 overflow-hidden flex items-center justify-center">
                     <img
                       src={product.image || FALLBACK_STORY_IMG}
                       alt={product.title}
@@ -958,11 +971,16 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                       decoding="async"
                       referrerPolicy="no-referrer"
                       onClick={() => handleOpenProduct(product)}
-                      className="w-full h-full object-cover cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
+                      className="w-full h-full object-contain cursor-pointer transition-transform duration-300 group-hover:scale-[1.03]"
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).src = FALLBACK_STORY_IMG;
                       }}
                     />
+                    {hasVariants && (
+                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-white/95 dark:bg-stone-900/95 text-[#0E7C5B] dark:text-emerald-400 text-[10px] font-extrabold shadow-xs backdrop-blur-xs pointer-events-none">
+                        {formatVariantCountLabel(product.variants)}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleToggleFavorite(product)}
@@ -991,14 +1009,18 @@ export const BentoEngagementHub: React.FC<BentoEngagementHubProps> = React.memo(
                     </div>
                     <div className="flex flex-col min-[460px]:flex-row min-[460px]:items-center min-[460px]:justify-between gap-1 pt-2 border-t border-stone-100 dark:border-stone-800">
                       <span className="text-[13px] sm:text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums whitespace-nowrap">
-                        {formatPrice(product.price)}
+                        {priceRange
+                          ? priceRange.hasRange
+                            ? `من ${formatPrice(priceRange.min)}`
+                            : formatPrice(priceRange.min)
+                          : formatPrice(product.price)}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleOpenProduct(product)}
                         className="self-start min-[460px]:self-auto text-[11px] sm:text-xs font-semibold text-amber-800 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
                       >
-                        التفاصيل ←
+                        {hasVariants ? 'الأحجام والتفاصيل ←' : 'التفاصيل ←'}
                       </button>
                     </div>
                   </div>

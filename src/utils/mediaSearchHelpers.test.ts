@@ -9,6 +9,8 @@ import {
   isSafeExternalHttpsUrl,
   normalizeImageSearchResults,
   normalizeVideoSearchResults,
+  parseBingImageAsyncHtml,
+  parseDuckDuckGoImageResults,
   parseOpenverseImageResults,
   parseYouTubeSearchHtml,
 } from './mediaSearchHelpers';
@@ -152,4 +154,46 @@ test('parseYouTubeSearchHtml extracts real videoRenderer metadata safely', () =>
   assert.equal(results[0].duration, '7:57');
   assert.equal(results[0].watchUrl, 'https://www.youtube.com/watch?v=FNFmZWXkAdA');
   assert.equal(results[0].embedUrl, 'https://www.youtube.com/embed/FNFmZWXkAdA');
+});
+
+test('parseDuckDuckGoImageResults filters SVGs and unsafe hosts while keeping full product URLs', () => {
+  const payload = {
+    results: [
+      {
+        title: 'سامسونج جالكسي S24',
+        image: 'https://images.samsung.com/sa/smartphones/galaxy-s24/s24.jpg',
+        url: 'https://www.samsung.com/sa/smartphones/galaxy-s24/',
+      },
+      { title: 'svg', image: 'https://example.com/logo.svg' },
+      { title: 'local', image: 'http://localhost/private.jpg' },
+    ],
+  };
+  const results = parseDuckDuckGoImageResults(payload, 'سامسونج جالكسي S24');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].title, 'سامسونج جالكسي S24');
+  assert.equal(results[0].domain, 'images.samsung.com');
+  assert.equal(results[0].isDirectImage, true);
+});
+
+test('parseBingImageAsyncHtml decodes metadata JSON and rejects invalid URLs', () => {
+  const card = JSON.stringify({
+    t: 'عسل سدر دوعني فاخر',
+    murl: 'https://alfakhirhoney.com/cdn/shop/files/sidr-duani-fakhir.png?v=1',
+    purl: 'https://alfakhirhoney.com/products/sidr-duani',
+  })
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;');
+  const badCard = JSON.stringify({
+    t: 'bad',
+    murl: 'javascript:alert(1)',
+  }).replace(/"/g, '&quot;');
+  const html = `<a class="iusc" m="${card}"></a><a class="iusc" m="${badCard}"></a>`;
+  const results = parseBingImageAsyncHtml(html, 'عسل سدر دوعني');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].title, 'عسل سدر دوعني فاخر');
+  assert.equal(
+    results[0].imageUrl,
+    'https://alfakhirhoney.com/cdn/shop/files/sidr-duani-fakhir.png?v=1'
+  );
+  assert.equal(results[0].sourceUrl, 'https://alfakhirhoney.com/products/sidr-duani');
 });

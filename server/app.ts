@@ -8,6 +8,11 @@ const { Pool } = pkg;
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { YEMEN_GOVERNORATES } from '../src/data/yemenLocations';
 import {
+  isVariantAvailable,
+  normalizeProductVariants,
+  resolveProductVariant,
+} from '../src/utils/productVariants';
+import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BARCODE_CATALOG,
   INITIAL_CATEGORIES,
@@ -252,10 +257,7 @@ import {
 } from './businessRoutes';
 import { registerTransportHarajRoutes } from './transportHarajRoutes';
 import { registerRealEstateRoutes } from './realEstateRoutes';
-import {
-  registerAiRoutes,
-  type ProductAiMediaGenerator,
-} from './aiRoutes';
+import { registerAiRoutes } from './aiRoutes';
 import {
   createLiveAiUpgradeHandler,
   registerLiveAiRoutes,
@@ -298,7 +300,7 @@ import {
 import {
   extensionFromMimeType,
   mimeTypeFromFilename,
-} from '../src/utils/productAiMedia';
+} from './mediaFileHelpers';
 import { sanitizeWhatsAppGroupUrl } from '../src/utils/whatsappCatalogImport';
 import {
   DEFAULT_SITE_CONTENT,
@@ -451,7 +453,6 @@ export interface CreatePlatformAppOptions {
   pushKeysFilePath?: string;
   apkPublicDir?: string;
   mediaDir?: string;
-  mediaGenerator?: ProductAiMediaGenerator;
   sessionSecret?: string;
   firebaseTokenVerifier?: (idToken: string) => Promise<{
     uid: string;
@@ -645,6 +646,18 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
           : 0;
     const baseInv = {
       ...withBarcode,
+      variants:
+        Array.isArray(withBarcode.variants) && withBarcode.variants.length > 0
+          ? withBarcode.variants
+          : seedMatch?.variants
+            ? structuredClone(seedMatch.variants)
+            : undefined,
+      unitConversions:
+        Array.isArray(withBarcode.unitConversions) && withBarcode.unitConversions.length > 0
+          ? withBarcode.unitConversions
+          : seedMatch?.unitConversions
+            ? structuredClone(seedMatch.unitConversions)
+            : withBarcode.unitConversions,
       isService: isSvc,
       trackInventory,
       baseUnit: withBarcode.baseUnit || withBarcode.unitLabel || (isSvc ? 'خدمة' : 'قطعة'),
@@ -1843,6 +1856,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   }
 
   const app = express();
+  app.set('trust proxy', true);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1859,6 +1873,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       },
     })
   );
+  const configuredAllowedOrigins = [
+    process.env.APP_URL,
+    process.env.SHARED_APP_URL,
+  ]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter(Boolean);
   app.use('/api', (req, res, next) => {
     const isMutation =
       req.method === 'POST' ||
@@ -1875,6 +1895,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         host: req.header('host'),
         forwardedHost: req.header('x-forwarded-host'),
         hasCustomHeader: hasBearerOrCustomHeader,
+        extraAllowedOrigins: configuredAllowedOrigins,
       });
       if (!allowed) {
         res.status(403).json({ error: 'تم رفض الطلب لعدم تطابق مصدر الطلب.' });
@@ -2368,6 +2389,11 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     if (Array.isArray(publicProduct.unitConversions)) {
       publicProduct.unitConversions = publicProduct.unitConversions.map(
         ({ purchasePrice: _unitPurchase, ...safeUnit }) => safeUnit
+      );
+    }
+    if (Array.isArray(publicProduct.variants)) {
+      publicProduct.variants = publicProduct.variants.map(
+        ({ purchasePrice: _varPurchase, ...safeVar }) => safeVar
       );
     }
     return publicProduct;
@@ -6746,6 +6772,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           qty: number;
           unitPrice: number;
           offerId?: string;
+          variantId?: string;
+          variantLabel?: string;
         }[];
         paymentMethod?: WalletProvider;
         paymentReference?: string;
@@ -6828,6 +6856,32 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
         let unitPrice = product.price;
         let verifiedOfferId: string | undefined;
+        let verifiedVariantId: string | undefined;
+        let verifiedVariantLabel: string | undefined;
+        let verifiedImage = product.image;
+        let verifiedUnitLabel = product.unitLabel;
+
+        if (item.variantId && Array.isArray(product.variants) && product.variants.length > 0) {
+          const matchedVariant = resolveProductVariant(product, item.variantId);
+          if (!matchedVariant) {
+            res.status(400).json({
+              error: `الحجم أو المقاس المختار للصنف (${product.title}) غير متاح حالياً.`,
+            });
+            return;
+          }
+          if (!isVariantAvailable(matchedVariant, product.inStock) && !allowNegativeStock) {
+            res.status(400).json({
+              error: `المقاس/الحجم (${matchedVariant.label}) من الصنف (${product.title}) نفذت كميته حالياً.`,
+            });
+            return;
+          }
+          unitPrice = matchedVariant.price;
+          verifiedVariantId = matchedVariant.id;
+          verifiedVariantLabel = matchedVariant.label;
+          verifiedUnitLabel = matchedVariant.label;
+          if (matchedVariant.image) verifiedImage = matchedVariant.image;
+        }
+
         if (item.offerId) {
           const offer = db.businessOffers.find(
             (o) => o.id === item.offerId && o.storeId === store.id && o.productId === product.id
@@ -6857,12 +6911,14 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
 
         verifiedItems.push({
           productId: product.id,
-          title: product.title,
+          title: verifiedVariantLabel ? `${product.title} (${verifiedVariantLabel})` : product.title,
           qty: cleanQty,
           unitPrice,
           offerId: verifiedOfferId,
-          image: product.image,
-          unitLabel: product.unitLabel,
+          variantId: verifiedVariantId,
+          variantLabel: verifiedVariantLabel,
+          image: verifiedImage,
+          unitLabel: verifiedUnitLabel,
         });
       }
 
@@ -10500,6 +10556,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         unitLabel,
         baseUnit,
         unitConversions,
+        variants,
         stockQty,
         minStock,
         supplierId,
@@ -10600,6 +10657,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         unitLabel: unitLabel || resolvedBaseUnit,
         baseUnit: resolvedBaseUnit,
         unitConversions: Array.isArray(unitConversions) ? unitConversions : undefined,
+        variants: Array.isArray(variants)
+          ? (() => {
+              const normalized = normalizeProductVariants(variants, priceCheck.value);
+              return normalized.length > 0 ? normalized : undefined;
+            })()
+          : undefined,
         stockQty: initialStock,
         minStock:
           typeof minStock === 'number' && minStock >= 0
@@ -11183,6 +11246,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         unitLabel,
         baseUnit,
         unitConversions,
+        variants,
         inStock,
         barcode,
         image,
@@ -11222,6 +11286,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       if (unitLabel) product.unitLabel = unitLabel.trim();
       if (baseUnit) product.baseUnit = baseUnit.trim();
       if (Array.isArray(unitConversions)) product.unitConversions = unitConversions;
+      if (variants !== undefined) {
+        const normalized = normalizeProductVariants(variants, product.price);
+        product.variants = normalized.length > 0 ? normalized : undefined;
+      }
       if (typeof inStock === 'boolean') product.inStock = inStock;
       if (typeof estimatedDurationMinutes === 'number') {
         product.estimatedDurationMinutes = Math.max(
@@ -12893,7 +12961,6 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     checkRateLimit,
     appendAudit,
     mediaDir: options.mediaDir,
-    mediaGenerator: options.mediaGenerator,
     getCommunitySnapshot: getCommunityLiveSnapshot,
   });
 
