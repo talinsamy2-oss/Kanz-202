@@ -99,3 +99,14 @@ npx eslint firestore.rules
    - فعّل **Phone** في Firebase Console ضمن *Authentication -> Sign-in method* وأضف نطاق الاستضافة إلى *Authorized domains* ليتمكن المستخدم من استلام رمز SMS مجاني والتحقق منه عبر `/api/otp/firebase-phone-verify` مع مطابقة رقم الهاتف على الخادم.
 4. **وضع الرابط المباشر + لوحة الإدارة (دون أي مفاتيح خارجية)**:
    - يعمل تلقائياً في كل وقت: يرسل المستخدم رسالة التحدي عبر واتساب لرقم المنصة المعتمد، وتظهر في لوحة الإدارة (**الأمان والدردشة ← بريد التحقق عبر واتساب المباشر**) لاعتماد وتوثيق الرقم فوراً مع تحديث تلقائي لواجهة المستخدم كل بضع ثوانٍ.
+
+---
+
+## بناء تطبيق الأندرويد (APK)
+
+راجع الملف **[ANDROID.md](./ANDROID.md)** للتعليمات الكاملة.
+
+باختصار:
+- عبر GitHub Actions: Actions → Build Kanz Al-Yemen Android APK → Run workflow
+- محلياً: `./scripts/build-apk.sh https://your-domain.com`
+- الناتج: `public/kanz-al-yemen.apk` ويُخدم عبر `/api/app/download.apk`
