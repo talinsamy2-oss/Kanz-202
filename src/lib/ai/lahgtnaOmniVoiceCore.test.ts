@@ -8,7 +8,10 @@ import {
   resolveLahgtnaTimbre,
   runLahgtnaVoiceCalibrationAudit,
 } from './lahgtnaOmniVoiceCore';
-import { planVoicePlaybackPipeline } from '../../utils/arabicSpeechPlayer';
+import {
+  planVoicePlaybackPipeline,
+  selectBestArabicVoice,
+} from '../../utils/arabicSpeechPlayer';
 import {
   buildGenderMatchedTtsStyle,
   buildTtsStyleDirective,
@@ -109,6 +112,22 @@ test('planVoicePlaybackPipeline routes engines consistently across Gemini/Sovere
     speechEngine: 'native_neural',
   });
   assert.equal(native.useBrowserFirst, true);
+});
+
+test('selectBestArabicVoice ranks Arabic locales and gender-labelled voices without choosing a non-Arabic voice', () => {
+  const voices = [
+    { name: 'English US', lang: 'en-US' },
+    { name: 'Arabic Female', lang: 'ar-SA' },
+    { name: 'Arabic Yemen', lang: 'ar-YE' },
+  ];
+  assert.equal(selectBestArabicVoice(voices, 'female')?.name, 'Arabic Yemen');
+
+  const genderChoice = [
+    { name: 'Arabic Voice 1', lang: 'ar-SA' },
+    { name: 'Arabic Female', lang: 'ar-SA' },
+  ];
+  assert.equal(selectBestArabicVoice(genderChoice, 'female')?.name, 'Arabic Female');
+  assert.equal(selectBestArabicVoice([], 'male'), null);
 });
 
 test('buildTtsStyleDirective enforces strict Arabic-only pronunciation and concise natural tone', () => {

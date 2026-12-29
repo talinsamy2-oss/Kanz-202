@@ -504,17 +504,27 @@ export function warmupLocalPiperWorker(): void {
 export function getLocalNeuralTtsStatus(): {
   available: boolean;
   externalFallbackReady: boolean;
+  autoDownloadEnabled: boolean;
+  supportedPlatform: boolean;
   modelId: string;
   engineLabelAr: string;
 } {
   const available = isLocalPiperAvailable();
+  const autoDownloadEnabled = process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD === 'true';
+  const supportedPlatform = process.platform === 'linux' && process.arch === 'x64';
   return {
     available,
     externalFallbackReady: true,
+    autoDownloadEnabled,
+    supportedPlatform,
     modelId: LOCAL_PIPER_MODEL_ID,
     engineLabelAr: available
-      ? 'محرك Piper العربي العصبي المحلي (مجاني دائماً)'
-      : 'جاهز للتحميل السحابي عند الحاجة (خارج الحزمة)',
+      ? 'محرك Piper العربي العصبي المحلي (صوت أردني عام؛ يعمل محلياً)'
+      : !supportedPlatform
+        ? 'محرك Piper غير متاح: يتطلب الخادم Linux x64'
+        : autoDownloadEnabled
+          ? 'محرك Piper غير مثبت بعد؛ سيُحمّل تلقائياً عند الإقلاع أو أول طلب'
+          : 'محرك Piper غير مثبت؛ فعّل ENABLE_PIPER_RUNTIME_DOWNLOAD لتحميله تلقائياً',
   };
 }
 

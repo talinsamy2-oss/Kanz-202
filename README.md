@@ -19,6 +19,12 @@ cp .env.example .env
    - `WHATSAPP_CLOUD_TOKEN` و`WHATSAPP_CLOUD_PHONE_NUMBER_ID` و`WHATSAPP_WEBHOOK_VERIFY_TOKEN` و`META_WHATSAPP_APP_SECRET`: لإرسال وتأكيد رسائل واتساب الرسمية مع التحقق من توقيع `X-Hub-Signature-256`.
    - `VITE_GOOGLE_MAPS_API_KEY`: مفتاح خرائط Google.
 
+### النطق العربي المجاني
+
+- يستخدم التطبيق Gemini Neural عند تفعيله وتوفر المفتاح؛ أما `ENABLE_PIPER_RUNTIME_DOWNLOAD=true` فيتيح تحميل محرك Piper محلياً على خادم Linux x64 عند الإقلاع. لا يلزم مفتاح API لمحرك Piper، لكن يلزم اتصال HTTPS ومساحة قرابة 150 ميغابايت للتنزيل والتشغيل. عيّن المتغير في بيئة الخادم أو Secrets الخاصة بالاستضافة، ثم أعد تشغيل الخادم.
+- تحقق من `GET /api/ai/status` (للمستخدم المسجل) أو `GET /api/ai/tts/public/health`: يجب أن تصبح `localNeuralTtsAvailable` مساوية `true`. أول تنزيل قد يستغرق وقتاً؛ يُحمّل Piper نموذج `ar_JO-kareem-medium` العربي العام، وليس صوتاً يمنياً مستنسخاً أو لهجة يمنية مضمونة.
+- عند تشغيل Piper، يشغّل التطبيق ملف WAV العصبي من دون تغيير طبقة الصوت أو مؤثرات DSP التي كانت تجعل الصوت مصطنعاً. إذا لم يُثبت المحرك أو لم تتوفر البيئة المناسبة، يستخدم النظام البدائل المتاحة ثم صوت المتصفح.
+
 ---
 
 ## 2. تهيئة التشغيل الأول لحساب المدير

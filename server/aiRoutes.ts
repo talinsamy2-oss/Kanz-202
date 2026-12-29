@@ -754,6 +754,7 @@ export function registerAiRoutes({
       localNeuralTtsAvailable: localNeuralTts.available,
       localNeuralTtsModel: localNeuralTts.modelId,
       localNeuralTtsLabel: localNeuralTts.engineLabelAr,
+      localNeuralTtsAutoDownloadEnabled: localNeuralTts.autoDownloadEnabled,
       privateModelEnabled: privateState.publicConfig.enabled,
       privateModelConfigured: Boolean(
         privateState.publicConfig.baseUrl && privateState.publicConfig.modelId
@@ -796,6 +797,8 @@ export function registerAiRoutes({
       diskVoiceBankClipsCount: getSovereignVoiceBankStats(resolvedVoiceBankDir).clipsCount,
       localNeuralTtsAvailable: localNeuralTts.available,
       localNeuralTtsModel: localNeuralTts.modelId,
+      localNeuralTtsLabel: localNeuralTts.engineLabelAr,
+      localNeuralTtsAutoDownloadEnabled: localNeuralTts.autoDownloadEnabled,
       arabicFallbackAvailable: true,
       ttsModel: settings.ttsModel || 'gemini-3.8-flash-tts',
       speechEngine: settings.speechEngine || 'auto_hybrid',
@@ -2241,7 +2244,12 @@ export function registerAiRoutes({
             section: resolvedSection,
           });
 
-    const ttsCacheKey = `v6|${ttsText}|${resolvedTtsModel}|${resolvedVoice}|${resolvedDialect}|${resolvedSection || 'default'}|${resolvedRate}|${useGeminiEngine ? 'g' : 'c'}`;
+    const ttsStyleKey = crypto
+      .createHash('sha256')
+      .update(`${persona.id}|${persona.gender}|${styleDirective}`)
+      .digest('hex')
+      .slice(0, 16);
+    const ttsCacheKey = `v7|${ttsText}|${resolvedTtsModel}|${resolvedVoice}|${resolvedDialect}|${resolvedSection || 'default'}|${resolvedRate}|${ttsStyleKey}|${useGeminiEngine ? 'g' : 'c'}`;
     const cachedHit = getCachedServerTts(ttsCacheKey);
     if (cachedHit) {
       res.json({
@@ -2523,7 +2531,12 @@ export function registerAiRoutes({
       personaStylePrompt: persona.ttsStylePrompt,
       section: resolvedSection,
     });
-    const publicCacheKey = `pub_v6|${ttsText}|${resolvedTtsModel}|${resolvedVoice}|${resolvedDialect}|${resolvedSection || 'default'}|${resolvedRate}|${useGeminiEngine ? 'g' : 'c'}`;
+    const publicStyleKey = crypto
+      .createHash('sha256')
+      .update(`${persona.id}|${persona.gender}|${styleDirective}`)
+      .digest('hex')
+      .slice(0, 16);
+    const publicCacheKey = `pub_v7|${ttsText}|${resolvedTtsModel}|${resolvedVoice}|${resolvedDialect}|${resolvedSection || 'default'}|${resolvedRate}|${publicStyleKey}|${useGeminiEngine ? 'g' : 'c'}`;
     const cachedHit = getCachedServerTts(publicCacheKey);
     if (cachedHit) {
       res.json({
@@ -3490,4 +3503,3 @@ export function registerAiRoutes({
     fs.createReadStream(filePath).pipe(res);
   });
 }
-

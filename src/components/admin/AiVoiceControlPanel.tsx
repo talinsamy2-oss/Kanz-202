@@ -488,6 +488,13 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             <span className="font-bold text-[#0E7C5B]">
               بنك WAV الدائم: {health?.diskVoiceBankClipsCount ?? 0}
             </span>
+            <span className="text-[#D1CEC5]">|</span>
+            <span
+              className={`font-bold ${health?.localNeuralTtsAvailable ? 'text-[#0E7C5B]' : 'text-amber-700'}`}
+              title={health?.localNeuralTtsModel || 'piper-ar-kareem-medium'}
+            >
+              Piper: {health?.localNeuralTtsLabel || 'حالة محرك الصوت غير معروفة'}
+            </span>
           </div>
 
           <button
