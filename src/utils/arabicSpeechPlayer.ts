@@ -55,6 +55,7 @@ export interface ArabicSpeechRequest {
     engine:
       | 'lahgtna_omnivoice'
       | 'gemini_neural'
+      | 'azure_ye_neural'
       | 'piper_neural_local'
       | 'arabic_cloud_tts'
       | 'browser_speech'
@@ -68,6 +69,7 @@ export interface ArabicSpeechResult {
   engine:
     | 'lahgtna_omnivoice'
     | 'gemini_neural'
+    | 'azure_ye_neural'
     | 'piper_neural_local'
     | 'arabic_cloud_tts'
     | 'browser_speech'
@@ -409,7 +411,7 @@ export async function runVoiceLibraryDiagnostics(): Promise<VoiceLibraryDiagnost
     },
     checkedAt: new Date().toISOString(),
     summaryAr: overallOk
-      ? `مسار النطق متاح. إعدادات المعالجة واللهجات (${calibration.presetCount}) لا تعني وجود تسجيلات أو أصوات يمنية مستقلة.${serverCaps.localNeuralTtsAvailable || serverEngineObserved === 'piper_neural_local' ? ' محرك Piper العربي العام مثبت (ليس صوتاً يمنياً مستنسخاً).' : ` ${serverCaps.localNeuralTtsLabel || 'محرك Piper المحلي غير مثبت.'}`}${serverCaps.geminiTtsAvailable ? ' Gemini Neural متاح عند ضبط المفتاح.' : ''}`
+      ? `مسار النطق متاح. إعدادات المعالجة واللهجات (${calibration.presetCount}) لا تعني وجود تسجيلات أو أصوات يمنية مستقلة.${serverCaps.localNeuralTtsAvailable || serverEngineObserved === 'piper_neural_local' ? ' محرك Piper العربي العام مثبت (ليس صوتاً يمنياً مستنسخاً).' : ` ${serverCaps.localNeuralTtsLabel || 'محرك Piper المحلي غير مثبت.'}`}${(serverCaps as any).azureSpeechAvailable ? ' صوت Azure اليمني (ar-YE) متاح.' : (serverCaps.geminiTtsAvailable ? ' Gemini Neural متاح عند ضبط المفتاح.' : '')}`
       : 'لم ينجح اختبار النطق؛ راجع محرك الصوت العربي وإعدادات الخادم.',
   };
 }
@@ -1070,34 +1072,40 @@ export async function playArabicSpeech(
 
   if (localClips.length > 0 && cachedEntry) {
     const cachedIsGemini = cachedEntry.engine === 'gemini_neural';
+    const cachedIsAzure = cachedEntry.engine === 'azure_ye_neural';
     const cachedIsLocalPiper =
       cachedEntry.engine === 'piper_neural_local' ||
       (cachedEntry.engine === 'sovereign_yemeni_tts' && cachedEntry.mimeType === 'audio/wav');
-    const startedEngine: ArabicSpeechResult['engine'] = cachedIsGemini
-      ? 'gemini_neural'
-      : cachedIsLocalPiper
-        ? 'piper_neural_local'
-        : plan.forceDspAcoustic
-          ? 'dsp_acoustic'
-          : 'lahgtna_omnivoice';
-    const cachedPlaybackRate = cachedIsGemini
-      ? resolveNeuralPlaybackRate(timbre.speechRate)
-      : cachedIsLocalPiper
+    const startedEngine: ArabicSpeechResult['engine'] = cachedIsAzure
+      ? 'azure_ye_neural'
+      : cachedIsGemini
+        ? 'gemini_neural'
+        : cachedIsLocalPiper
+          ? 'piper_neural_local'
+          : plan.forceDspAcoustic
+            ? 'dsp_acoustic'
+            : 'lahgtna_omnivoice';
+    const cachedPlaybackRate =
+      cachedIsAzure || cachedIsLocalPiper
         ? 1.0
-        : timbre.speechRate;
+        : cachedIsGemini
+          ? resolveNeuralPlaybackRate(timbre.speechRate)
+          : timbre.speechRate;
     try {
-      if (cachedIsGemini || cachedIsLocalPiper || !plan.forceDspAcoustic) {
+      if (cachedIsAzure || cachedIsGemini || cachedIsLocalPiper || !plan.forceDspAcoustic) {
         // Play cached studio WAV or fallback MP3 directly via native <audio> without harsh EQ/compressor coloration
-        const cleanEngine: ArabicSpeechResult['engine'] = cachedIsGemini
-          ? 'gemini_neural'
-          : cachedIsLocalPiper
-            ? 'piper_neural_local'
-            : 'arabic_cloud_tts';
+        const cleanEngine: ArabicSpeechResult['engine'] = cachedIsAzure
+          ? 'azure_ye_neural'
+          : cachedIsGemini
+            ? 'gemini_neural'
+            : cachedIsLocalPiper
+              ? 'piper_neural_local'
+              : 'arabic_cloud_tts';
         const durationSeconds = await playAudioClipsFallback({
           clips: localClips,
           mimeType:
             cachedEntry.mimeType ||
-            (cachedIsGemini || cachedIsLocalPiper ? 'audio/wav' : 'audio/mpeg'),
+            (cachedIsAzure || cachedIsGemini || cachedIsLocalPiper ? 'audio/wav' : 'audio/mpeg'),
           playbackRate: cachedPlaybackRate,
           signal: req.signal,
           onStart: () => req.onStart?.(cleanEngine),
@@ -1257,6 +1265,7 @@ export async function playArabicSpeech(
     if (result.ok && result.clips.length > 0) {
       const { data, clips } = result;
       const isGeminiNeuralAudio = data.engine === 'gemini_neural';
+      const isAzureYeNeural = data.engine === 'azure_ye_neural';
       const isLocalPiperNeural =
         data.engine === 'piper_neural_local' || Boolean(data.localNeural);
       if (clips.length === 1) {
@@ -1264,26 +1273,34 @@ export async function playArabicSpeech(
           engine: data.engine || 'sovereign_yemeni_tts',
           mimeType:
             data.mimeType ||
-            (isGeminiNeuralAudio || isLocalPiperNeural ? 'audio/wav' : 'audio/mpeg'),
+            (isAzureYeNeural || isGeminiNeuralAudio || isLocalPiperNeural
+              ? 'audio/wav'
+              : 'audio/mpeg'),
         });
       }
-      const livePlaybackRate = isGeminiNeuralAudio
-        ? resolveNeuralPlaybackRate(timbre.speechRate)
-        : isLocalPiperNeural
+      const livePlaybackRate =
+        isAzureYeNeural || isLocalPiperNeural
           ? 1.0
-          : timbre.speechRate;
-      if (isGeminiNeuralAudio || isLocalPiperNeural || !plan.forceDspAcoustic) {
+          : isGeminiNeuralAudio
+            ? resolveNeuralPlaybackRate(timbre.speechRate)
+            : timbre.speechRate;
+      if (isAzureYeNeural || isGeminiNeuralAudio || isLocalPiperNeural || !plan.forceDspAcoustic) {
         // Play studio WAV or cloud fallback MP3 directly via native <audio> without harsh detune/EQ distortion
-        const cleanEngine: ArabicSpeechResult['engine'] = isGeminiNeuralAudio
-          ? 'gemini_neural'
-          : isLocalPiperNeural
-            ? 'piper_neural_local'
-            : 'arabic_cloud_tts';
+        const cleanEngine: ArabicSpeechResult['engine'] = isAzureYeNeural
+          ? 'azure_ye_neural'
+          : isGeminiNeuralAudio
+            ? 'gemini_neural'
+            : isLocalPiperNeural
+              ? 'piper_neural_local'
+              : 'arabic_cloud_tts';
         try {
           const durationSeconds = await playAudioClipsFallback({
             clips,
             mimeType:
-              data.mimeType || (isGeminiNeuralAudio || isLocalPiperNeural ? 'audio/wav' : 'audio/mpeg'),
+              data.mimeType ||
+              (isAzureYeNeural || isGeminiNeuralAudio || isLocalPiperNeural
+                ? 'audio/wav'
+                : 'audio/mpeg'),
             playbackRate: livePlaybackRate,
             signal: req.signal,
             onStart: () => req.onStart?.(cleanEngine),

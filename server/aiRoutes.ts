@@ -2326,6 +2326,64 @@ export function registerAiRoutes({
       }
     }
 
+    // 1) Preferred: official Yemeni neural (Azure ar-YE) when configured
+    if (isAzureSpeechConfigured()) {
+      try {
+        const azureResult = await synthesizeAzureYeWav({
+          text: ttsText,
+          speechRate: resolvedRate,
+          gender: persona?.gender === 'male' ? 'male' : persona?.gender === 'female' ? 'female' : null,
+        });
+        if (azureResult?.wavBase64) {
+          setCachedServerTts(ttsCacheKey, {
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+          });
+          const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
+            ttsText,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            speechRate: resolvedRate,
+            audioBase64: azureResult.wavBase64,
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+          });
+          if (savedDisk) {
+            void runLocked(async () => {
+              const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
+              const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
+              db.geminiMentorState = {
+                ...mentor,
+                totalVoiceClipsCached: Math.max(
+                  mentor.totalVoiceClipsCached,
+                  diskStats.clipsCount
+                ),
+              };
+              await saveDb?.();
+            });
+          }
+          res.json({
+            audioBase64: azureResult.wavBase64,
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            personaName: persona.name,
+            speechRate: resolvedRate,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to Gemini / Piper / cloud
+      }
+    }
+
+    // 2) Gemini neural (high quality general Arabic, not labeled as Yemeni)
     if (effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
       try {
         const geminiResult = await synthesizeGeminiSpeech({
@@ -2379,39 +2437,7 @@ export function registerAiRoutes({
           return;
         }
       } catch {
-        // Fall through cleanly to Arabic cloud speech synthesis
-      }
-    }
-
-    // Preferred Yemeni neural voice (Azure ar-YE-MaryamNeural / SalehNeural) when configured
-    if (isAzureSpeechConfigured()) {
-      try {
-        const azureResult = await synthesizeAzureYeWav({
-          text: ttsText,
-          speechRate: resolvedRate,
-        });
-        if (azureResult?.wavBase64) {
-          setCachedServerTts(ttsCacheKey, {
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-          });
-          res.json({
-            audioBase64: azureResult.wavBase64,
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            personaName: persona.name,
-            speechRate: resolvedRate,
-          });
-          return;
-        }
-      } catch {
-        // Fall through to Piper / cloud
+        // Fall through cleanly to Piper / Arabic cloud speech synthesis
       }
     }
 
@@ -2643,6 +2669,38 @@ export function registerAiRoutes({
       }
     }
 
+    // 1) Official Yemeni neural (Azure ar-YE) first when configured
+    if (isAzureSpeechConfigured()) {
+      try {
+        const azureResult = await synthesizeAzureYeWav({
+          text: ttsText,
+          speechRate: resolvedRate,
+        });
+        if (azureResult?.wavBase64) {
+          setCachedServerTts(publicCacheKey, {
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+          });
+          res.json({
+            audioBase64: azureResult.wavBase64,
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            speechRate: resolvedRate,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to Gemini / Piper / cloud
+      }
+    }
+
+    // 2) Gemini neural (general Arabic — not labeled Yemeni)
     if (effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
       try {
         const geminiResult = await synthesizeGeminiSpeech({
@@ -2695,38 +2753,7 @@ export function registerAiRoutes({
           return;
         }
       } catch {
-        // Fall through instantaneously to Arabic Cloud TTS
-      }
-    }
-
-    // Preferred Yemeni neural voice (Azure ar-YE) when configured
-    if (isAzureSpeechConfigured()) {
-      try {
-        const azureResult = await synthesizeAzureYeWav({
-          text: ttsText,
-          speechRate: resolvedRate,
-        });
-        if (azureResult?.wavBase64) {
-          setCachedServerTts(publicCacheKey, {
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-          });
-          res.json({
-            audioBase64: azureResult.wavBase64,
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            speechRate: resolvedRate,
-          });
-          return;
-        }
-      } catch {
-        // Fall through
+        // Fall through to Piper / Arabic cloud
       }
     }
 
