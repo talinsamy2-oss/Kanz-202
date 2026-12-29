@@ -33,6 +33,10 @@ export interface AiTtsCapabilities {
   localNeuralTtsModel?: string;
   localNeuralTtsLabel?: string;
   localNeuralTtsAutoDownloadEnabled?: boolean;
+  /** Official Yemeni Azure neural (ar-YE). Only true when key+region configured. */
+  azureSpeechAvailable?: boolean;
+  azureSpeechVoice?: string;
+  azureSpeechLabel?: string;
   checkedAt: number;
 }
 
@@ -251,6 +255,9 @@ export async function checkAiTtsCapabilities(
         localNeuralTtsModel?: string;
         localNeuralTtsLabel?: string;
         localNeuralTtsAutoDownloadEnabled?: boolean;
+        azureSpeechAvailable?: boolean;
+        azureSpeechVoice?: string;
+        azureSpeechLabel?: string;
       };
       const caps: AiTtsCapabilities = {
         aiConfigured: Boolean(data.aiConfigured),
@@ -282,6 +289,11 @@ export async function checkAiTtsCapabilities(
             ? data.localNeuralTtsLabel
             : undefined,
         localNeuralTtsAutoDownloadEnabled: Boolean(data.localNeuralTtsAutoDownloadEnabled),
+        azureSpeechAvailable: Boolean(data.azureSpeechAvailable),
+        azureSpeechVoice:
+          typeof data.azureSpeechVoice === 'string' ? data.azureSpeechVoice : undefined,
+        azureSpeechLabel:
+          typeof data.azureSpeechLabel === 'string' ? data.azureSpeechLabel : undefined,
         checkedAt: Date.now(),
       };
       cachedCapabilities = caps;

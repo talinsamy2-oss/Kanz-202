@@ -54,12 +54,13 @@ const SPEED_PRESETS = [
 ] as const;
 
 const ENGINE_LABELS_AR: Record<ArabicSpeechResult['engine'], string> = {
-  gemini_neural: 'Gemini 3.8 Neural WAV',
-  piper_neural_local: 'Piper محلي',
+  gemini_neural: 'Gemini Neural (عربي عام)',
+  azure_ye_neural: 'Azure يمني رسمي (ar-YE)',
+  piper_neural_local: 'Piper محلي (ar_JO-kareem-medium)',
   arabic_cloud_tts: 'الاحتياطي السحابي العربي',
   browser_speech: 'نطق المتصفح',
   dsp_acoustic: 'معالج صوتي بديل',
-  lahgtna_omnivoice: 'البديل العربي',
+  lahgtna_omnivoice: 'مسار لهجتنا / بديل',
 };
 
 const FALLBACK_REASON_AR: Record<string, string> = {
@@ -441,79 +442,149 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
           <span>· السرعة: {(savedMerged.defaultRate ?? 1.08).toFixed(2)}x</span>
         </div>
 
-        {/* Honest Live Engine Status Strip */}
-        <div
-          data-testid="voice-live-status"
-          className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-[#F7F6F2] border border-[#E2DFD7] text-xs"
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-bold text-[#121619]">
-              Gemini 3.8 Flash:{' '}
-              <span
-                className={
-                  geminiStatus === 'ready' && !(health?.flashRemainingSec)
-                    ? 'text-[#0E7C5B]'
-                    : 'text-amber-700'
-                }
-              >
-                {geminiStatus === 'unconfigured'
-                  ? 'غير مفعّل'
-                  : geminiStatus === 'disabled'
-                    ? 'معطّل يدوياً'
-                    : formatCooldown(health?.flashRemainingSec)}
-              </span>
-            </span>
-            <span className="text-[#D1CEC5]">|</span>
-            <span className="font-bold text-[#121619]">
-              Flash Lite:{' '}
-              <span
-                className={
-                  geminiStatus === 'ready' && !(health?.liteRemainingSec)
-                    ? 'text-[#0E7C5B]'
-                    : 'text-amber-700'
-                }
-              >
-                {geminiStatus === 'unconfigured'
-                  ? 'غير مفعّل'
-                  : geminiStatus === 'disabled'
-                    ? 'معطّل يدوياً'
-                    : formatCooldown(health?.liteRemainingSec)}
-              </span>
-            </span>
-            <span className="text-[#D1CEC5]">|</span>
-            <span className="font-bold text-[#4B5563]">
-              ذاكرة الخادم: {health?.serverCacheCount ?? 0}
-            </span>
-            <span className="text-[#D1CEC5]">|</span>
-            <span className="font-bold text-[#0E7C5B]">
-              بنك WAV الدائم: {health?.diskVoiceBankClipsCount ?? 0}
-            </span>
-            <span className="text-[#D1CEC5]">|</span>
-            <span
-              className={`font-bold ${health?.localNeuralTtsAvailable ? 'text-[#0E7C5B]' : 'text-amber-700'}`}
-              title={health?.localNeuralTtsModel || 'piper-ar-kareem-medium'}
+        {/* Engine status cards — honest about what actually runs */}
+        <div data-testid="voice-live-status" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-[#121619]">
+              محركات النطق الفعلية على الخادم
+            </div>
+            <button
+              type="button"
+              disabled={loadingHealth}
+              onClick={() => void refreshHealth(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#D1CEC5] hover:border-[#0E7C5B] text-[11px] font-bold text-[#121619] cursor-pointer"
             >
-              Piper: {health?.localNeuralTtsLabel || 'حالة محرك الصوت غير معروفة'}
-            </span>
+              <RefreshCw className={`w-3 h-3 ${loadingHealth ? 'animate-spin' : ''}`} />
+              <span>تحديث الحالة</span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            disabled={loadingHealth}
-            onClick={() => void refreshHealth(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#D1CEC5] hover:border-[#0E7C5B] text-[11px] font-bold text-[#121619] cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${loadingHealth ? 'animate-spin' : ''}`} />
-            <span>تحديث الحالة</span>
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {/* Piper — primary free local engine */}
+            <div
+              className={`rounded-xl border p-3 ${
+                health?.localNeuralTtsAvailable
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                  : 'bg-amber-50 border-amber-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-xs font-extrabold text-[#121619]">Piper محلي</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                    health?.localNeuralTtsAvailable
+                      ? 'bg-[#0E7C5B] text-white'
+                      : 'bg-amber-600 text-white'
+                  }`}
+                >
+                  {health?.localNeuralTtsAvailable ? 'نشط' : 'غير مثبت'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#374151] leading-snug">
+                {health?.localNeuralTtsLabel ||
+                  'نموذج ar_JO-kareem-medium (عربي عام — ليس لهجة يمنية رسمية)'}
+              </p>
+              <p className="text-[10px] text-[#6B7280] mt-1 font-mono-num">
+                {health?.localNeuralTtsModel || 'piper-ar-kareem-medium'}
+              </p>
+              <p className="text-[10px] text-[#4B5563] mt-1.5">
+                مجاني بلا حصة · يعمل على الخادم · الاحتياطي العملي الافتراضي عند غياب Azure
+              </p>
+            </div>
+
+            {/* Azure YE */}
+            <div
+              className={`rounded-xl border p-3 ${
+                health?.azureSpeechAvailable
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                  : 'bg-[#F7F6F2] border-[#E2DFD7]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-xs font-extrabold text-[#121619]">Azure يمني (ar-YE)</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                    health?.azureSpeechAvailable
+                      ? 'bg-[#0E7C5B] text-white'
+                      : 'bg-stone-400 text-white'
+                  }`}
+                >
+                  {health?.azureSpeechAvailable ? 'جاهز' : 'غير مُعدّ'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#374151] leading-snug">
+                {health?.azureSpeechLabel ||
+                  'مريم / صالح — أصوات يمنية رسمية عند ضبط المفتاح والمنطقة'}
+              </p>
+              <p className="text-[10px] text-[#6B7280] mt-1 font-mono-num">
+                {health?.azureSpeechVoice || 'ar-YE-MaryamNeural'}
+              </p>
+              <p className="text-[10px] text-[#4B5563] mt-1.5">
+                أعلى أولوية عند التوفر · لا يُستبدل بوصف «يمني» لمحركات أخرى
+              </p>
+            </div>
+
+            {/* Gemini */}
+            <div
+              className={`rounded-xl border p-3 ${
+                geminiStatus === 'ready' && !health?.flashRemainingSec && !health?.liteRemainingSec
+                  ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                  : geminiStatus === 'cooldown'
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-[#F7F6F2] border-[#E2DFD7]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="text-xs font-extrabold text-[#121619]">Gemini Neural</span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                    geminiStatus === 'ready' && !(health?.flashRemainingSec || health?.liteRemainingSec)
+                      ? 'bg-[#0E7C5B] text-white'
+                      : geminiStatus === 'cooldown'
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-stone-400 text-white'
+                  }`}
+                >
+                  {geminiStatus === 'unconfigured'
+                    ? 'غير مفعّل'
+                    : geminiStatus === 'disabled'
+                      ? 'معطّل'
+                      : geminiStatus === 'cooldown'
+                        ? 'انتظار حصة'
+                        : 'جاهز'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#374151] leading-snug">
+                عربي عام عالي الجودة — ليس لهجة يمنية. Flash:{' '}
+                {geminiStatus === 'unconfigured' || geminiStatus === 'disabled'
+                  ? '—'
+                  : formatCooldown(health?.flashRemainingSec)}{' '}
+                · Lite:{' '}
+                {geminiStatus === 'unconfigured' || geminiStatus === 'disabled'
+                  ? '—'
+                  : formatCooldown(health?.liteRemainingSec)}
+              </p>
+              <p className="text-[10px] text-[#4B5563] mt-1.5">
+                ذاكرة خادم: {health?.serverCacheCount ?? 0} · بنك WAV: {health?.diskVoiceBankClipsCount ?? 0}
+              </p>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-[#4B5563] leading-relaxed px-0.5">
+            <strong className="text-[#121619]">سلسلة الأولوية:</strong> Azure يمني → Gemini → Piper
+            المحلي → سحابة عربية → متصفح. المحرك الذي يظهر في «آخر تجربة» هو ما اشتغل فعلاً.
+            {!health?.azureSpeechAvailable && health?.localNeuralTtsAvailable
+              ? ' حالياً الغالب أن يعمل Piper المحلي لأن Azure غير مُعدّ.'
+              : ''}
+          </p>
         </div>
 
         {geminiStatus === 'cooldown' && (
           <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>
-              كلا نموذجي Gemini في فترة انتظار حالياً (غالباً بسبب نفاد الحصة المجانية اليومية).
-              سيعمل النظام تلقائياً عبر الصوت الاحتياطي العربي دون توقف حتى تتجدد الحصة.
+              نموذجا Gemini في فترة انتظار (غالباً نفاد الحصة). يُستخدم Piper المحلي أو الاحتياطي
+              العربي تلقائياً حتى تتجدد الحصة.
             </span>
           </div>
         )}
@@ -754,21 +825,42 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             {lastPreview && (
               <div
                 data-testid="voice-preview-result"
-                className="p-3 rounded-xl bg-[#F8FAFC] border border-[#CBD5E1] text-[11px] space-y-1 text-[#121619]"
+                className={`p-3 rounded-xl border text-[11px] space-y-1.5 text-[#121619] ${
+                  lastPreview.engine === 'piper_neural_local'
+                    ? 'bg-[#ECFDF5] border-[#A7F3D0]'
+                    : lastPreview.engine === 'azure_ye_neural'
+                      ? 'bg-[#ECFDF5] border-[#6EE7B7]'
+                      : lastPreview.engine === 'gemini_neural'
+                        ? 'bg-[#F0F9FF] border-[#BAE6FD]'
+                        : 'bg-[#F8FAFC] border-[#CBD5E1]'
+                }`}
               >
-                <div className="font-extrabold">
+                <div className="font-extrabold text-sm">
                   المحرك الفعلي المستخدم:{' '}
                   <span
                     className={
+                      lastPreview.engine === 'piper_neural_local' ||
+                      lastPreview.engine === 'azure_ye_neural' ||
                       lastPreview.engine === 'gemini_neural'
                         ? 'text-[#0E7C5B]'
                         : 'text-amber-700'
                     }
                   >
-                    {ENGINE_LABELS_AR[lastPreview.engine]}
-                    {lastPreview.ttsModel ? ` (${lastPreview.ttsModel})` : ''}
+                    {ENGINE_LABELS_AR[lastPreview.engine] || lastPreview.engine}
+                    {lastPreview.ttsModel ? ` · ${lastPreview.ttsModel}` : ''}
                   </span>
                 </div>
+                {lastPreview.engine === 'piper_neural_local' && (
+                  <p className="text-[11px] text-[#065F46] leading-snug">
+                    يعمل محرك Piper المحلي (ar_JO-kareem-medium): عربي عام مجاني بلا حصة.
+                    ليس صوتاً يمنياً رسمياً — للّهجة اليمنية الرسمية يلزم Azure ar-YE.
+                  </p>
+                )}
+                {lastPreview.engine === 'azure_ye_neural' && (
+                  <p className="text-[11px] text-[#065F46] leading-snug">
+                    صوت يمني رسمي من Azure (مريم أو صالح).
+                  </p>
+                )}
                 <div className="text-[#4B5563]">
                   الزمن: {lastPreview.latencyMs ?? 0} مللي ثانية · المصدر:{' '}
                   {lastPreview.cached ? 'ذاكرة مؤقتة (صفر استهلاك)' : 'توليد مباشر'}
