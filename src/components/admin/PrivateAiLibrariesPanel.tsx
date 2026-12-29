@@ -946,6 +946,130 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
         </div>
       )}
 
+      {/* Live sovereign command strip — always visible */}
+      {!loading && (
+        <div
+          data-testid="sovereign-live-command"
+          className="kanz-panel-elevated p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="kanz-chip kanz-chip-ai">ملخص حي</span>
+              <span className="kanz-chip kanz-chip-live">
+                المدرب {mentorState?.enabled !== false ? 'نشط' : 'متوقف'}
+              </span>
+              {gaps.length > 0 ? (
+                <span className="kanz-chip kanz-chip-warn">{gaps.length} فجوة مفتوحة</span>
+              ) : (
+                <span className="kanz-chip kanz-chip-muted">لا فجوات مفتوحة</span>
+              )}
+            </div>
+            <p className="text-[11px] text-[#6B7280]">
+              آخر دورة مدرب:{' '}
+              <span className="font-mono-num text-[#121619]">
+                {mentorState?.lastCycleAt
+                  ? new Date(mentorState.lastCycleAt).toLocaleString('ar-YE')
+                  : '—'}
+              </span>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] p-3">
+              <div className="text-[10px] font-bold text-[#6B7280]">قواعد مفعّلة</div>
+              <div className="text-xl font-black text-[#0E7C5B] font-mono-num mt-0.5">
+                {activeRulesCount}
+                <span className="text-xs font-bold text-[#9CA3AF]"> / {trainingEntries.length}</span>
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] p-3">
+              <div className="text-[10px] font-bold text-[#6B7280]">فجوات معرفة</div>
+              <div className="text-xl font-black text-amber-700 font-mono-num mt-0.5">{gaps.length}</div>
+            </div>
+            <div className="rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] p-3">
+              <div className="text-[10px] font-bold text-[#6B7280]">بنك WAV</div>
+              <div className="text-xl font-black text-[#0E7C5B] font-mono-num mt-0.5">
+                {voiceBankStats.clipsCount}
+              </div>
+              <div className="text-[10px] text-[#9CA3AF] font-mono-num">
+                {Math.round((voiceBankStats.totalBytes || 0) / 1024)} ك.ب
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] p-3">
+              <div className="text-[10px] font-bold text-[#6B7280]">نطق · نصوص صوتية</div>
+              <div className="text-xl font-black text-[#0E7C5B] font-mono-num mt-0.5">
+                {pronunciationRules.length}
+                <span className="text-xs font-bold text-[#9CA3AF]"> · {voiceLibrary.length}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-[#E2DFD7] bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold text-[#121619] flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
+                  أحدث الفجوات
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('gaps')}
+                  className="text-[11px] font-bold text-[#0E7C5B] hover:underline cursor-pointer"
+                >
+                  عرض الكل
+                </button>
+              </div>
+              {gaps.length === 0 ? (
+                <p className="text-[11px] text-[#6B7280] py-2">لا توجد فجوات مفتوحة — النموذج يغطي الاستعلامات الحالية.</p>
+              ) : (
+                <ul className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {gaps.slice(0, 5).map((g) => (
+                    <li
+                      key={g.id}
+                      className="text-[11px] leading-snug p-2 rounded-lg bg-amber-50/80 border border-amber-100 text-[#78350F]"
+                    >
+                      <span className="font-bold">{GAP_SOURCE_LABELS[g.source] || g.source}</span>
+                      {' · '}
+                      <span className="line-clamp-2">{g.query || g.id}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[#E2DFD7] bg-white p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold text-[#121619] flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                  بنك الصوت الدائم
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('mentor');
+                    setMentorSubTab('voice_bank');
+                  }}
+                  className="text-[11px] font-bold text-[#0E7C5B] hover:underline cursor-pointer"
+                >
+                  إدارة البنك
+                </button>
+              </div>
+              <p className="text-[11px] text-[#4B5563] leading-relaxed">
+                ملفات WAV مخزّنة على القرص لإعادة التشغيل الفوري دون إعادة التوليد.
+                النصوص الصوتية النشطة: <strong className="font-mono-num">{voiceLibrary.length}</strong>
+                {' · '}
+                المقاطع: <strong className="font-mono-num">{voiceBankStats.clipsCount}</strong>
+                {' · '}
+                الحجم: <strong className="font-mono-num">{Math.round((voiceBankStats.totalBytes || 0) / 1024)} ك.ب</strong>
+              </p>
+              <p className="text-[10px] text-[#6B7280]">
+                عند غياب Azure يعمل Piper المحلي؛ الأصوات اليمنية الرسمية تتطلب إعداد Azure ar-YE.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 1: OVERVIEW */}
       {!loading && activeTab === 'overview' && (
         <div className="space-y-5">
