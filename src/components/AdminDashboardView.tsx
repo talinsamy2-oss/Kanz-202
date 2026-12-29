@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { AndroidApkPanel } from './admin/AndroidApkPanel';
 import { CharacterDialogueBanner } from './common/CharacterDialogueBanner';
 import { CollapsibleFormSection } from './ui/CollapsibleFormSection';
 import {
@@ -2797,6 +2798,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
               <p className="text-[11px] text-[#4B5563] mt-1">
                 يُحفظ الرابط لواجهة الخادم البرمجية <span className="font-mono-num">/api/app/apk-info</span> فقط. تم إلغاء زر «تحميل التطبيق» من الشريط العلوي، ويظهر للمستخدمين زر «تنزيل التحديثات» تلقائياً عند توفر تحديث جديد.
               </p>
+              <div className="mt-4">
+                <AndroidApkPanel isAdmin />
+              </div>
             </div>
 
             <div className="flex items-center">

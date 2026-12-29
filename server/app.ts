@@ -2309,10 +2309,95 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   }
 
   app.get('/api/app/apk-info', (_req, res) => {
+    const info = getResolvedApkInfo();
+    const localFile = findValidLocalApkDiskFile();
+    let fileSizeBytes: number | null = null;
+    let fileModifiedAt: string | null = null;
+    if (localFile) {
+      try {
+        const st = fs.statSync(localFile.disk);
+        fileSizeBytes = st.size;
+        fileModifiedAt = st.mtime.toISOString();
+      } catch {
+        // ignore
+      }
+    }
     res.json({
-      ...getResolvedApkInfo(),
+      ...info,
       revision: stateRevision,
+      versionName: KANZ_APK_VERSION,
+      packageId: KANZ_APK_PACKAGE_ID,
+      fileSizeBytes,
+      fileModifiedAt,
+      localFilePresent: Boolean(localFile),
+      buildInstructions: {
+        githubActions: 'Actions → Build Kanz Al-Yemen Android APK → Run workflow',
+        localScript: './scripts/build-apk.sh https://your-domain.com',
+        docs: '/ANDROID.md',
+      },
     });
+  });
+
+  // Admin-only: trigger GitHub Actions workflow to build a fresh APK (optional)
+  app.post('/api/admin/apk/trigger-build', async (req, res) => {
+    const actor = requireActiveActor(req, res);
+    if (!actor) return;
+    if (actor.role !== 'admin' && !hasPermission(actor, 'admin_dashboard')) {
+      res.status(403).json({ error: 'هذه العملية مخصصة للإدارة فقط.' });
+      return;
+    }
+    const token = process.env.GITHUB_TOKEN?.trim() || process.env.GH_PAT?.trim() || '';
+    const repo = process.env.GITHUB_REPO?.trim() || 'talinsamy2-oss/Kanz-202';
+    if (!token) {
+      res.status(400).json({
+        error: 'لم يتم إعداد GITHUB_TOKEN أو GH_PAT في بيئة الخادم. استخدم GitHub Actions يدوياً أو ارفع APK جاهزاً إلى public/kanz-al-yemen.apk',
+        manual: 'Actions → Build Kanz Al-Yemen Android APK → Run workflow',
+      });
+      return;
+    }
+    const liveUrl =
+      (typeof req.body?.liveUrl === 'string' && req.body.liveUrl.trim()) ||
+      process.env.APP_URL?.trim() ||
+      `https://${req.get('host') || 'localhost'}`;
+    try {
+      const ghRes = await fetch(
+        `https://api.github.com/repos/${repo}/actions/workflows/build-android-apk.yml/dispatches`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'Content-Type': 'application/json',
+            'User-Agent': 'KanzAlYemen-Admin',
+          },
+          body: JSON.stringify({
+            ref: 'main',
+            inputs: { live_url: liveUrl.replace(/\/+$/, '') },
+          }),
+        }
+      );
+      if (ghRes.status === 204 || ghRes.ok) {
+        res.json({
+          ok: true,
+          message: 'تم إرسال طلب بناء APK عبر GitHub Actions. بعد اكتمال البناء حمّل الـ Artifact وضع الملف في public/kanz-al-yemen.apk',
+          liveUrl,
+          repo,
+        });
+        return;
+      }
+      const errText = await ghRes.text().catch(() => '');
+      res.status(502).json({
+        error: 'تعذر تشغيل مسار البناء على GitHub',
+        details: errText.slice(0, 400),
+        status: ghRes.status,
+      });
+    } catch (err) {
+      res.status(502).json({
+        error: 'فشل الاتصال بـ GitHub API',
+        details: err instanceof Error ? err.message : undefined,
+      });
+    }
   });
 
   app.get('/api/app/download.apk', (_req, res) => {

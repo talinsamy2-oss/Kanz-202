@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { ExpressiveMascot } from './common/ExpressiveMascot';
 import { CharacterDialogueBanner } from './common/CharacterDialogueBanner';
+import { AndroidApkNavButton } from './AndroidApkDownloadModal';
 import type {
   CommissionConfig,
   CraftQuote,
@@ -859,6 +860,7 @@ export const EasyModeView: React.FC<EasyModeViewProps> = ({
                 <span>حسابي / خروج</span>
               </button>
             )}
+            <AndroidApkNavButton />
             {onOpenStoreNotifications && (
               <button
                 type="button"
