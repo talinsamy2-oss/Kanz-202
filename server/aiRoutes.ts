@@ -2082,8 +2082,8 @@ export function registerAiRoutes({
         if (fastTimer) clearTimeout(fastTimer);
         const msg = err instanceof Error ? err.message : '';
         if (isGeminiTtsRateLimited(err)) {
-          // Cool down only this rate-limited model so the sibling 3.8 Flash model serves immediately
-          geminiTtsCooldownUntil.set(modelId, Date.now() + 10 * 60_000);
+          // Cool down only this rate-limited model for a brief 15s window instead of 10 minutes
+          geminiTtsCooldownUntil.set(modelId, Date.now() + 15_000);
         } else if (msg !== 'GEMINI_TTS_TIMEOUT' && !/abort|timeout/i.test(msg)) {
           geminiTtsCooldownUntil.set(modelId, Date.now() + 10_000);
         }

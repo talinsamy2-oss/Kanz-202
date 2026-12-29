@@ -381,7 +381,7 @@ class LocalPiperWorker {
       return Promise.resolve(null);
     }
     if (!isLocalPiperAvailable()) {
-      if (process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD === 'true') {
+      if (process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD !== 'false') {
         void ensureLocalPiperRuntime().catch(() => false);
       }
       return Promise.resolve(null);
@@ -486,10 +486,7 @@ export function warmupLocalPiperWorker(): void {
       .catch(() => undefined);
     return;
   }
-  if (
-    process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD === 'true' &&
-    !process.env.GEMINI_API_KEY?.trim()
-  ) {
+  if (process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD !== 'false') {
     void ensureLocalPiperRuntime()
       .then((ready) => {
         if (ready) {
@@ -510,7 +507,7 @@ export function getLocalNeuralTtsStatus(): {
   engineLabelAr: string;
 } {
   const available = isLocalPiperAvailable();
-  const autoDownloadEnabled = process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD === 'true';
+  const autoDownloadEnabled = process.env.ENABLE_PIPER_RUNTIME_DOWNLOAD !== 'false';
   const supportedPlatform = process.platform === 'linux' && process.arch === 'x64';
   return {
     available,
