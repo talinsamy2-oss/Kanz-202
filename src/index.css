@@ -414,19 +414,36 @@ html.kanz-lite-mode .kanz-lite-hide-media {
   color: #6ee7b7;
 }
 
-[data-app-shell="floating_dock"] .kanz-ai-launcher-anchor,
-[data-app-shell="floating_dock"] .kanz-floating-cart-anchor {
+.kanz-float-positioned {
+  bottom: var(--kanz-float-bottom-mobile, 76px);
+}
+
+@media (min-width: 768px) {
+  .kanz-float-positioned {
+    bottom: var(--kanz-float-bottom-desktop, 20px);
+  }
+}
+
+[data-app-shell="floating_dock"] .kanz-ai-launcher-anchor:not(.kanz-float-positioned),
+[data-app-shell="floating_dock"] .kanz-floating-cart-anchor:not(.kanz-float-positioned) {
   bottom: 5.25rem;
 }
 
 @media (min-width: 1024px) {
-  [data-app-shell="floating_dock"] .kanz-ai-launcher-anchor,
-  [data-app-shell="floating_dock"] .kanz-floating-cart-anchor {
+  [data-app-shell="floating_dock"] .kanz-ai-launcher-anchor:not(.kanz-float-positioned),
+  [data-app-shell="floating_dock"] .kanz-floating-cart-anchor:not(.kanz-float-positioned) {
     bottom: 0.9rem;
   }
 
-  [data-app-shell="sidebar_rail"] .kanz-floating-cart-anchor {
+  [data-app-shell="sidebar_rail"] .kanz-floating-cart-anchor[data-float-side="left"] {
+    left: 1.25rem;
+    right: auto;
+  }
+
+  [data-app-shell="sidebar_rail"] .kanz-floating-cart-anchor[data-float-side="right"],
+  [data-app-shell="sidebar_rail"] .kanz-ai-launcher-anchor[data-float-side="right"] {
     right: 16.5rem;
+    left: auto;
   }
 }
 
@@ -563,3 +580,72 @@ html.kanz-easy-mode :focus-visible {
 .kanz-accent-btn:active {
   transform: scale(0.98);
 }
+
+/* Expressive Animated Character Illustrations (compositor-only, respects reduced-motion & lite-mode) */
+@keyframes kanzMascotFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes kanzMascotCruise {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(-4px, -3px, 0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translate3d(-7px, 0, 0) rotate(0deg);
+  }
+  75% {
+    transform: translate3d(-3px, -2px, 0) rotate(0.8deg);
+  }
+}
+
+@keyframes kanzMascotWave {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(0, -3px, 0) rotate(1.6deg);
+  }
+  66% {
+    transform: translate3d(0, -2px, 0) rotate(-1.6deg);
+  }
+}
+
+@keyframes kanzMascotShadow {
+  0%, 100% {
+    transform: scaleX(1);
+    opacity: 0.16;
+  }
+  50% {
+    transform: scaleX(0.86);
+    opacity: 0.09;
+  }
+}
+
+.kanz-mascot-float {
+  animation: kanzMascotFloat 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.kanz-mascot-cruise {
+  animation: kanzMascotCruise 3.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.kanz-mascot-wave {
+  animation: kanzMascotWave 4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.kanz-mascot-shadow {
+  animation: kanzMascotShadow 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+

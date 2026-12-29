@@ -42,8 +42,8 @@ import {
   type VoiceLibraryDiagnosticReport,
 } from '../../utils/arabicSpeechPlayer';
 import { LAHGTNA_OMNIVOICE_PRESETS } from '../../lib/ai/lahgtnaOmniVoiceCore';
-import { KanzLiveProactiveAdminTab } from './KanzLiveProactiveAdminTab';
-import { sanitizeProactiveConfig } from '../../utils/kanzLiveProactiveEngine';
+import { HelperCharactersAdminTab } from './HelperCharactersAdminTab';
+import { sanitizeHelperCharactersConfig } from '../../utils/helperCharactersConfig';
 
 interface AiVoiceControlPanelProps {
   settings?: AiAssistantSettings;
@@ -222,6 +222,8 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
     setDraft((prev) => ({
       ...defaults,
       proactiveConfig: prev.proactiveConfig ?? defaults.proactiveConfig,
+      helperCharactersConfig:
+        prev.helperCharactersConfig ?? defaults.helperCharactersConfig,
     }));
     setEditingPersonaId(defaults.activePersonaId);
     setSamplePhrase(defaults.customGreeting);
@@ -314,11 +316,15 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
           setPlayingAudio(true);
           const genderBadge = payload.gender === 'female' ? 'صوت فتاة' : 'صوت رجل';
           const engineLabel =
-            engine === 'dsp_acoustic'
-              ? `المعالج الصوتي DSP (${genderBadge} · نغمة ${payload.pitch?.toFixed(2)}x)`
-              : engine === 'browser_speech'
-                ? `محرك النطق العصبي للمتصفح (${genderBadge})`
-                : 'محرك النطق الصوتي العربي';
+            engine === 'gemini_neural'
+              ? `محرك Gemini Neural WAV (${genderBadge})`
+              : engine === 'piper_neural_local'
+                ? `المكتبة المحلية المجانية Piper Neural WAV (${genderBadge})`
+                : engine === 'dsp_acoustic'
+                  ? `المعالج الصوتي DSP (${genderBadge} · نغمة ${payload.pitch?.toFixed(2)}x)`
+                  : engine === 'browser_speech'
+                    ? `محرك النطق العصبي للمتصفح (${genderBadge})`
+                    : `لهجتنا أومني فويس + المعالج الصوتي (${genderBadge})`;
           setStatusMsg(
             `جاري نطق العينة الآن عبر ${engineLabel} · ${YEMENI_DIALECT_LABELS[payload.dialect].labelAr}`
           );
@@ -478,23 +484,36 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
 
             <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
               <div className="font-extrabold text-[#121619] flex items-center justify-between">
-                <span>محرك الخادم & Gemini TTS</span>
-                <span className={diagnostics.server.geminiTtsAvailable ? 'text-[#0E7C5B]' : 'text-[#3730A3]'}>
-                  {diagnostics.server.geminiTtsAvailable ? 'Neural WAV مفعّل' : 'التبديل السحابي/المحلي نشط'}
+                <span>محرك الخادم &amp; المكتبة المحلية</span>
+                <span className="text-[#0E7C5B]">
+                  {diagnostics.server.localNeuralTtsAvailable
+                    ? 'Piper Neural WAV (مجاني دائماً)'
+                    : diagnostics.server.geminiTtsAvailable
+                      ? 'Neural WAV مفعّل'
+                      : 'التبديل السحابي/المحلي نشط'}
                 </span>
               </div>
               <div className="text-[11px] text-[#4B5563]">
                 النموذج: {diagnostics.server.ttsModel}
+                {diagnostics.server.localNeuralTtsAvailable && diagnostics.server.localNeuralTtsModel
+                  ? ` + ${diagnostics.server.localNeuralTtsModel}`
+                  : ''}
               </div>
             </div>
 
             <div className="p-2.5 bg-white border border-[#E2DFD7] rounded-lg space-y-1">
               <div className="font-extrabold text-[#121619] flex items-center justify-between">
                 <span>أصوات المتصفح والميكروفون</span>
-                <ShieldCheck className="w-4 h-4 text-[#0E7C5B]" />
+                <span className="text-[#0E7C5B] inline-flex items-center gap-1">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>{diagnostics.browser.arabicVoicesCount > 0 ? 'متكامل' : 'خادم نشط'}</span>
+                </span>
               </div>
               <div className="text-[11px] text-[#4B5563]">
-                أصوات عربية: {diagnostics.browser.arabicVoicesCount} · الميكروفون التفاعلي: {diagnostics.browser.speechRecognitionSupported ? 'مدعوم' : 'كتابي+خادم'}
+                {diagnostics.browser.arabicVoicesCount > 0
+                  ? `أصوات عربية بالمتصفح: ${diagnostics.browser.arabicVoicesCount}`
+                  : 'يعتمد على مكتبة الخادم العربية (لا حاجة لأصوات النظام)'}
+                {' · '}الميكروفون: {diagnostics.browser.speechRecognitionSupported ? 'مدعوم' : 'كتابي+خادم'}
               </div>
             </div>
           </div>
@@ -517,7 +536,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
         <div
           className="inline-flex w-full sm:w-auto p-1 bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl gap-1"
           role="tablist"
-          aria-label="أقسام استوديو كنز لايف"
+          aria-label="أقسام استوديو شخصيات المساعدة"
         >
           <button
             type="button"
@@ -545,7 +564,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                 : 'text-[#121619] hover:bg-white'
             }`}
           >
-            النبضات والحملات والتحديات
+            شخصيات المساعدة الصوتية 3D
           </button>
         </div>
 
@@ -637,12 +656,12 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             />
           </div>
 
-          <div className="p-3 bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl space-y-1">
+          <div className="p-3 bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl space-y-1.5">
             <div className="text-xs font-bold text-[#121619]">
               محرك النطق الصوتي المفضل
             </div>
             <select
-              value={draft.speechEngine || 'lahgtna_omnivoice'}
+              value={draft.speechEngine || 'auto_hybrid'}
               onChange={(e) =>
                 setDraft((prev) => ({
                   ...prev,
@@ -651,11 +670,11 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               }
               className="w-full mt-1 px-2.5 min-h-[36px] bg-white border border-[#D1CEC5] rounded-lg text-xs font-bold text-[#121619]"
             >
+              <option value="auto_hybrid">
+                المحرك الهجين الذكي (Gemini Neural + DSP)
+              </option>
               <option value="lahgtna_omnivoice">
                 لهجتنا أومني فويس (Lahgtna-OmniVoice)
-              </option>
-              <option value="auto_hybrid">
-                المحرك الهجين الذكي
               </option>
               <option value="dsp_acoustic">
                 معالج النبرات الصوتية DSP
@@ -664,6 +683,39 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
                 نطق المتصفح العصبي المباشر
               </option>
             </select>
+          </div>
+
+          <div className="p-3 bg-[#F7F6F2] border border-[#E2DFD7] rounded-xl space-y-1.5 sm:col-span-2 lg:col-span-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex items-center gap-2 text-xs font-extrabold text-[#121619] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draft.useServerGeminiTts !== false}
+                  onChange={(e) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      useServerGeminiTts: e.target.checked,
+                    }))
+                  }
+                  className="w-4 h-4 accent-[#0E7C5B]"
+                />
+                <span>تفعيل محرك الخادم &amp; Gemini TTS (Neural WAV) للجميع</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-bold text-[#4B5563]">نموذج النطق:</span>
+                <select
+                  aria-label="نموذج Gemini TTS"
+                  value="gemini-3.8-flash-tts"
+                  disabled
+                  className="px-2.5 min-h-[34px] bg-[#F7F6F2] border border-[#D1CEC5] rounded-lg text-xs font-bold text-[#121619] cursor-not-allowed opacity-90"
+                >
+                  <option value="gemini-3.8-flash-tts">
+                    gemini-3.8-flash-tts (الافتراضي والوحيد المعتمد)
+                  </option>
+                </select>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -763,12 +815,12 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
       </div>
 
       {studioTab === 'proactive' ? (
-        <KanzLiveProactiveAdminTab
-          config={sanitizeProactiveConfig(draft.proactiveConfig)}
-          onChange={(nextProactive) =>
+        <HelperCharactersAdminTab
+          config={sanitizeHelperCharactersConfig(draft.helperCharactersConfig)}
+          onChange={(nextHelperCfg) =>
             setDraft((prev) => ({
               ...prev,
-              proactiveConfig: sanitizeProactiveConfig(nextProactive),
+              helperCharactersConfig: sanitizeHelperCharactersConfig(nextHelperCfg),
             }))
           }
           onPreviewVoice={(text) =>

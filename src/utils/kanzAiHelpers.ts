@@ -9,6 +9,7 @@ import type {
   YemeniDialectRegion,
 } from '../types/platform';
 import { sanitizeProactiveConfig } from './kanzLiveProactiveEngine';
+import { sanitizeHelperCharactersConfig } from './helperCharactersConfig';
 
 export type AiAssistantMode =
   | 'semantic_search'
@@ -905,6 +906,7 @@ export function mergeAiAssistantSettings(
         ? Math.min(1.35, Math.max(0.7, Number(raw.defaultRate.toFixed(2))))
         : activePersona.speechRate ?? 1.0,
     proactiveConfig: sanitizeProactiveConfig(raw?.proactiveConfig),
+    helperCharactersConfig: sanitizeHelperCharactersConfig(raw?.helperCharactersConfig),
   };
 }
 
@@ -955,10 +957,12 @@ export function buildTtsStyleDirective(params: {
 }): string {
   const dialectRule = YEMENI_DIALECT_LABELS[params.dialect];
   const customStyle = sanitizeAiPromptText(params.personaStylePrompt, 260);
+  const arabicOnlyPrefix =
+    'Speak strictly in Arabic only (تحدث باللغة العربية فقط وبلهجة يمنية واضحة ولا تنطق بالإنجليزية أبداً).';
   if (customStyle) {
-    return `${dialectRule.speechStyleHint} Persona style: ${customStyle}`;
+    return `${arabicOnlyPrefix} ${dialectRule.speechStyleHint} Persona style: ${customStyle}`;
   }
-  return dialectRule.speechStyleHint;
+  return `${arabicOnlyPrefix} ${dialectRule.speechStyleHint}`;
 }
 
 export function splitArabicTextForTts(
