@@ -75,6 +75,11 @@ import {
   synthesizeLocalPiperWav,
 } from './localNeuralTts';
 import {
+  getAzureSpeechStatus,
+  isAzureSpeechConfigured,
+  synthesizeAzureYeWav,
+} from './azureNeuralTts';
+import {
   mergeTrainedRulesBatch,
   registerDynamicSovereignSynonyms,
   sanitizeSovereignTrainingInput,
@@ -739,6 +744,7 @@ export function registerAiRoutes({
     const aiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     const voiceCalibration = runLahgtnaVoiceCalibrationAudit();
     const localNeuralTts = getLocalNeuralTtsStatus();
+    const azureSpeech = getAzureSpeechStatus();
     const geminiHealth = getGeminiTtsHealthStatus(settings.useServerGeminiTts !== false);
     res.json({
       aiConfigured,
@@ -755,6 +761,9 @@ export function registerAiRoutes({
       localNeuralTtsModel: localNeuralTts.modelId,
       localNeuralTtsLabel: localNeuralTts.engineLabelAr,
       localNeuralTtsAutoDownloadEnabled: localNeuralTts.autoDownloadEnabled,
+      azureSpeechAvailable: azureSpeech.available,
+      azureSpeechVoice: azureSpeech.defaultVoice,
+      azureSpeechLabel: azureSpeech.engineLabelAr,
       privateModelEnabled: privateState.publicConfig.enabled,
       privateModelConfigured: Boolean(
         privateState.publicConfig.baseUrl && privateState.publicConfig.modelId
@@ -782,6 +791,7 @@ export function registerAiRoutes({
   app.get('/api/ai/tts/public/health', (_req, res) => {
     const { settings } = resolveActiveAiPersona(db.config?.aiAssistantSettings);
     const localNeuralTts = getLocalNeuralTtsStatus();
+    const azureSpeech = getAzureSpeechStatus();
     const aiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
     const geminiHealth = getGeminiTtsHealthStatus(settings.useServerGeminiTts !== false);
     res.json({
@@ -799,6 +809,9 @@ export function registerAiRoutes({
       localNeuralTtsModel: localNeuralTts.modelId,
       localNeuralTtsLabel: localNeuralTts.engineLabelAr,
       localNeuralTtsAutoDownloadEnabled: localNeuralTts.autoDownloadEnabled,
+      azureSpeechAvailable: azureSpeech.available,
+      azureSpeechVoice: azureSpeech.defaultVoice,
+      azureSpeechLabel: azureSpeech.engineLabelAr,
       arabicFallbackAvailable: true,
       ttsModel: settings.ttsModel || 'gemini-3.8-flash-tts',
       speechEngine: settings.speechEngine || 'auto_hybrid',
@@ -2370,6 +2383,38 @@ export function registerAiRoutes({
       }
     }
 
+    // Preferred Yemeni neural voice (Azure ar-YE-MaryamNeural / SalehNeural) when configured
+    if (isAzureSpeechConfigured()) {
+      try {
+        const azureResult = await synthesizeAzureYeWav({
+          text: ttsText,
+          speechRate: resolvedRate,
+        });
+        if (azureResult?.wavBase64) {
+          setCachedServerTts(ttsCacheKey, {
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+          });
+          res.json({
+            audioBase64: azureResult.wavBase64,
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            personaName: persona.name,
+            speechRate: resolvedRate,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to Piper / cloud
+      }
+    }
+
     // Always-free unlimited local Arabic Neural WAV engine (Piper ONNX on server)
     try {
       const localWav = await synthesizeLocalPiperWav({
@@ -2651,6 +2696,37 @@ export function registerAiRoutes({
         }
       } catch {
         // Fall through instantaneously to Arabic Cloud TTS
+      }
+    }
+
+    // Preferred Yemeni neural voice (Azure ar-YE) when configured
+    if (isAzureSpeechConfigured()) {
+      try {
+        const azureResult = await synthesizeAzureYeWav({
+          text: ttsText,
+          speechRate: resolvedRate,
+        });
+        if (azureResult?.wavBase64) {
+          setCachedServerTts(publicCacheKey, {
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+          });
+          res.json({
+            audioBase64: azureResult.wavBase64,
+            clips: [azureResult.wavBase64],
+            mimeType: 'audio/wav',
+            engine: 'azure_ye_neural',
+            ttsModel: azureResult.voiceUsed,
+            voiceName: resolvedVoice,
+            dialect: resolvedDialect,
+            speechRate: resolvedRate,
+          });
+          return;
+        }
+      } catch {
+        // Fall through
       }
     }
 
