@@ -1250,6 +1250,7 @@ export interface CommissionConfig {
   siteContent?: SiteContentConfig;
   aiAssistantSettings?: AiAssistantSettings;
   privateAiConfig?: import('../lib/ai/privateModelCore').PrivateAiPublicConfig;
+  sovereignSpeechLexicon?: import('../lib/ai/sovereignSpeechLexicon').SovereignPronunciationRule[];
   vscodroidSync?: VsCodroidSyncConfig;
   currencyConfig?: CurrencyConfig;
   moderationSettings?: ModerationSettings;

@@ -90,7 +90,25 @@ import type {
   WholesaleOrderMessage,
   YemenGovernorate,
 } from '../src/types/platform';
-import type { SovereignTrainingEntry } from '../src/lib/ai/sovereignNlpCore';
+import {
+  registerDynamicSovereignSynonyms,
+  type SovereignTrainingEntry,
+} from '../src/lib/ai/sovereignNlpCore';
+import {
+  BUILTIN_PRONUNCIATION_RULES,
+  BUILTIN_SYNONYM_GROUPS,
+  BUILTIN_VOICE_SCRIPTS,
+  DEFAULT_GEMINI_MENTOR_STATE,
+  mergePronunciationRules,
+  mergeSynonymGroups,
+  mergeVoiceScripts,
+  sanitizeGeminiMentorState,
+  syncRuntimeSpeechLexicon,
+  type GeminiMentorState,
+  type SovereignPronunciationRule,
+  type SovereignSynonymGroup,
+  type SovereignVoiceScriptEntry,
+} from '../src/lib/ai/sovereignSpeechLexicon';
 import {
   buildComprehensiveTrainingEntries,
   mergeSovereignTrainingPack,
@@ -418,6 +436,10 @@ export interface PlatformDatabase {
   notifications: RealtimeNotification[];
   notificationPreferences: Record<string, UserNotificationPreferences>;
   sovereignTrainingEntries: SovereignTrainingEntry[];
+  sovereignPronunciationRules?: SovereignPronunciationRule[];
+  sovereignSynonymGroups?: SovereignSynonymGroup[];
+  sovereignVoiceLibrary?: SovereignVoiceScriptEntry[];
+  geminiMentorState?: GeminiMentorState;
   reviews: QuickReview[];
   storageRequests: StorageRequest[];
   privateAiSecret?: string;
@@ -540,6 +562,10 @@ function createInitialDb(): PlatformDatabase {
     notifications: [],
     notificationPreferences: {},
     sovereignTrainingEntries: buildComprehensiveTrainingEntries(),
+    sovereignPronunciationRules: structuredClone(BUILTIN_PRONUNCIATION_RULES),
+    sovereignSynonymGroups: structuredClone(BUILTIN_SYNONYM_GROUPS),
+    sovereignVoiceLibrary: structuredClone(BUILTIN_VOICE_SCRIPTS),
+    geminiMentorState: structuredClone(DEFAULT_GEMINI_MENTOR_STATE),
     reviews: [],
     storageRequests: [],
   };
@@ -774,6 +800,25 @@ function migrateAndSanitizeDb(parsed: PlatformDatabase): PlatformDatabase {
       overwriteBuiltIn: false,
     }).entries;
   }
+  parsed.sovereignPronunciationRules = mergePronunciationRules(
+    Array.isArray(parsed.sovereignPronunciationRules)
+      ? parsed.sovereignPronunciationRules
+      : [],
+    BUILTIN_PRONUNCIATION_RULES
+  ).rules;
+  parsed.sovereignSynonymGroups = mergeSynonymGroups(
+    Array.isArray(parsed.sovereignSynonymGroups)
+      ? parsed.sovereignSynonymGroups
+      : [],
+    BUILTIN_SYNONYM_GROUPS
+  ).groups;
+  parsed.sovereignVoiceLibrary = mergeVoiceScripts(
+    Array.isArray(parsed.sovereignVoiceLibrary)
+      ? parsed.sovereignVoiceLibrary
+      : [],
+    BUILTIN_VOICE_SCRIPTS
+  ).scripts;
+  parsed.geminiMentorState = sanitizeGeminiMentorState(parsed.geminiMentorState);
   for (const drv of parsed.users || []) {
     if (drv.role === 'driver' && !parsed.driverWallets.some((w) => w.driverId === drv.id)) {
       parsed.driverWallets.push({
@@ -1236,6 +1281,8 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   const backupsDir = getBackupsDir();
   const hadExistingDbFile = fs.existsSync(dbFile);
   const db: PlatformDatabase = loadDb(dbFile);
+  syncRuntimeSpeechLexicon(db.sovereignPronunciationRules);
+  registerDynamicSovereignSynonyms(db.sovereignSynonymGroups || []);
   const sessionManager = new SessionManager(options.sessionSecret);
   const rateLimiter = new SlidingWindowRateLimiter();
   const otpStore = new Map<string, OtpEntry>();
@@ -2566,6 +2613,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           ).map(sanitizePaymentMethodForPublic),
           roleEntryPermissions: db.config.roleEntryPermissions,
           siteContent: mergeSiteContent(db.config.siteContent),
+          aiAssistantSettings: mergeAiAssistantSettings(db.config.aiAssistantSettings),
+          sovereignSpeechLexicon: (db.sovereignPronunciationRules || []).filter(
+            (r) => r.active
+          ),
           currencyConfig: sanitizeCurrencyConfig(
             db.config.currencyConfig,
             DEFAULT_CURRENCY_CONFIG
@@ -2776,7 +2827,12 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           .filter((n) => n.userId === actor.id)
           .slice(0, 80),
         notificationPreferences: getOrCreateNotificationPrefs(actor),
-        config: db.config,
+        config: {
+          ...db.config,
+          sovereignSpeechLexicon: (db.sovereignPronunciationRules || []).filter(
+            (r) => r.active
+          ),
+        },
         governorates: db.governorates,
       };
 
@@ -9711,7 +9767,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       }
     }
 
-    await withDbLock(() => {
+    await withDbLock(async () => {
       if (isSiteOrAiContentOnlyPayload) {
         db.config = {
           ...db.config,
@@ -9741,7 +9797,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
           'إدارة الواجهات والذكاء الاصطناعي',
           'info'
         );
-        saveDb();
+        await saveDb();
         res.json({ config: db.config });
         return;
       }
@@ -10050,7 +10106,7 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
         'إعدادات العمولات والأمان',
         'warning'
       );
-      saveDb();
+      await saveDb();
       res.json({ config: db.config });
     });
   });
@@ -13748,6 +13804,9 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
     checkRateLimit,
     appendAudit,
     mediaDir: options.mediaDir,
+    voiceBankDir: path.join(path.dirname(dbFile), 'sovereign-voice-bank'),
+    disableBackgroundScheduler:
+      Boolean(options.disableRateLimit) || process.env.NODE_ENV === 'test',
     getCommunitySnapshot: getCommunityLiveSnapshot,
   });
 

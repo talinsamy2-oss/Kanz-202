@@ -704,7 +704,7 @@ test('HTTP Integration: /api/ai/tts auth/validation/503 and Admin PUT /api/confi
       audioBase64?: string;
       speechRate?: number;
     };
-    assert.equal(ttsFreeJson.engine, 'sovereign_yemeni_tts');
+    assert.equal(ttsFreeJson.engine, 'arabic_cloud_tts');
     assert.ok((ttsFreeJson.audioBase64 || '').length > 500);
     assert.equal(ttsFreeJson.speechRate, 1.15);
   }

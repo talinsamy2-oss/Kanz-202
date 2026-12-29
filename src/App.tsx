@@ -12,6 +12,7 @@ import { LiveCharacterProvider } from './contexts/LiveCharacterContext';
 import { FloatingVoiceCharacter } from './components/common/FloatingVoiceCharacter';
 import { dispatchOpenCharacterDialogue } from './utils/sectionCharacters';
 import { getOrCreateGuestSessionId } from './utils/engagementClient';
+import { syncRuntimeSpeechLexicon } from './lib/ai/sovereignSpeechLexicon';
 import type {
   BarcodeCatalogItem,
   BusinessOffer,
@@ -563,6 +564,12 @@ export default function App() {
         : content.siteName;
     }
   }, [state.config.siteContent]);
+
+  useEffect(() => {
+    if (Array.isArray(state.config.sovereignSpeechLexicon)) {
+      syncRuntimeSpeechLexicon(state.config.sovereignSpeechLexicon);
+    }
+  }, [state.config.sovereignSpeechLexicon]);
 
   useEffect(() => {
     if (mapsApiKey) return;
@@ -2716,6 +2723,7 @@ export default function App() {
       }
       roleEntryOverrides={state.config.roleEntryPermissions}
       helperCharactersConfig={state.config.aiAssistantSettings?.helperCharactersConfig}
+      aiAssistantSettings={state.config.aiAssistantSettings}
       productsCount={state.products.length}
       cheapestProductTitle={
         state.products.length > 0
