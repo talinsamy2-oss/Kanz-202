@@ -377,18 +377,22 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
   return (
     <div className="space-y-4" dir="rtl" data-testid="voice-control-panel">
       {/* Compact Header + Real-Time Honest Status */}
-      <div className="bg-white border border-[#E2DFD7] rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="kanz-panel-elevated p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0E7C5B] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#0E7C5B] flex items-center justify-center shrink-0 shadow-sm">
               <Volume2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-extrabold text-[#121619]">
+              <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                <span className="kanz-chip kanz-chip-ai">صوت سيادي</span>
+                <span className="kanz-chip kanz-chip-live">محركات حية</span>
+              </div>
+              <h2 className="text-base font-extrabold text-[#121619] font-display">
                 إعدادات الصوت والمساعد
               </h2>
               <p className="text-xs text-[#4B5563]">
-                تحكم مختصر وعملي بالصوت الحيوي، الهدوء التلقائي، وحالة المحركات الفعلية.
+                تحكم مختصر وعملي بالصوت الحيوي، الهدوء التلقائي، وحالة المحركات الفعلية (Piper / Azure / Gemini).
               </p>
             </div>
           </div>

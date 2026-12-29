@@ -1294,7 +1294,7 @@ export const FloatingVoiceCharacter: React.FC<FloatingVoiceCharacterProps> = ({
           role="status"
           aria-live="polite"
           data-testid="floating-voice-caption"
-          className={`pointer-events-none absolute ${captionPosClass} rounded-2xl bg-[#121619]/95 text-white px-3 py-2 text-[11px] sm:text-xs font-bold leading-relaxed shadow-xl border border-white/15`}
+          className={`pointer-events-none absolute ${captionPosClass} rounded-2xl bg-[#121619]/92 text-white px-3 py-2 text-[11px] sm:text-xs font-bold leading-relaxed shadow-xl border border-white/15 backdrop-blur-md`}
         >
           <span
             style={{ color: mood === 'LISTENING' ? '#38BDF8' : '#34D399' }}

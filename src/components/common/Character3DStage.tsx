@@ -8,7 +8,7 @@ import type {
 } from '../../utils/sectionCharacters';
 
 const MOOD_COLORS: Record<CharacterMoodState, number> = {
-  IDLE: 0x10b981,
+  IDLE: 0x0e7c5b,
   LISTENING: 0x38bdf8,
   THINKING: 0xf59e0b,
   SPEAKING: 0xd4a843,
@@ -472,36 +472,67 @@ export const Character3DStage: React.FC<Character3DStageProps> = ({
         orbMat.color.lerp(targetColor, Math.min(1, dt * 6));
         orbMat.emissive.lerp(targetColor, Math.min(1, dt * 6));
 
+        // Mood-driven glow intensity (SPEAKING/HAPPY brighter, THINKING pulsed)
+        const glowTarget =
+          m === 'SPEAKING'
+            ? 1.35
+            : m === 'HAPPY'
+              ? 1.2
+              : m === 'THINKING'
+                ? 0.75 + Math.sin(elapsed * 4.5) * 0.35
+                : m === 'LISTENING'
+                  ? 0.95
+                  : 0.7;
+        if ('emissiveIntensity' in haloMat) {
+          haloMat.emissiveIntensity +=
+            (glowTarget - (haloMat.emissiveIntensity || 0)) * Math.min(1, dt * 5);
+        }
+        orbMat.emissiveIntensity +=
+          (glowTarget * 0.85 - (orbMat.emissiveIntensity || 0)) * Math.min(1, dt * 5);
+
         const speedMul =
           m === 'SPEAKING'
-            ? 2.6
+            ? 2.75
             : m === 'THINKING'
             ? 2.2
             : m === 'LISTENING'
-            ? 1.7
+            ? 1.75
             : m === 'HAPPY'
-            ? 2.4
-            : 1.0;
+            ? 2.5
+            : 1.05;
 
         const targetRotY = pointerRef.current.x * 0.42 + Math.sin(elapsed * 0.9) * 0.14;
         const targetRotX = pointerRef.current.y * 0.16;
         stageGroup.rotation.y += (targetRotY - stageGroup.rotation.y) * Math.min(1, dt * 6);
         stageGroup.rotation.x += (targetRotX - stageGroup.rotation.x) * Math.min(1, dt * 6);
 
-        const bounceAmp = m === 'SPEAKING' ? 0.075 : m === 'HAPPY' ? 0.095 : 0.04;
+        const bounceAmp = m === 'SPEAKING' ? 0.082 : m === 'HAPPY' ? 0.1 : 0.042;
         const bob = Math.sin(elapsed * 2.6 * speedMul) * bounceAmp;
         charMesh.position.y = 0.2 + bob;
+        // Soft vertical emphasis while speaking (preserves texture aspect)
+        if (!charMesh.userData._baseScaleY) {
+          charMesh.userData._baseScaleX = charMesh.scale.x;
+          charMesh.userData._baseScaleY = charMesh.scale.y;
+        }
+        const speakPulse =
+          m === 'SPEAKING' ? 1 + Math.sin(elapsed * 8.5) * 0.02 : 1;
+        charMesh.scale.x = charMesh.userData._baseScaleX * speakPulse;
+        charMesh.scale.y = charMesh.userData._baseScaleY * speakPulse;
         charMesh.rotation.z =
           m === 'LISTENING'
-            ? Math.sin(elapsed * 3.0) * 0.05
+            ? Math.sin(elapsed * 3.0) * 0.055
             : Math.sin(elapsed * 1.4) * 0.025;
         shadowMesh.scale.setScalar(1 - bob * 1.15);
 
         haloMesh.position.y = -0.66 + Math.sin(elapsed * 2.0 * speedMul) * 0.02;
+        // Halo breathe
+        const haloPulse = 1 + Math.sin(elapsed * (m === 'SPEAKING' ? 5.5 : 2.2)) * (m === 'SPEAKING' ? 0.06 : 0.025);
+        haloMesh.scale.setScalar(haloPulse);
         orbPivot.rotation.y += dt * 1.15 * speedMul;
         orbMesh.position.y = 0.52 + Math.sin(elapsed * 3.2) * 0.08;
         orbRing.rotation.z += dt * 2.4 * speedMul;
         particles.rotation.y -= dt * 0.35 * speedMul;
+        particlesMat.opacity = 0.55 + Math.sin(elapsed * 1.8) * 0.18;
 
         renderer.render(scene, camera);
       }
