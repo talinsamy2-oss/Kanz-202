@@ -609,6 +609,13 @@ function healLegacyAssetUrl(
 ): string | undefined {
   if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
   const trimmed = rawUrl.trim();
+  if (
+    trimmed.includes('akinoncloudcdn.com') &&
+    trimmed.includes('_size3840_cropCenter') &&
+    fs.existsSync(path.resolve(process.cwd(), 'public', 'assets', 'products', 'indomie-chicken.jpg'))
+  ) {
+    return '/assets/products/indomie-chicken.jpg';
+  }
   if (!trimmed.startsWith('/assets/aistudio/')) return rawUrl;
   const filename = trimmed.slice('/assets/aistudio/'.length);
   if (filename === 'store_craft_janbiya_1794956828552.jpg') {

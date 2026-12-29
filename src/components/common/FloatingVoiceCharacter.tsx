@@ -1294,7 +1294,7 @@ export const FloatingVoiceCharacter: React.FC<FloatingVoiceCharacterProps> = ({
           role="status"
           aria-live="polite"
           data-testid="floating-voice-caption"
-          className={`pointer-events-none absolute ${captionPosClass} rounded-2xl bg-[#121619]/92 text-white px-3 py-2 text-[11px] sm:text-xs font-bold leading-relaxed shadow-xl border border-white/15 backdrop-blur-md`}
+          className={`pointer-events-none absolute ${captionPosClass} rounded-2xl bg-[#121619]/95 text-white px-3 py-2 text-[11px] sm:text-xs font-bold leading-relaxed shadow-xl border border-white/15`}
         >
           <span
             style={{ color: mood === 'LISTENING' ? '#38BDF8' : '#34D399' }}
@@ -1326,11 +1326,11 @@ export const FloatingVoiceCharacter: React.FC<FloatingVoiceCharacterProps> = ({
             aria-hidden="true"
             style={{
               boxShadow: !pausedByUser
-                ? `0 0 24px ${ringColor}, 0 8px 20px rgba(18, 22, 25, 0.24)`
+                ? `0 0 18px ${ringColor}, 0 8px 18px rgba(18, 22, 25, 0.22)`
                 : `0 6px 14px rgba(18, 22, 25, 0.14)`,
               borderColor: ringColor,
             }}
-            className="absolute inset-0.5 rounded-full border-2 bg-white/90 backdrop-blur-sm transition-shadow duration-200 pointer-events-none"
+            className="absolute inset-0.5 rounded-full border-2 bg-white/95 transition-shadow duration-200 pointer-events-none"
           />
         )}
         <Character3DStage
