@@ -700,6 +700,22 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               />
             </label>
 
+            <div className="space-y-1 p-3 bg-[#F7F6F2] rounded-xl">
+              <span className="text-xs font-bold text-[#121619]">أولوية محركات الصوت (Priority Chain)</span>
+              <select
+                value={draft.speechEngine || 'auto_hybrid'}
+                onChange={(e) =>
+                  setDraft((p) => ({ ...p, speechEngine: e.target.value as any }))
+                }
+                className="w-full px-3 min-h-[40px] bg-white border border-[#D1CEC5] rounded-xl text-xs font-bold text-[#121619]"
+              >
+                <option value="auto_hybrid">تلقائي متوازن (Azure يمني ⬅️ Gemini ⬅️ Piper محلي)</option>
+                <option value="azure_preferred">تفضيل Azure يمني أولاً (Azure ⬅️ Piper محلي ⬅️ Gemini)</option>
+                <option value="gemini_preferred">تفضيل Gemini Neural أولاً (Gemini ⬅️ Azure ⬅️ Piper)</option>
+                <option value="piper_preferred">تفضيل Piper المحلي أولاً (Piper محلي ⬅️ Azure ⬅️ Gemini)</option>
+              </select>
+            </div>
+
             <div className="space-y-1.5 pt-1">
               <div className="flex items-center justify-between text-xs font-bold text-[#121619]">
                 <span>إيقاع الكلام</span>

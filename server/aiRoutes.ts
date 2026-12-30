@@ -2326,151 +2326,125 @@ export function registerAiRoutes({
       }
     }
 
-    // 1) Preferred: official Yemeni neural (Azure ar-YE) when configured
-    if (isAzureSpeechConfigured()) {
-      try {
-        const azureResult = await synthesizeAzureYeWav({
-          text: ttsText,
-          speechRate: resolvedRate,
-          gender: persona?.gender === 'male' ? 'male' : persona?.gender === 'female' ? 'female' : null,
-        });
-        if (azureResult?.wavBase64) {
-          setCachedServerTts(ttsCacheKey, {
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-          });
-          const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
-            ttsText,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
+    const speechEngineMode = settings.speechEngine || 'auto_hybrid';
+    const engineOrder: Array<'azure' | 'gemini' | 'piper'> =
+      speechEngineMode === 'gemini_preferred'
+        ? ['gemini', 'azure', 'piper']
+        : speechEngineMode === 'piper_preferred'
+          ? ['piper', 'azure', 'gemini']
+          : speechEngineMode === 'azure_preferred'
+            ? ['azure', 'piper', 'gemini']
+            : ['azure', 'gemini', 'piper'];
+
+    let synthesizedResult: {
+      audioBase64: string;
+      clips: string[];
+      mimeType: string;
+      engine: string;
+      ttsModel?: string;
+    } | null = null;
+
+    for (const eng of engineOrder) {
+      if (synthesizedResult) break;
+      if (eng === 'azure' && isAzureSpeechConfigured()) {
+        try {
+          const azureResult = await synthesizeAzureYeWav({
+            text: ttsText,
             speechRate: resolvedRate,
-            audioBase64: azureResult.wavBase64,
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
+            gender: persona?.gender === 'male' ? 'male' : persona?.gender === 'female' ? 'female' : null,
           });
-          if (savedDisk) {
-            void runLocked(async () => {
-              const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
-              const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
-              db.geminiMentorState = {
-                ...mentor,
-                totalVoiceClipsCached: Math.max(
-                  mentor.totalVoiceClipsCached,
-                  diskStats.clipsCount
-                ),
-              };
-              await saveDb?.();
-            });
+          if (azureResult?.wavBase64) {
+            synthesizedResult = {
+              audioBase64: azureResult.wavBase64,
+              clips: [azureResult.wavBase64],
+              mimeType: 'audio/wav',
+              engine: 'azure_ye_neural',
+              ttsModel: azureResult.voiceUsed,
+            };
           }
-          res.json({
-            audioBase64: azureResult.wavBase64,
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
+        } catch {}
+      } else if (eng === 'gemini' && effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
+        try {
+          const geminiResult = await synthesizeGeminiSpeech({
+            text: ttsText,
+            ttsModel: resolvedTtsModel,
             voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            personaName: persona.name,
+            styleDirective,
+          });
+          if (geminiResult?.wavData) {
+            synthesizedResult = {
+              audioBase64: geminiResult.wavData,
+              clips: [geminiResult.wavData],
+              mimeType: 'audio/wav',
+              engine: 'gemini_neural',
+              ttsModel: geminiResult.modelUsed,
+            };
+          }
+        } catch {}
+      } else if (eng === 'piper') {
+        try {
+          const localWav = await synthesizeLocalPiperWav({
+            text: ttsText,
             speechRate: resolvedRate,
           });
-          return;
-        }
-      } catch {
-        // Fall through to Gemini / Piper / cloud
+          if (localWav) {
+            synthesizedResult = {
+              audioBase64: localWav,
+              clips: [localWav],
+              mimeType: 'audio/wav',
+              engine: 'piper_neural_local',
+              ttsModel: LOCAL_PIPER_MODEL_ID,
+            };
+          }
+        } catch {}
       }
     }
 
-    // 2) Gemini neural (high quality general Arabic, not labeled as Yemeni)
-    if (effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
-      try {
-        const geminiResult = await synthesizeGeminiSpeech({
-          text: ttsText,
-          ttsModel: resolvedTtsModel,
-          voiceName: resolvedVoice,
-          styleDirective,
-        });
-        if (geminiResult) {
-          setCachedServerTts(ttsCacheKey, {
-            clips: [geminiResult.wavData],
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
-          });
-          const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
-            ttsText,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            speechRate: resolvedRate,
-            audioBase64: geminiResult.wavData,
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
-          });
-          if (savedDisk) {
-            void runLocked(async () => {
-              const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
-              const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
-              db.geminiMentorState = {
-                ...mentor,
-                totalVoiceClipsCached: Math.max(
-                  mentor.totalVoiceClipsCached,
-                  diskStats.clipsCount
-                ),
-              };
-              await saveDb?.();
-            });
-          }
-          res.json({
-            audioBase64: geminiResult.wavData,
-            clips: [geminiResult.wavData],
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            personaName: persona.name,
-            speechRate: resolvedRate,
-          });
-          return;
-        }
-      } catch {
-        // Fall through cleanly to Piper / Arabic cloud speech synthesis
-      }
-    }
-
-    // Always-free unlimited local Arabic Neural WAV engine (Piper ONNX on server)
-    try {
-      const localWav = await synthesizeLocalPiperWav({
-        text: ttsText,
-        speechRate: resolvedRate,
+    if (synthesizedResult) {
+      setCachedServerTts(ttsCacheKey, {
+        clips: synthesizedResult.clips,
+        mimeType: synthesizedResult.mimeType,
+        engine: synthesizedResult.engine,
+        ttsModel: synthesizedResult.ttsModel,
+        localNeural: synthesizedResult.engine === 'piper_neural_local',
       });
-      if (localWav) {
-        setCachedServerTts(ttsCacheKey, {
-          clips: [localWav],
-          mimeType: 'audio/wav',
-          engine: 'piper_neural_local',
-          ttsModel: LOCAL_PIPER_MODEL_ID,
-          localNeural: true,
+      const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
+        ttsText,
+        voiceName: resolvedVoice,
+        dialect: resolvedDialect,
+        speechRate: resolvedRate,
+        audioBase64: synthesizedResult.audioBase64,
+        mimeType: (synthesizedResult.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/wav') as ('audio/wav' | 'audio/mpeg'),
+        engine: synthesizedResult.engine,
+        ttsModel: synthesizedResult.ttsModel || 'default-model',
+      });
+      if (savedDisk) {
+        void runLocked(async () => {
+          const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
+          const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
+          db.geminiMentorState = {
+            ...mentor,
+            totalVoiceClipsCached: Math.max(
+              mentor.totalVoiceClipsCached,
+              diskStats.clipsCount
+            ),
+          };
+          await saveDb?.();
         });
-        res.json({
-          audioBase64: localWav,
-          clips: [localWav],
-          mimeType: 'audio/wav',
-          engine: 'piper_neural_local',
-          ttsModel: LOCAL_PIPER_MODEL_ID,
-          localNeural: true,
-          voiceName: resolvedVoice,
-          dialect: resolvedDialect,
-          personaName: persona.name,
-          speechRate: resolvedRate,
-        });
-        return;
       }
-    } catch {
-      // Fall through cleanly to Arabic cloud speech synthesis
+      res.json({
+        audioBase64: synthesizedResult.audioBase64,
+        clips: synthesizedResult.clips,
+        mimeType: synthesizedResult.mimeType,
+        engine: synthesizedResult.engine,
+        ttsModel: synthesizedResult.ttsModel,
+        voiceName: resolvedVoice,
+        dialect: resolvedDialect,
+        personaName: persona.name,
+        speechRate: resolvedRate,
+        localNeural: synthesizedResult.engine === 'piper_neural_local',
+      });
+      return;
     }
 
     try {
@@ -2669,123 +2643,123 @@ export function registerAiRoutes({
       }
     }
 
-    // 1) Official Yemeni neural (Azure ar-YE) first when configured
-    if (isAzureSpeechConfigured()) {
-      try {
-        const azureResult = await synthesizeAzureYeWav({
-          text: ttsText,
-          speechRate: resolvedRate,
-        });
-        if (azureResult?.wavBase64) {
-          setCachedServerTts(publicCacheKey, {
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-          });
-          res.json({
-            audioBase64: azureResult.wavBase64,
-            clips: [azureResult.wavBase64],
-            mimeType: 'audio/wav',
-            engine: 'azure_ye_neural',
-            ttsModel: azureResult.voiceUsed,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
-            speechRate: resolvedRate,
-          });
-          return;
-        }
-      } catch {
-        // Fall through to Gemini / Piper / cloud
-      }
-    }
+    const speechEngineMode = settings.speechEngine || 'auto_hybrid';
+    const engineOrder: Array<'azure' | 'gemini' | 'piper'> =
+      speechEngineMode === 'gemini_preferred'
+        ? ['gemini', 'azure', 'piper']
+        : speechEngineMode === 'piper_preferred'
+          ? ['piper', 'azure', 'gemini']
+          : speechEngineMode === 'azure_preferred'
+            ? ['azure', 'piper', 'gemini']
+            : ['azure', 'gemini', 'piper'];
 
-    // 2) Gemini neural (general Arabic — not labeled Yemeni)
-    if (effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
-      try {
-        const geminiResult = await synthesizeGeminiSpeech({
-          text: ttsText,
-          ttsModel: resolvedTtsModel,
-          voiceName: resolvedVoice,
-          styleDirective,
-        });
-        if (geminiResult) {
-          setCachedServerTts(publicCacheKey, {
-            clips: [geminiResult.wavData],
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
-          });
-          const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
-            ttsText,
-            voiceName: resolvedVoice,
-            dialect: resolvedDialect,
+    let pubSynthesizedResult: {
+      audioBase64: string;
+      clips: string[];
+      mimeType: string;
+      engine: string;
+      ttsModel?: string;
+    } | null = null;
+
+    for (const eng of engineOrder) {
+      if (pubSynthesizedResult) break;
+      if (eng === 'azure' && isAzureSpeechConfigured()) {
+        try {
+          const azureResult = await synthesizeAzureYeWav({
+            text: ttsText,
             speechRate: resolvedRate,
-            audioBase64: geminiResult.wavData,
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
           });
-          if (savedDisk) {
-            void runLocked(async () => {
-              const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
-              const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
-              db.geminiMentorState = {
-                ...mentor,
-                totalVoiceClipsCached: Math.max(
-                  mentor.totalVoiceClipsCached,
-                  diskStats.clipsCount
-                ),
-              };
-              await saveDb?.();
-            });
+          if (azureResult?.wavBase64) {
+            pubSynthesizedResult = {
+              audioBase64: azureResult.wavBase64,
+              clips: [azureResult.wavBase64],
+              mimeType: 'audio/wav',
+              engine: 'azure_ye_neural',
+              ttsModel: azureResult.voiceUsed,
+            };
           }
-          res.json({
-            audioBase64: geminiResult.wavData,
-            clips: [geminiResult.wavData],
-            mimeType: 'audio/wav',
-            engine: 'gemini_neural',
-            ttsModel: geminiResult.modelUsed,
+        } catch {}
+      } else if (eng === 'gemini' && effectiveGeminiEnabled && process.env.GEMINI_API_KEY?.trim()) {
+        try {
+          const geminiResult = await synthesizeGeminiSpeech({
+            text: ttsText,
+            ttsModel: resolvedTtsModel,
             voiceName: resolvedVoice,
-            dialect: resolvedDialect,
+            styleDirective,
+          });
+          if (geminiResult?.wavData) {
+            pubSynthesizedResult = {
+              audioBase64: geminiResult.wavData,
+              clips: [geminiResult.wavData],
+              mimeType: 'audio/wav',
+              engine: 'gemini_neural',
+              ttsModel: geminiResult.modelUsed,
+            };
+          }
+        } catch {}
+      } else if (eng === 'piper') {
+        try {
+          const localWav = await synthesizeLocalPiperWav({
+            text: ttsText,
             speechRate: resolvedRate,
           });
-          return;
-        }
-      } catch {
-        // Fall through to Piper / Arabic cloud
+          if (localWav) {
+            pubSynthesizedResult = {
+              audioBase64: localWav,
+              clips: [localWav],
+              mimeType: 'audio/wav',
+              engine: 'piper_neural_local',
+              ttsModel: LOCAL_PIPER_MODEL_ID,
+            };
+          }
+        } catch {}
       }
     }
 
-    // Always-free unlimited local Arabic Neural WAV engine (Piper ONNX on server)
-    try {
-      const localWav = await synthesizeLocalPiperWav({
-        text: ttsText,
-        speechRate: resolvedRate,
+    if (pubSynthesizedResult) {
+      setCachedServerTts(publicCacheKey, {
+        clips: pubSynthesizedResult.clips,
+        mimeType: pubSynthesizedResult.mimeType,
+        engine: pubSynthesizedResult.engine,
+        ttsModel: pubSynthesizedResult.ttsModel,
+        localNeural: pubSynthesizedResult.engine === 'piper_neural_local',
       });
-      if (localWav) {
-        setCachedServerTts(publicCacheKey, {
-          clips: [localWav],
-          mimeType: 'audio/wav',
-          engine: 'piper_neural_local',
-          ttsModel: LOCAL_PIPER_MODEL_ID,
-          localNeural: true,
+      const savedDisk = saveSovereignVoiceClipToDisk(resolvedVoiceBankDir, {
+        ttsText,
+        voiceName: resolvedVoice,
+        dialect: resolvedDialect,
+        speechRate: resolvedRate,
+        audioBase64: pubSynthesizedResult.audioBase64,
+        mimeType: (pubSynthesizedResult.mimeType === 'audio/mpeg' ? 'audio/mpeg' : 'audio/wav') as ('audio/wav' | 'audio/mpeg'),
+        engine: pubSynthesizedResult.engine,
+        ttsModel: pubSynthesizedResult.ttsModel || 'default-model',
+      });
+      if (savedDisk) {
+        void runLocked(async () => {
+          const mentor = sanitizeGeminiMentorState(db.geminiMentorState);
+          const diskStats = getSovereignVoiceBankStats(resolvedVoiceBankDir);
+          db.geminiMentorState = {
+            ...mentor,
+            totalVoiceClipsCached: Math.max(
+              mentor.totalVoiceClipsCached,
+              diskStats.clipsCount
+            ),
+          };
+          await saveDb?.();
         });
-        res.json({
-          audioBase64: localWav,
-          clips: [localWav],
-          mimeType: 'audio/wav',
-          engine: 'piper_neural_local',
-          ttsModel: LOCAL_PIPER_MODEL_ID,
-          localNeural: true,
-          voiceName: resolvedVoice,
-          dialect: resolvedDialect,
-          speechRate: resolvedRate,
-        });
-        return;
       }
-    } catch {
-      // Fall through cleanly to Arabic Cloud TTS
+      res.json({
+        audioBase64: pubSynthesizedResult.audioBase64,
+        clips: pubSynthesizedResult.clips,
+        mimeType: pubSynthesizedResult.mimeType,
+        engine: pubSynthesizedResult.engine,
+        ttsModel: pubSynthesizedResult.ttsModel,
+        voiceName: resolvedVoice,
+        dialect: resolvedDialect,
+        speechRate: resolvedRate,
+        localNeural: pubSynthesizedResult.engine === 'piper_neural_local',
+      });
+      return;
     }
 
     try {

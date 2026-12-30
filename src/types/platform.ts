@@ -1112,7 +1112,10 @@ export type VoiceSpeechEngine =
   | 'lahgtna_omnivoice'
   | 'auto_hybrid'
   | 'native_neural'
-  | 'dsp_acoustic';
+  | 'dsp_acoustic'
+  | 'gemini_preferred'
+  | 'piper_preferred'
+  | 'azure_preferred';
 
 export interface AiPersonaPreset {
   id: string;
