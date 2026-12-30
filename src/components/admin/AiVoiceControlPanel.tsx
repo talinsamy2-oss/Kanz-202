@@ -1,26 +1,40 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
   Check,
+  CheckCircle2,
+  Cpu,
+  Layers,
   Play,
   RefreshCw,
   RotateCcw,
   Save,
   Sliders,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
+  Zap,
 } from 'lucide-react';
 import type {
   AiAssistantSettings,
   GeminiPrebuiltVoiceName,
+  VoiceEngineId,
+  VoiceSpeechEngine,
   YemeniDialectRegion,
 } from '../../types/platform';
 import {
   DEFAULT_AI_ASSISTANT_SETTINGS,
+  DEFAULT_SPEECH_ENGINE_ORDER,
   GEMINI_VOICE_OPTIONS,
   YEMENI_DIALECT_LABELS,
+  inferSpeechEngineMode,
   mergeAiAssistantSettings,
+  resolveSpeechEngineOrder,
+  sanitizeSpeechEngineOrder,
 } from '../../utils/kanzAiHelpers';
 import {
   DEFAULT_HELPER_CHARACTERS_CONFIG,
@@ -52,6 +66,41 @@ const SPEED_PRESETS = [
   { rate: 1.08, label: 'حيوي (موصى به)', sub: '1.08x' },
   { rate: 1.18, label: 'سريع', sub: '1.18x' },
 ] as const;
+
+const ENGINE_META: Record<
+  VoiceEngineId,
+  {
+    nameAr: string;
+    shortAr: string;
+    subAr: string;
+    badgeText: string;
+  }
+> = {
+  azure: {
+    nameAr: 'Azure Speech Neural (لهجة يمنية ar-YE)',
+    shortAr: 'Azure يمني',
+    subAr: 'مريم (أنثى) / صالح (ذكر) — النطق اليمني الأكثر دقة وطبيعية',
+    badgeText: 'يمني أصلي',
+  },
+  gemini: {
+    nameAr: 'Google Gemini 3.8 Flash / Lite',
+    shortAr: 'Gemini ذكي',
+    subAr: 'ذكاء توليدي مرن، استجابة سريعة مع نبرات متعددة',
+    badgeText: 'سحابي ذكي',
+  },
+  piper: {
+    nameAr: 'Piper Neural المحلي (على الخادم)',
+    shortAr: 'Piper محلي',
+    subAr: 'معالجة محلية بالكامل داخل خادم المنصة بدون إرسال نصوص للخارج وبلا حصص',
+    badgeText: 'محلي ومجاني',
+  },
+  browser: {
+    nameAr: 'نطق المتصفح المحلي (SpeechSynthesis)',
+    shortAr: 'المتصفح',
+    subAr: 'خط دفاع نهائي داخل جهاز المستخدم يعمل بدون شبكة',
+    badgeText: 'احتياطي محلي',
+  },
+};
 
 const ENGINE_LABELS_AR: Record<ArabicSpeechResult['engine'], string> = {
   gemini_neural: 'Gemini Neural (عربي عام)',
@@ -87,6 +136,9 @@ function serializeVoiceSettings(s: AiAssistantSettings): string {
     ttsModel: m.ttsModel || 'gemini-3.8-flash-tts',
     defaultRate: Number((m.defaultRate ?? 1.08).toFixed(2)),
     defaultPitch: Number((m.defaultPitch ?? 1.0).toFixed(2)),
+    speechEngine: m.speechEngine || 'gemini_preferred',
+    primarySpeechEngine: m.primarySpeechEngine || 'gemini',
+    speechEngineOrder: m.speechEngineOrder || DEFAULT_SPEECH_ENGINE_ORDER,
     helperCharactersConfig: sanitizeHelperCharactersConfig(m.helperCharactersConfig),
   });
 }
@@ -195,7 +247,7 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
       voiceName,
       defaultPitch: 1.0,
       personas: prev.personas.map((p) =>
-        p.id === prev.activePersonaId && !p.isBuiltIn
+        p.id === prev.activePersonaId
           ? { ...p, voiceName, gender: isFemale ? 'female' : 'male', pitch: 1.0 }
           : p
       ),
@@ -207,12 +259,12 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
       ...prev,
       dialect,
       personas: prev.personas.map((p) =>
-        p.id === prev.activePersonaId && !p.isBuiltIn
+        p.id === prev.activePersonaId
           ? {
               ...p,
               dialect,
-              ttsStylePrompt: YEMENI_DIALECT_LABELS[dialect].speechStyleHint,
-              systemPromptAddon: YEMENI_DIALECT_LABELS[dialect].promptRule,
+              ttsStylePrompt: YEMENI_DIALECT_LABELS[dialect]?.speechStyleHint || p.ttsStylePrompt,
+              systemPromptAddon: YEMENI_DIALECT_LABELS[dialect]?.promptRule || p.systemPromptAddon,
             }
           : p
       ),
@@ -234,16 +286,79 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
     }));
   };
 
+  const currentEngineOrder: Array<'azure' | 'gemini' | 'piper' | 'browser'> =
+    sanitizeSpeechEngineOrder(draft.speechEngineOrder, draft.speechEngine);
+
+  const handleSetEngineAtPosition = (
+    posIndex: number,
+    chosen: VoiceEngineId
+  ) => {
+    const nextOrder: Array<'azure' | 'gemini' | 'piper' | 'browser'> = [...currentEngineOrder];
+    const existingIndex = nextOrder.indexOf(chosen);
+    if (existingIndex !== -1 && existingIndex !== posIndex) {
+      const displaced = nextOrder[posIndex];
+      nextOrder[posIndex] = chosen;
+      nextOrder[existingIndex] = displaced;
+    } else {
+      nextOrder[posIndex] = chosen;
+    }
+    const newMode = inferSpeechEngineMode(nextOrder);
+    setDraft((p) => ({
+      ...p,
+      speechEngine: newMode,
+      primarySpeechEngine: nextOrder[0],
+      speechEngineOrder: nextOrder,
+    }));
+  };
+
+  const handleMoveEngine = (
+    index: number,
+    direction: 'up' | 'down'
+  ) => {
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (target < 0 || target >= 3) return;
+    const nextOrder: Array<'azure' | 'gemini' | 'piper' | 'browser'> = [...currentEngineOrder];
+    const temp = nextOrder[index];
+    nextOrder[index] = nextOrder[target];
+    nextOrder[target] = temp;
+    const newMode = inferSpeechEngineMode(nextOrder);
+    setDraft((p) => ({
+      ...p,
+      speechEngine: newMode,
+      primarySpeechEngine: nextOrder[0],
+      speechEngineOrder: nextOrder,
+    }));
+  };
+
+  const handleApplyPresetOrder = (
+    preset: Array<'azure' | 'gemini' | 'piper' | 'browser'>
+  ) => {
+    const newMode = inferSpeechEngineMode(preset);
+    setDraft((p) => ({
+      ...p,
+      speechEngine: newMode,
+      primarySpeechEngine: preset[0],
+      speechEngineOrder: preset,
+    }));
+  };
+
   const handleSave = async () => {
     setErrorMsg('');
     setStatusMsg('');
     setSaving(true);
     try {
       const normalizedHelper = sanitizeHelperCharactersConfig(draft.helperCharactersConfig);
+      const normalizedOrder = sanitizeSpeechEngineOrder(
+        draft.speechEngineOrder,
+        draft.speechEngine
+      );
+      const normalizedEngine = draft.speechEngine || inferSpeechEngineMode(normalizedOrder);
       const normalized: AiAssistantSettings = {
         ...draft,
         defaultPitch: 1.0,
-        speechEngine: 'auto_hybrid',
+        speechEngine: normalizedEngine,
+        primarySpeechEngine: normalizedOrder[0],
+        speechEngineOrder: normalizedOrder,
         helperCharactersConfig: normalizedHelper,
       };
       await onSaveSettings(normalized);
@@ -342,7 +457,9 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
         ttsModel: draft.ttsModel || 'gemini-3.8-flash-tts',
         speechRate: draft.defaultRate ?? 1.08,
         pitch: 1.0,
-        speechEngine: 'auto_hybrid',
+        speechEngine: draft.speechEngine || 'gemini_preferred',
+        speechEngineOrder: currentEngineOrder,
+        bypassCache: true,
         preferGeminiNeural: draft.useServerGeminiTts !== false,
         signal: controller.signal,
         onAudioElement: (el) => {
@@ -444,6 +561,17 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
             · الشخصية: {savedMerged.voiceName} ({YEMENI_DIALECT_LABELS[savedMerged.dialect]?.labelAr || savedMerged.dialect})
           </span>
           <span>· السرعة: {(savedMerged.defaultRate ?? 1.08).toFixed(2)}x</span>
+          {(() => {
+            const savedOrder = sanitizeSpeechEngineOrder(
+              savedMerged.speechEngineOrder,
+              savedMerged.speechEngine
+            );
+            return (
+              <span className="font-bold text-[#0E7C5B]">
+                · سلسلة المحركات: 1. {ENGINE_META[savedOrder[0]]?.shortAr} ⬅️ 2. {ENGINE_META[savedOrder[1]]?.shortAr} ⬅️ 3. {ENGINE_META[savedOrder[2]]?.shortAr}
+              </span>
+            );
+          })()}
         </div>
 
         {/* Engine status cards — honest about what actually runs */}
@@ -700,20 +828,225 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               />
             </label>
 
-            <div className="space-y-1 p-3 bg-[#F7F6F2] rounded-xl">
-              <span className="text-xs font-bold text-[#121619]">أولوية محركات الصوت (Priority Chain)</span>
-              <select
-                value={draft.speechEngine || 'auto_hybrid'}
-                onChange={(e) =>
-                  setDraft((p) => ({ ...p, speechEngine: e.target.value as any }))
-                }
-                className="w-full px-3 min-h-[40px] bg-white border border-[#D1CEC5] rounded-xl text-xs font-bold text-[#121619]"
-              >
-                <option value="auto_hybrid">تلقائي متوازن (Azure يمني ⬅️ Gemini ⬅️ Piper محلي)</option>
-                <option value="azure_preferred">تفضيل Azure يمني أولاً (Azure ⬅️ Piper محلي ⬅️ Gemini)</option>
-                <option value="gemini_preferred">تفضيل Gemini Neural أولاً (Gemini ⬅️ Azure ⬅️ Piper)</option>
-                <option value="piper_preferred">تفضيل Piper المحلي أولاً (Piper محلي ⬅️ Azure ⬅️ Gemini)</option>
-              </select>
+            {/* Priority Chain Control: Default Primary Engine & Successive Fallbacks */}
+            <div className="space-y-3.5 p-3.5 sm:p-4 bg-[#FAF9F6] border border-[#E2DFD7] rounded-2xl">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-[#0E7C5B]" />
+                    <h4 className="text-xs sm:text-sm font-extrabold text-[#121619]">
+                      التحكم بالمحرك الافتراضي وسلسلة البدائل المتتالية (Fallback Chain)
+                    </h4>
+                  </div>
+                  <p className="text-[11px] text-[#4B5563] mt-0.5">
+                    حدد أي محرك يبدأ به النظام كافتراضي أولاً، ثم أي محرك يليه فوراً عند التعذر، ثم الاحتياطي النهائي.
+                  </p>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  تحويل تلقائي ذكي
+                </span>
+              </div>
+
+              {/* Visual Live Chain Flow */}
+              <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl bg-white border border-[#E2DFD7] shadow-xs">
+                <span className="text-[10px] font-bold text-[#6B7280] ml-1">مسار التنفيذ الفعلي:</span>
+                {currentEngineOrder.slice(0, 3).map((eng, idx) => {
+                  const meta = ENGINE_META[eng];
+                  const isPrimary = idx === 0;
+                  const isSecond = idx === 1;
+                  return (
+                    <React.Fragment key={eng}>
+                      <div
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                          isPrimary
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-950 shadow-xs'
+                            : isSecond
+                            ? 'bg-blue-50 border-blue-200 text-blue-950'
+                            : 'bg-purple-50 border-purple-200 text-purple-950'
+                        }`}
+                      >
+                        <span className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-black bg-white/90 shadow-2xs">
+                          {idx + 1}
+                        </span>
+                        <span>{meta?.shortAr || eng}</span>
+                        {isPrimary && (
+                          <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-extrabold">
+                            الافتراضي الأساسي
+                          </span>
+                        )}
+                        {isSecond && (
+                          <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.2 rounded font-extrabold">
+                            الاحتياطي الأول
+                          </span>
+                        )}
+                      </div>
+                      {idx < 2 && (
+                        <ArrowLeft className="w-3.5 h-3.5 text-[#9CA3AF] shrink-0" />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+                <ArrowLeft className="w-3.5 h-3.5 text-[#9CA3AF] shrink-0" />
+                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-gray-100 border border-gray-200 text-gray-700">
+                  <span className="w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-bold bg-white">4</span>
+                  <span>المتصفح</span>
+                </div>
+              </div>
+
+              {/* Granular 3-Stage Selectors */}
+              <div className="space-y-2 pt-1">
+                {[
+                  {
+                    pos: 0,
+                    badgeLabel: 'المركز 1 · الافتراضي الأساسي (Primary)',
+                    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                    hint: 'يبدأ النظام محاولة التوليد الصوتي به دائماً أولاً.',
+                  },
+                  {
+                    pos: 1,
+                    badgeLabel: 'المركز 2 · التالي (الاحتياطي الأول)',
+                    badgeClass: 'bg-blue-100 text-blue-900 border-blue-300',
+                    hint: 'يتحول إليه النظام فوراً إذا كان الأول غير مهيأ أو واجه انتهاء حصة مؤقت.',
+                  },
+                  {
+                    pos: 2,
+                    badgeLabel: 'المركز 3 · الاحتياطي الأخير (Last Fallback)',
+                    badgeClass: 'bg-purple-100 text-purple-900 border-purple-300',
+                    hint: 'الملاذ الأخير على الخادم لضمان استمرار الصوت قبل اللجوء للمتصفح.',
+                  },
+                ].map((slot) => {
+                  const activeEng = currentEngineOrder[slot.pos] || 'piper';
+                  const meta = ENGINE_META[activeEng];
+                  return (
+                    <div
+                      key={slot.pos}
+                      className="p-3 bg-white border border-[#E2DFD7] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-md border ${slot.badgeClass}`}>
+                            {slot.badgeLabel}
+                          </span>
+                          <span className="text-xs font-extrabold text-[#121619] truncate">
+                            {meta?.nameAr || activeEng}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-[#6B7280]">{slot.hint}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                        {/* Selector for this exact rank */}
+                        <select
+                          value={activeEng}
+                          onChange={(e) =>
+                            handleSetEngineAtPosition(
+                              slot.pos,
+                              e.target.value as VoiceEngineId
+                            )
+                          }
+                          className="px-2.5 py-1.5 bg-[#F7F6F2] hover:bg-white border border-[#D1CEC5] focus:border-[#0E7C5B] rounded-lg text-xs font-bold text-[#121619] cursor-pointer"
+                        >
+                          <option value="azure">Azure Speech Neural (لهجة يمنية ar-YE)</option>
+                          <option value="gemini">Google Gemini 3.8 Flash / Lite</option>
+                          <option value="piper">Piper Neural المحلي (على الخادم)</option>
+                        </select>
+
+                        {/* Move Up / Move Down buttons */}
+                        <div className="inline-flex rounded-lg border border-[#D1CEC5] bg-white overflow-hidden shadow-2xs">
+                          <button
+                            type="button"
+                            disabled={slot.pos === 0}
+                            onClick={() => handleMoveEngine(slot.pos, 'up')}
+                            title="تقديم للأعلى (ترقية الأولوية)"
+                            className="p-1.5 hover:bg-emerald-50 text-[#121619] hover:text-[#0E7C5B] disabled:opacity-30 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed border-l border-[#E2DFD7]"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={slot.pos === 2}
+                            onClick={() => handleMoveEngine(slot.pos, 'down')}
+                            title="تأخير للأسفل"
+                            className="p-1.5 hover:bg-amber-50 text-[#121619] hover:text-amber-800 disabled:opacity-30 disabled:hover:bg-white cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Quick Sequence Presets */}
+              <div className="pt-1 space-y-1.5">
+                <span className="text-[11px] font-bold text-[#4B5563]">ترتيبات شائعة بنقرة واحدة:</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPresetOrder(['gemini', 'azure', 'piper', 'browser'])}
+                    className={`p-2.5 rounded-xl border text-right cursor-pointer transition-all ${
+                      currentEngineOrder[0] === 'gemini' && currentEngineOrder[1] === 'azure'
+                        ? 'bg-blue-50 border-blue-400 text-blue-950 font-bold shadow-2xs ring-1 ring-blue-300'
+                        : 'bg-white border-[#E2DFD7] text-[#121619] hover:border-[#2563EB]'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold flex items-center justify-between">
+                      <span>Gemini ⬅️ Azure ⬅️ Piper</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 font-bold">الافتراضي</span>
+                    </div>
+                    <div className="text-[10px] text-[#6B7280] mt-0.5">Gemini Live / صوت ذكي افتراضي سريع بنبرات متعددة</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPresetOrder(['azure', 'gemini', 'piper', 'browser'])}
+                    className={`p-2.5 rounded-xl border text-right cursor-pointer transition-all ${
+                      currentEngineOrder[0] === 'azure' && currentEngineOrder[1] === 'gemini'
+                        ? 'bg-emerald-50 border-emerald-400 text-emerald-950 font-bold shadow-2xs ring-1 ring-emerald-300'
+                        : 'bg-white border-[#E2DFD7] text-[#121619] hover:border-[#0E7C5B]'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold flex items-center justify-between">
+                      <span>Azure ⬅️ Gemini ⬅️ Piper</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-bold">يمني أولاً</span>
+                    </div>
+                    <div className="text-[10px] text-[#6B7280] mt-0.5">أفضل دقة للهجة اليمنية الرسمية</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPresetOrder(['piper', 'azure', 'gemini', 'browser'])}
+                    className={`p-2.5 rounded-xl border text-right cursor-pointer transition-all ${
+                      currentEngineOrder[0] === 'piper'
+                        ? 'bg-purple-50 border-purple-400 text-purple-950 font-bold shadow-2xs ring-1 ring-purple-300'
+                        : 'bg-white border-[#E2DFD7] text-[#121619] hover:border-[#7C3AED]'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold flex items-center justify-between">
+                      <span>Piper ⬅️ Azure ⬅️ Gemini</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 font-bold">محلي مجاني</span>
+                    </div>
+                    <div className="text-[10px] text-[#6B7280] mt-0.5">محلي بالكامل بلا أي حصص خارجية</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPresetOrder(['azure', 'piper', 'gemini', 'browser'])}
+                    className={`p-2.5 rounded-xl border text-right cursor-pointer transition-all ${
+                      currentEngineOrder[0] === 'azure' && currentEngineOrder[1] === 'piper'
+                        ? 'bg-teal-50 border-teal-400 text-teal-950 font-bold shadow-2xs ring-1 ring-teal-300'
+                        : 'bg-white border-[#E2DFD7] text-[#121619] hover:border-[#0E7C5B]'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold flex items-center justify-between">
+                      <span>Azure ⬅️ Piper ⬅️ Gemini</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-teal-100 text-teal-800 font-bold">يمني ⬅️ محلي</span>
+                    </div>
+                    <div className="text-[10px] text-[#6B7280] mt-0.5">يمني نقي ثم احتياطي محلي فوري</div>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1.5 pt-1">

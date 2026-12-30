@@ -474,7 +474,7 @@ export const PrivateAiLibrariesPanel: React.FC = () => {
       await playArabicSpeech({
         text: res.naturalTtsText,
         dialect: pronTestDialect,
-        speechEngine: 'auto_hybrid',
+        speechEngine: 'gemini_preferred',
       });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'تعذر اختبار النطق.');

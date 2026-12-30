@@ -469,18 +469,13 @@ export const FloatingVoiceCharacter: React.FC<FloatingVoiceCharacterProps> = ({
         currentSection,
         currentProfile.nameAr
       );
-      const useCustomAdminVoice =
-        aiCfg.voiceName && aiCfg.voiceName !== DEFAULT_AI_ASSISTANT_SETTINGS.voiceName;
-      const resolvedVoiceName = useCustomAdminVoice
-        ? aiCfg.voiceName
-        : voiceMeta.voiceName;
-      const resolvedGender: 'male' | 'female' = useCustomAdminVoice
-        ? resolvedVoiceName === 'Kore' || resolvedVoiceName === 'Zephyr'
+      const resolvedVoiceName = aiCfg.voiceName || voiceMeta.voiceName;
+      const resolvedGender: 'male' | 'female' =
+        resolvedVoiceName === 'Kore' || resolvedVoiceName === 'Zephyr'
           ? 'female'
-          : 'male'
-        : voiceMeta.gender;
+          : 'male';
 
-      // Guaranteed Arabic TTS pipeline (honors admin Gemini/dialect/model/rate toggles live)
+      // Guaranteed Arabic TTS pipeline (honors admin Gemini/dialect/model/rate/priority toggles live)
       let startedSpeech = false;
       const maxWaitBeforeFallback = window.setTimeout(() => {
         if (!startedSpeech && !controller.signal.aborted) {
@@ -496,7 +491,8 @@ export const FloatingVoiceCharacter: React.FC<FloatingVoiceCharacterProps> = ({
           dialect: aiCfg.dialect || 'yemeni_balanced',
           section: currentSection,
           ttsModel: aiCfg.ttsModel || 'gemini-3.8-flash-tts',
-          speechEngine: aiCfg.speechEngine || 'auto_hybrid',
+          speechEngine: aiCfg.speechEngine || 'gemini_preferred',
+          speechEngineOrder: aiCfg.speechEngineOrder,
           preferGeminiNeural: aiCfg.useServerGeminiTts !== false,
           speechRate: rate,
           pitch,

@@ -1115,7 +1115,10 @@ export type VoiceSpeechEngine =
   | 'dsp_acoustic'
   | 'gemini_preferred'
   | 'piper_preferred'
-  | 'azure_preferred';
+  | 'azure_preferred'
+  | 'custom_order';
+
+export type VoiceEngineId = 'azure' | 'gemini' | 'piper' | 'browser';
 
 export interface AiPersonaPreset {
   id: string;
@@ -1192,6 +1195,8 @@ export interface AiAssistantSettings {
   customGreeting: string;
   personas: AiPersonaPreset[];
   speechEngine?: VoiceSpeechEngine;
+  primarySpeechEngine?: 'azure' | 'gemini' | 'piper' | 'browser';
+  speechEngineOrder?: Array<'azure' | 'gemini' | 'piper' | 'browser'>;
   defaultPitch?: number;
   defaultRate?: number;
   proactiveConfig?: KanzLiveProactiveConfig;

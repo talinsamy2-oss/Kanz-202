@@ -6,6 +6,7 @@ import type {
   ProductItem,
   RealEstateAd,
   StoreVendor,
+  VoiceSpeechEngine,
   YemeniDialectRegion,
 } from '../types/platform';
 import { sanitizeProactiveConfig } from './kanzLiveProactiveEngine';
@@ -568,10 +569,86 @@ export const DEFAULT_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   ttsModel: 'gemini-3.8-flash-tts',
   customGreeting: 'أهلاً بك في كنز اليمن، كيف أخدمك اليوم؟',
   personas: DEFAULT_AI_PERSONAS.map((p) => ({ ...p, pitch: 1.0, speechRate: 1.08 })),
-  speechEngine: 'auto_hybrid',
+  speechEngine: 'gemini_preferred',
+  primarySpeechEngine: 'gemini',
+  speechEngineOrder: ['gemini', 'azure', 'piper', 'browser'],
   defaultPitch: 1.0,
   defaultRate: 1.08,
 };
+
+export const DEFAULT_SPEECH_ENGINE_ORDER: Array<'azure' | 'gemini' | 'piper' | 'browser'> = [
+  'gemini',
+  'azure',
+  'piper',
+  'browser',
+];
+
+export function sanitizeSpeechEngineOrder(
+  incoming?: unknown,
+  fallbackEngine?: VoiceSpeechEngine
+): Array<'azure' | 'gemini' | 'piper' | 'browser'> {
+  const result: Array<'azure' | 'gemini' | 'piper' | 'browser'> = [];
+  if (Array.isArray(incoming)) {
+    for (const item of incoming) {
+      if (
+        (item === 'azure' || item === 'gemini' || item === 'piper' || item === 'browser') &&
+        !result.includes(item)
+      ) {
+        result.push(item);
+      }
+    }
+  }
+
+  if (result.length === 0) {
+    if (fallbackEngine === 'auto_hybrid') {
+      return ['azure', 'gemini', 'piper', 'browser'];
+    }
+    if (fallbackEngine === 'piper_preferred') {
+      return ['piper', 'azure', 'gemini', 'browser'];
+    }
+    if (fallbackEngine === 'azure_preferred') {
+      return ['azure', 'piper', 'gemini', 'browser'];
+    }
+    return ['gemini', 'azure', 'piper', 'browser'];
+  }
+
+  const all: Array<'azure' | 'gemini' | 'piper' | 'browser'> = [
+    'gemini',
+    'azure',
+    'piper',
+    'browser',
+  ];
+  for (const item of all) {
+    if (!result.includes(item)) {
+      result.push(item);
+    }
+  }
+
+  return result;
+}
+
+export function inferSpeechEngineMode(
+  order: Array<'azure' | 'gemini' | 'piper' | 'browser'>
+): VoiceSpeechEngine {
+  const [first, second] = order;
+  if (first === 'azure' && second === 'gemini') return 'auto_hybrid';
+  if (first === 'azure' && second === 'piper') return 'azure_preferred';
+  if (first === 'gemini' && second === 'azure') return 'gemini_preferred';
+  if (first === 'piper') return 'piper_preferred';
+  return 'custom_order';
+}
+
+export function resolveSpeechEngineOrder(
+  settings?: Partial<AiAssistantSettings> | null
+): Array<'azure' | 'gemini' | 'piper'> {
+  const fullOrder = sanitizeSpeechEngineOrder(
+    settings?.speechEngineOrder,
+    settings?.speechEngine
+  );
+  return fullOrder.filter(
+    (e): e is 'azure' | 'gemini' | 'piper' => e === 'azure' || e === 'gemini' || e === 'piper'
+  );
+}
 
 const VALID_VOICES = new Set<GeminiPrebuiltVoiceName>([
   'Puck',
@@ -819,12 +896,30 @@ export function repairAndUpgradeAiAssistantSettings(
           : activePersona.greetingText;
       })(),
       personas: repairedList,
-      speechEngine:
-        raw?.speechEngine === 'native_neural' ||
-        raw?.speechEngine === 'dsp_acoustic' ||
-        raw?.speechEngine === 'lahgtna_omnivoice'
-          ? raw.speechEngine
-          : 'auto_hybrid',
+      speechEngine: (() => {
+        const val = raw?.speechEngine;
+        if (
+          val === 'auto_hybrid' ||
+          val === 'azure_preferred' ||
+          val === 'gemini_preferred' ||
+          val === 'piper_preferred' ||
+          val === 'custom_order' ||
+          val === 'native_neural' ||
+          val === 'dsp_acoustic' ||
+          val === 'lahgtna_omnivoice'
+        ) {
+          return val;
+        }
+        return 'gemini_preferred';
+      })(),
+      primarySpeechEngine:
+        raw?.primarySpeechEngine === 'azure' ||
+        raw?.primarySpeechEngine === 'gemini' ||
+        raw?.primarySpeechEngine === 'piper' ||
+        raw?.primarySpeechEngine === 'browser'
+          ? raw.primarySpeechEngine
+          : (raw?.speechEngineOrder?.[0] as any) || 'gemini',
+      speechEngineOrder: sanitizeSpeechEngineOrder(raw?.speechEngineOrder, raw?.speechEngine),
       defaultPitch: resolvedPitch,
       defaultRate: resolvedRate,
       proactiveConfig: sanitizeProactiveConfig(raw?.proactiveConfig),
@@ -885,12 +980,30 @@ export function mergeAiAssistantSettings(
       sanitizeAiPromptText(raw?.customGreeting, 240) ||
       activePersona.greetingText,
     personas,
-    speechEngine:
-      raw?.speechEngine === 'native_neural' ||
-      raw?.speechEngine === 'dsp_acoustic' ||
-      raw?.speechEngine === 'lahgtna_omnivoice'
-        ? raw.speechEngine
-        : 'auto_hybrid',
+    speechEngine: (() => {
+      const val = raw?.speechEngine;
+      if (
+        val === 'auto_hybrid' ||
+        val === 'azure_preferred' ||
+        val === 'gemini_preferred' ||
+        val === 'piper_preferred' ||
+        val === 'custom_order' ||
+        val === 'native_neural' ||
+        val === 'dsp_acoustic' ||
+        val === 'lahgtna_omnivoice'
+      ) {
+        return val;
+      }
+      return 'gemini_preferred';
+    })(),
+    primarySpeechEngine:
+      raw?.primarySpeechEngine === 'azure' ||
+      raw?.primarySpeechEngine === 'gemini' ||
+      raw?.primarySpeechEngine === 'piper' ||
+      raw?.primarySpeechEngine === 'browser'
+        ? raw.primarySpeechEngine
+        : (raw?.speechEngineOrder?.[0] as any) || 'gemini',
+    speechEngineOrder: sanitizeSpeechEngineOrder(raw?.speechEngineOrder, raw?.speechEngine),
     defaultPitch:
       typeof raw?.defaultPitch === 'number' && Number.isFinite(raw.defaultPitch)
         ? Math.min(1.4, Math.max(0.6, Number(raw.defaultPitch.toFixed(2))))

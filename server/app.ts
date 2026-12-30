@@ -2038,23 +2038,39 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
       try {
         const rawBuf = Buffer.from(serialized, 'utf-8');
         if (supportsBr) {
-          const compressed = zlib.brotliCompressSync(rawBuf, {
-            params: {
-              [zlib.constants.BROTLI_PARAM_QUALITY]: 4,
+          zlib.brotliCompress(
+            rawBuf,
+            {
+              params: {
+                [zlib.constants.BROTLI_PARAM_QUALITY]: 3,
+              },
             },
-          });
-          res.setHeader('Content-Type', 'application/json; charset=utf-8');
-          res.setHeader('Content-Encoding', 'br');
-          res.setHeader('Vary', 'Accept-Encoding');
-          return res.send(compressed);
+            (err, compressed) => {
+              if (res.headersSent) return;
+              if (err || !compressed || compressed.length >= rawBuf.length) {
+                origJson(body);
+                return;
+              }
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Content-Encoding', 'br');
+              res.setHeader('Vary', 'Accept-Encoding');
+              res.send(compressed);
+            }
+          );
+          return res;
         }
-        const compressed = zlib.gzipSync(rawBuf, {
-          level: 6,
+        zlib.gzip(rawBuf, { level: 4 }, (err, compressed) => {
+          if (res.headersSent) return;
+          if (err || !compressed || compressed.length >= rawBuf.length) {
+            origJson(body);
+            return;
+          }
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.send(compressed);
         });
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Vary', 'Accept-Encoding');
-        return res.send(compressed);
+        return res;
       } catch {
         return origJson(body);
       }
@@ -2079,7 +2095,10 @@ export function createPlatformApp(options: CreatePlatformAppOptions = {}) {
   // (bypass Vite dev module requests like ?import / ?url / ?raw / ?inline so vite.middlewares handles them)
   const staticAssetsImagesDir = path.resolve(process.cwd(), 'src', 'assets', 'images');
   if (fs.existsSync(staticAssetsImagesDir)) {
-    const staticAssetsMiddleware = express.static(staticAssetsImagesDir, { maxAge: '7d' });
+    const staticAssetsMiddleware = express.static(staticAssetsImagesDir, {
+      maxAge: '30d',
+      immutable: true,
+    });
     app.use('/src/assets/images', (req, res, next) => {
       if (
         process.env.NODE_ENV !== 'production' &&
