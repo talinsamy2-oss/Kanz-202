@@ -63,6 +63,7 @@ import { hydrateItemCategories } from '../src/utils/categoryEngine';
 import { normalizeBarcode, upsertBarcodeCatalogItem } from '../src/utils/catalogBarcode';
 import { getDefaultPermissionsForRole } from '../src/utils/permissions';
 import { sanitizeWhatsAppGroupUrl } from '../src/utils/whatsappCatalogImport';
+import { isValidStoreSectorId } from '../src/utils/accountingSectors';
 import { hashPassword, validateStrongPassword } from './security';
 import { externalizeMediaFieldToDisk } from './externalDbMediaGuard';
 
@@ -532,6 +533,12 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
             businessSettings.whatsappGroupInviteUrl !== undefined
               ? sanitizeWhatsAppGroupUrl(businessSettings.whatsappGroupInviteUrl)
               : curr.whatsappGroupInviteUrl,
+          businessSector:
+            businessSettings.businessSector !== undefined
+              ? isValidStoreSectorId(businessSettings.businessSector)
+                ? businessSettings.businessSector
+                : curr.businessSector
+              : curr.businessSector,
         };
       }
 
@@ -1797,7 +1804,13 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           qty?: number;
           unitPrice?: number;
           discount?: number;
+          expiryDate?: string;
         };
+        const cleanExpiry =
+          typeof rawItem.expiryDate === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(rawItem.expiryDate.trim())
+            ? rawItem.expiryDate.trim()
+            : undefined;
 
         if (rawItem.isCustomItem) {
           const customTitle = (rawItem.title || '').trim();
@@ -1815,7 +1828,13 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
             });
             return;
           }
-          const cleanQty = Math.round(parsedCustomQty);
+          const cleanQty = Math.round(parsedCustomQty * 1000) / 1000;
+          if (cleanQty <= 0) {
+            res.status(400).json({
+              error: `الكمية يجب أن تكون أكبر من صفر في السطر رقم ${idx + 1}.`,
+            });
+            return;
+          }
           const cleanUnitPrice = Math.round(Number(rawItem.unitPrice));
           if (!customTitle || !Number.isFinite(cleanUnitPrice) || cleanUnitPrice < 0 || cleanUnitPrice > 100_000_000) {
             res.status(400).json({
@@ -1833,6 +1852,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
             qty: cleanQty,
             unitPrice: cleanUnitPrice,
             discount: Math.round(parsedCustomDiscount),
+            ...(cleanExpiry ? { expiryDate: cleanExpiry } : {}),
           });
           continue;
         }
@@ -1860,16 +1880,26 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           });
           return;
         }
-        const cleanQty = Math.round(parsedQty);
+        const cleanQty = Math.round(parsedQty * 1000) / 1000;
+        if (cleanQty <= 0) {
+          res.status(400).json({
+            error: `الكمية يجب أن تكون أكبر من صفر للصنف (${product.title}).`,
+          });
+          return;
+        }
         const unitInfo = resolveProductUnit(product, rawItem.unitName);
-        const baseQty = cleanQty * unitInfo.factorToBase;
+        const baseQty = Math.round(cleanQty * unitInfo.factorToBase * 1000) / 1000;
 
-        // Server is source of truth for catalog sale unit prices (purchase/custom allow explicit price)
-        const serverUnitPrice =
-          invoiceType === 'purchase'
-            ? typeof rawItem.unitPrice === 'number' && Number.isFinite(rawItem.unitPrice) && rawItem.unitPrice >= 0 && rawItem.unitPrice <= 100_000_000
-              ? Math.round(rawItem.unitPrice)
-              : unitInfo.purchasePrice || unitInfo.salePrice
+        // Allow store staff to pass a negotiated sale price or purchase cost (validated bounds)
+        const hasValidPriceOverride =
+          typeof rawItem.unitPrice === 'number' &&
+          Number.isFinite(rawItem.unitPrice) &&
+          rawItem.unitPrice >= 0 &&
+          rawItem.unitPrice <= 100_000_000;
+        const serverUnitPrice = hasValidPriceOverride
+          ? Math.round(rawItem.unitPrice as number)
+          : invoiceType === 'purchase'
+            ? unitInfo.purchasePrice || unitInfo.salePrice
             : unitInfo.salePrice;
 
         if (
@@ -1878,10 +1908,11 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           !product.isService
         ) {
           const prevDelta = simulatedStockDelta.get(product.id) || 0;
-          const projected = Math.round(product.stockQty ?? 0) + prevDelta - baseQty;
+          const currentStock = Math.round((product.stockQty ?? 0) * 1000) / 1000;
+          const projected = Math.round((currentStock + prevDelta - baseQty) * 1000) / 1000;
           if (projected < 0 && !allowNeg) {
             res.status(409).json({
-              error: `الكمية المطلوبة من (${product.title}) غير متوفرة في المخزون (المتاح: ${Math.round(product.stockQty ?? 0)} ${product.baseUnit || product.unitLabel}).`,
+              error: `الكمية المطلوبة من (${product.title}) غير متوفرة في المخزون (المتاح: ${currentStock} ${product.baseUnit || product.unitLabel}).`,
             });
             return;
           }
@@ -1898,6 +1929,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           qty: cleanQty,
           unitPrice: serverUnitPrice,
           discount: Math.max(0, Math.round(Number(rawItem.discount) || 0)),
+          ...(cleanExpiry ? { expiryDate: cleanExpiry } : {}),
         });
         if (product.trackInventory !== false && !product.isService) {
           stockStaging.push({

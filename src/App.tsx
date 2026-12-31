@@ -3134,6 +3134,7 @@ export default function App() {
                   setSelectedOrderId(orderId);
                   setActiveSection('tracking');
                 }}
+                onNavigateSection={setActiveSection}
                 activeCurrency={activeCurrency}
                 onChangeCurrency={handleChangeCurrency}
               />
@@ -3268,6 +3269,7 @@ export default function App() {
                 onFetchOtpQueue={handleFetchOtpQueue}
                 onAcknowledgeDocument={handleAcknowledgeDocument}
                 directTransportRequests={state.directTransportRequests}
+                transportBids={state.transportBids}
                 harajListings={state.harajListings}
                 harajReports={state.harajReports}
                 onModerateHarajReport={handleModerateHarajReport}

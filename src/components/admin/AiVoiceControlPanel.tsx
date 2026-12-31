@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Cpu,
+  ExternalLink,
   Layers,
   Play,
   RefreshCw,
@@ -654,6 +655,28 @@ export const AiVoiceControlPanel: React.FC<AiVoiceControlPanelProps> = ({
               <p className="text-[10px] text-[#4B5563] mt-1.5">
                 أعلى أولوية عند التوفر · لا يُستبدل بوصف «يمني» لمحركات أخرى
               </p>
+              {!health?.azureSpeechAvailable && (
+                <div className="mt-2.5 pt-2 border-t border-[#E2DFD7] flex flex-wrap gap-1.5">
+                  <a
+                    href="https://azure.microsoft.com/en-us/free/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-[#D1D5DB] hover:border-[#0078D4] hover:text-[#0078D4] px-2 py-1 text-[10px] font-bold text-[#121619] transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    تسجيل مجاني في Azure
+                  </a>
+                  <a
+                    href="https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#0078D4] hover:bg-[#005A9E] px-2 py-1 text-[10px] font-bold text-white transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    جلب المفتاح والمنطقة
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* Gemini */}

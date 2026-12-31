@@ -15,9 +15,11 @@ import {
   Award,
   WifiOff,
   XCircle,
+  ArrowLeft,
 } from 'lucide-react';
 import { ExpressiveMascot } from './common/ExpressiveMascot';
 import { CharacterDialogueBanner } from './common/CharacterDialogueBanner';
+import { Portal3DVisual } from './common/Portal3DVisual';
 import type {
   CommissionConfig,
   DirectTransportRequest,
@@ -25,6 +27,7 @@ import type {
   DriverWallet,
   OrderStatus,
   PlatformOrder,
+  PlatformSectionId,
   PlatformUser,
   TransportDriverBid,
   TransportScope,
@@ -155,6 +158,7 @@ interface DriverPortalViewProps {
       vehicleLabel?: string;
     }
   ) => Promise<void>;
+  onNavigateSection?: (section: PlatformSectionId) => void;
   activeCurrency?: SupportedCurrencyCode;
   onChangeCurrency?: (currency: SupportedCurrencyCode) => void;
 }
@@ -215,6 +219,7 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
   transportBids = [],
   onAcceptDirectTransport,
   onSubmitTransportBid,
+  onNavigateSection,
 }) => {
   const drivers = useMemo(
     () => users.filter((u) => u.role === 'driver'),
@@ -980,96 +985,211 @@ export const DriverPortalView: React.FC<DriverPortalViewProps> = ({
   return (
     <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8 space-y-6">
       <CharacterDialogueBanner section="driver" />
-      {/* Driver Header & Duty Control — Kanz signature */}
-      <div className="bg-[#121619] text-white rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 border border-white/10 shadow-[0_12px_32px_rgba(18,22,25,0.2)]">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#D4A459]/15 text-[#F0D78C] border border-[#D4A459]/30">
-                بوابة الكابتن
-              </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-200 border border-emerald-400/25">
-                عمولة {config.driverDeliveryCommissionPercent}%
-              </span>
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/10 text-slate-200 border border-white/15">
-                تتبع حي
-              </span>
+      {/* Driver Header & Duty Control — Animated 3D Split Hero */}
+      <div className="bg-[#121619] text-white rounded-2xl p-5 sm:p-6 border border-white/10 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="lg:col-span-7 space-y-4 min-w-0">
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-[#F0D78C]">
+              بوابة الكابتن والتوصيل · عمولة المنصة{' '}
+              <span className="font-mono-num">{config.driverDeliveryCommissionPercent}%</span>{' '}
+              · تتبع GPS حي
             </div>
             <h1 className="text-xl sm:text-2xl font-bold font-display">
-              شاشة قبول الطلبات وتحويل العمولات
+              لوحة قبول طلبات التوصيل والنقل المباشر
             </h1>
             <p className="text-xs sm:text-sm text-[#CBD5E1] leading-relaxed">
-              حول مستحقات التطبيق لحساب ضمان جيب/ون كاش رقم{' '}
-              <span className="font-mono-num text-white">
+              اقبل طلبات المتاجر أو رحلات النقل المباشر من مكان واحد، وورّد المستحقات لحساب ضمان جيب/ون كاش رقم{' '}
+              <span className="font-mono-num text-white font-semibold">
                 {config.platformJaibAccount || '770338281'}
               </span>
             </p>
           </div>
-        </div>
 
-        {activeDriver && (
-          <div className="flex flex-wrap items-center gap-4 bg-white/5 border border-white/10 p-4 rounded-xl">
-            <div>
-              {!isDriverAccount ? (
-                <>
-                  <label htmlFor="driver-switcher" className="sr-only">
-                    اختيار حساب الكابتن
-                  </label>
-                  <select
-                    id="driver-switcher"
-                    value={activeDriver.id}
-                    onChange={(e) => setSelectedDriverId(e.target.value)}
-                    className="px-3 py-2 min-h-[44px] text-sm bg-[#1B2126] text-white border border-white/15 rounded-lg"
-                  >
-                    {drivers.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.governorate})
-                      </option>
-                    ))}
-                  </select>
-                </>
-              ) : (
-                <div className="text-sm font-bold text-white">
-                  {activeDriver.name} ({activeDriver.governorate})
+          {activeDriver && (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-white/[0.06] border border-white/10 p-3.5 rounded-xl">
+              <div className="min-w-0">
+                {!isDriverAccount ? (
+                  <>
+                    <label htmlFor="driver-switcher" className="sr-only">
+                      اختيار حساب الكابتن
+                    </label>
+                    <select
+                      id="driver-switcher"
+                      value={activeDriver.id}
+                      onChange={(e) => setSelectedDriverId(e.target.value)}
+                      className="px-3 py-2 min-h-[42px] text-sm bg-[#1B2126] text-white border border-white/15 rounded-lg"
+                    >
+                      {drivers.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.governorate})
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <div className="text-sm font-bold text-white">
+                    {activeDriver.name} ({activeDriver.governorate})
+                  </div>
+                )}
+                <div className="text-xs text-[#94A3B8] mt-1 font-mono-num tabular-nums">
+                  رصيد المحفظة: <strong className="text-white">{formatYER(activeDriver.walletBalance)}</strong> ·{' '}
+                  {activeDriver.vehicleType || 'مركبة توصيل'}
                 </div>
-              )}
-              <div className="text-xs text-[#94A3B8] mt-1 font-mono-num">
-                رصيد المحفظة: {formatYER(activeDriver.walletBalance)} ·{' '}
-                {activeDriver.vehicleType || 'مركبة توصيل'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onToggleOnline(activeDriver.id, !activeDriver.isOnline)
+                  }
+                  className={`px-4 py-2 min-h-[42px] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    activeDriver.isOnline
+                      ? 'bg-[#0E7C5B] text-white hover:bg-[#0B6449]'
+                      : 'bg-white/10 text-[#CBD5E1] hover:bg-white/20'
+                  }`}
+                >
+                  {activeDriver.isOnline
+                    ? 'متاح لاستقبال الطلبات ✓'
+                    : 'غير متصل (تفعيل العمل)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVehicleInput(activeDriver.vehicleType || '');
+                    setWalletNumInput(activeDriver.walletNumber || '');
+                    setDriverTab('earnings');
+                  }}
+                  aria-label="تعديل بيانات السائق والسحب"
+                  className="min-w-[42px] min-h-[42px] flex items-center justify-center bg-white/10 rounded-lg hover:bg-white/20 cursor-pointer"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                {onNavigateSection && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection('transport')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg bg-[#D4A459]/15 border border-[#D4A459]/35 text-[#F0D78C] hover:bg-[#D4A459]/25 text-xs font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    <span>بوابة النقل المباشر</span>
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             </div>
+          )}
+        </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onToggleOnline(activeDriver.id, !activeDriver.isOnline)
-                }
-                className={`px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeDriver.isOnline
-                    ? 'bg-[#0E7C5B] text-white'
-                    : 'bg-white/10 text-[#CBD5E1] hover:bg-white/20'
-                }`}
-              >
-                {activeDriver.isOnline
-                  ? 'متاح لاستقبال الطلبات ✓'
-                  : 'غير متصل (تفعيل العمل)'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setVehicleInput(activeDriver.vehicleType || '');
-                  setWalletNumInput(activeDriver.walletNumber || '');
-                  setDriverTab('earnings');
-                }}
-                aria-label="تعديل بيانات السائق والسحب"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center bg-white/10 rounded-lg hover:bg-white/20 cursor-pointer"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
+        <div className="lg:col-span-5">
+          <Portal3DVisual
+            asset="driverHero"
+            alt="مركبة الكابتن ثلاثية الأبعاد مع مسار التتبع"
+            aspectClassName="aspect-[16/9]"
+            darkSurface
+            eager
+            floatVariant="primary"
+            showFloorGlow
+          />
+        </div>
+      </div>
+
+      {/* 3D Quick Mode Switcher — simplifies switching between Delivery, Direct Transport, and Active Trips */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <button
+          type="button"
+          onClick={() => setDriverTab('available')}
+          className={`text-right rounded-2xl border p-3.5 flex items-center gap-3.5 transition-colors cursor-pointer ${
+            driverTab === 'available'
+              ? 'bg-[#ECFDF5] border-[#0E7C5B]'
+              : 'bg-white border-[#E2DFD7] hover:border-[#0E7C5B]/60'
+          }`}
+        >
+          <div className="w-24 shrink-0">
+            <Portal3DVisual
+              asset="deliveryBox"
+              alt="توصيل طلبات المتاجر والطرود"
+              aspectClassName="aspect-[4/3]"
+              floatVariant="primary"
+              interactiveTilt={false}
+              showFloorGlow={false}
+            />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-xs font-bold text-[#0E7C5B]">
+              توصيل المتاجر والطرود
+            </div>
+            <div className="text-xl font-bold font-mono-num tabular-nums text-[#121619]">
+              {availablePool.length}
+            </div>
+            <div className="text-[11px] text-[#4B5563]">
+              طلبات متاحة للقبول الفوري
             </div>
           </div>
-        )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDriverTab('direct_transport')}
+          className={`text-right rounded-2xl border p-3.5 flex items-center gap-3.5 transition-colors cursor-pointer ${
+            driverTab === 'direct_transport'
+              ? 'bg-[#FDF8EE] border-[#D4A459]'
+              : 'bg-white border-[#E2DFD7] hover:border-[#D4A459]'
+          }`}
+        >
+          <div className="w-24 shrink-0">
+            <Portal3DVisual
+              asset="transportPassenger"
+              alt="رحلات النقل المباشر والركاب"
+              aspectClassName="aspect-[4/3]"
+              floatVariant="alt"
+              interactiveTilt={false}
+              showFloorGlow={false}
+            />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-xs font-bold text-[#9A6F22]">
+              النقل المباشر والشحن
+            </div>
+            <div className="text-xl font-bold font-mono-num tabular-nums text-[#121619]">
+              {openDirectRequests.length}
+            </div>
+            <div className="text-[11px] text-[#4B5563]">
+              ركاب وبضائع (فوري / مزايدة)
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setDriverTab('active')}
+          className={`text-right rounded-2xl border p-3.5 flex items-center gap-3.5 transition-colors cursor-pointer ${
+            driverTab === 'active'
+              ? 'bg-[#ECFDF5] border-[#0E7C5B]'
+              : 'bg-white border-[#E2DFD7] hover:border-[#0E7C5B]/60'
+          }`}
+        >
+          <div className="w-24 shrink-0">
+            <Portal3DVisual
+              asset="expressMoto"
+              alt="الرحلات الجارية وسجل التسليم"
+              aspectClassName="aspect-[4/3]"
+              floatVariant="primary"
+              interactiveTilt={false}
+              showFloorGlow={false}
+            />
+          </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-xs font-bold text-[#0E7C5B]">
+              رحلاتي الجارية الآن
+            </div>
+            <div className="text-xl font-bold font-mono-num tabular-nums text-[#121619]">
+              {myDeliveries.filter((o) => o.status !== 'delivered').length}
+            </div>
+            <div className="text-[11px] text-[#4B5563] font-mono-num">
+              مكتمل: {myDeliveries.filter((o) => o.status === 'delivered').length}
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* Dedicated Driver KPI Strip */}

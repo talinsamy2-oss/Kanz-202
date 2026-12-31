@@ -513,6 +513,16 @@ export interface StoreVendor {
   wholesaleSeq?: number;
 }
 
+export type StoreBusinessSectorId =
+  | 'general_retail'
+  | 'restaurant_cafe'
+  | 'produce_grocery'
+  | 'clothing_fashion'
+  | 'electronics_mobile'
+  | 'pharmacy_beauty'
+  | 'wholesale_distribution'
+  | 'services_workshop';
+
 export interface StoreBusinessSettings {
   allowNegativeStock: boolean;
   taxRateBps: number;
@@ -524,6 +534,7 @@ export interface StoreBusinessSettings {
   wholesaleEnabled: boolean;
   whatsappGroupName?: string;
   whatsappGroupInviteUrl?: string;
+  businessSector?: StoreBusinessSectorId;
 }
 
 export interface ProductUnitConversion {
@@ -1442,6 +1453,7 @@ export interface BusinessInvoiceItem {
   unitPrice: number;
   discount: number;
   lineTotal: number;
+  expiryDate?: string;
 }
 
 export interface BusinessInvoicePayment {

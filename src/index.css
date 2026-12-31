@@ -813,3 +813,70 @@ html.kanz-easy-mode :focus-visible {
   height: 1px;
   background: linear-gradient(90deg, transparent, #d1cec5 20%, #d1cec5 80%, transparent);
 }
+
+/* ─── Animated 3D Portal Stages (compositor-only, respects reduced-motion & lite-mode) ─── */
+@keyframes kanz3dFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotateX(1.2deg) rotateY(-1.4deg);
+  }
+}
+
+@keyframes kanz3dTiltAlt {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotateX(-1deg) rotateY(1.6deg);
+  }
+}
+
+@keyframes kanz3dShadowBreath {
+  0%, 100% {
+    transform: scaleX(1) scaleY(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: scaleX(0.9) scaleY(0.88);
+    opacity: 0.16;
+  }
+}
+
+.kanz-3d-stage {
+  perspective: 1100px;
+  transform-style: preserve-3d;
+}
+
+.kanz-3d-float {
+  animation: kanz3dFloat 5.2s ease-in-out infinite;
+  will-change: transform;
+  transform-style: preserve-3d;
+}
+
+.kanz-3d-float-alt {
+  animation: kanz3dTiltAlt 5.8s ease-in-out infinite;
+  will-change: transform;
+  transform-style: preserve-3d;
+}
+
+.kanz-3d-shadow {
+  animation: kanz3dShadowBreath 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.kanz-lite-mode .kanz-3d-float,
+.kanz-lite-mode .kanz-3d-float-alt,
+.kanz-lite-mode .kanz-3d-shadow {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kanz-3d-float,
+  .kanz-3d-float-alt,
+  .kanz-3d-shadow {
+    animation: none !important;
+  }
+}
+
