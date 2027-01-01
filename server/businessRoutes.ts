@@ -1739,6 +1739,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           unitName?: string;
           qty: number;
           unitPrice?: number;
+          allowPriceOverride?: boolean;
           discount?: number;
         }[];
         invoiceDiscount?: number;
@@ -1803,6 +1804,7 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
           unitName?: string;
           qty?: number;
           unitPrice?: number;
+          allowPriceOverride?: boolean;
           discount?: number;
           expiryDate?: string;
         };
@@ -1890,17 +1892,29 @@ export function registerBusinessRoutes(deps: BusinessRouteDeps) {
         const unitInfo = resolveProductUnit(product, rawItem.unitName);
         const baseQty = Math.round(cleanQty * unitInfo.factorToBase * 1000) / 1000;
 
-        // Allow store staff to pass a negotiated sale price or purchase cost (validated bounds)
-        const hasValidPriceOverride =
+        // Server-authoritative pricing:
+        // - Purchase invoices accept validated supplier unit cost.
+        // - Sales invoices enforce catalog unitInfo.salePrice by default to prevent
+        //   client price tampering; explicit negotiated override requires
+        //   allowPriceOverride === true and owner/manager/accountant role.
+        const hasValidPriceInput =
           typeof rawItem.unitPrice === 'number' &&
           Number.isFinite(rawItem.unitPrice) &&
           rawItem.unitPrice >= 0 &&
           rawItem.unitPrice <= 100_000_000;
-        const serverUnitPrice = hasValidPriceOverride
-          ? Math.round(rawItem.unitPrice as number)
-          : invoiceType === 'purchase'
-            ? unitInfo.purchasePrice || unitInfo.salePrice
-            : unitInfo.salePrice;
+        const canOverrideSalePrice =
+          rawItem.allowPriceOverride === true &&
+          (storeRole === 'owner' ||
+            storeRole === 'manager' ||
+            storeRole === 'accountant');
+        const serverUnitPrice =
+          invoiceType === 'purchase'
+            ? hasValidPriceInput
+              ? Math.round(rawItem.unitPrice as number)
+              : unitInfo.purchasePrice || unitInfo.salePrice
+            : hasValidPriceInput && canOverrideSalePrice
+              ? Math.round(rawItem.unitPrice as number)
+              : unitInfo.salePrice;
 
         if (
           invoiceType === 'sale' &&

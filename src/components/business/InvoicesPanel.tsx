@@ -512,7 +512,10 @@ export const InvoicesPanel: React.FC<InvoicesPanelProps> = ({
               unitName: l.unitName,
               qty: normalizeInvoiceQty(l.qty, 1),
               ...(l.unitPriceOverride !== undefined
-                ? { unitPrice: Math.max(0, Math.round(l.unitPriceOverride)) }
+                ? {
+                    unitPrice: Math.max(0, Math.round(l.unitPriceOverride)),
+                    allowPriceOverride: true,
+                  }
                 : {}),
               discount: Math.max(0, Math.round(Number(l.discount) || 0)),
               ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),

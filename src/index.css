@@ -418,7 +418,7 @@ html.kanz-lite-mode .kanz-lite-hide-media {
   bottom: var(--kanz-float-bottom-mobile, 76px);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .kanz-float-positioned {
     bottom: var(--kanz-float-bottom-desktop, 20px);
   }

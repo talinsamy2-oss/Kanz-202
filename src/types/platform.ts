@@ -192,6 +192,8 @@ export type NotificationSection =
   | 'real_estate'
   | 'transport'
   | 'tracking'
+  | 'healthcare'
+  | 'doctor'
   | 'merchant'
   | 'craftsman'
   | 'driver'
@@ -206,9 +208,12 @@ export type NotificationEventType =
   | 'haraj_activity'
   | 'real_estate_activity'
   | 'transport_activity'
+  | 'healthcare_activity'
   | 'craft_quotes'
   | 'chat_message'
   | 'system_alert';
+
+export type NotificationPriority = 'normal' | 'high' | 'urgent';
 
 export interface FollowedNotificationTarget {
   targetType: 'store' | 'product';
@@ -223,6 +228,10 @@ export interface UserNotificationPreferences {
   enabled: boolean;
   mobilePushEnabled: boolean;
   soundEnabled: boolean;
+  voiceReadoutEnabled?: boolean;
+  voiceReadoutUrgentOnly?: boolean;
+  voiceReadoutRate?: number;
+  schemaVersion?: number;
   enabledSections: NotificationSection[];
   enabledEventTypes: NotificationEventType[];
   followedStores: FollowedNotificationTarget[];
@@ -237,6 +246,7 @@ export interface RealtimeNotification {
   body: string;
   section?: NotificationSection;
   eventType?: NotificationEventType;
+  priority?: NotificationPriority;
   kind:
     | 'order'
     | 'order:created'
@@ -264,6 +274,11 @@ export interface RealtimeNotification {
     | 'real_estate'
     | 'real_estate:created'
     | 'real_estate:approved'
+    | 'healthcare'
+    | 'healthcare:appointment'
+    | 'healthcare:call'
+    | 'healthcare:payment'
+    | 'healthcare_call'
     | 'craftsman'
     | 'craft:quote'
     | 'business';
@@ -275,6 +290,8 @@ export interface RealtimeNotification {
     | 'haraj'
     | 'real_estate'
     | 'transport'
+    | 'appointment'
+    | 'facility'
     | 'craft_quote'
     | 'offer'
     | 'system';

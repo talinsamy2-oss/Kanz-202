@@ -775,13 +775,24 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                     data-testid={cls.testId}
                     aria-pressed={isActive}
                     onClick={() => handleSelectClass(cls.id)}
-                    className={`py-3.5 px-2 text-center text-xs sm:text-sm font-bold transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
+                    className={`py-3.5 px-1 sm:px-2 text-center text-[11px] sm:text-sm font-bold transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
                       isActive
                         ? 'border-[#0E7C5B] text-[#0E7C5B] bg-white'
                         : 'border-transparent text-[#4B5563] hover:text-[#121619]'
                     }`}
                   >
-                    {cls.id === 'heavy' ? 'عفش وبضائع' : cls.id === 'passenger' ? 'ركاب' : cls.id === 'delivery' ? 'طرود' : 'دباب'}
+                    {cls.id === 'heavy' ? (
+                      <>
+                        <span className="sm:hidden">عفش</span>
+                        <span className="hidden sm:inline">عفش وبضائع</span>
+                      </>
+                    ) : cls.id === 'passenger' ? (
+                      'ركاب'
+                    ) : cls.id === 'delivery' ? (
+                      'طرود'
+                    ) : (
+                      'دباب'
+                    )}
                   </button>
                 );
               })}

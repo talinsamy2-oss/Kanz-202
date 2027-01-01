@@ -999,7 +999,7 @@ export const FinanceReportsPanel: React.FC<FinanceReportsPanelProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   {aging.receivableBuckets.map((b) => (
                     <div key={b.id} className="p-2.5 rounded-xl bg-white border border-[#E2DFD7]">
                       <div className="text-[11px] text-[#6B7280]">{b.label}</div>
@@ -1030,7 +1030,7 @@ export const FinanceReportsPanel: React.FC<FinanceReportsPanelProps> = ({
 
               <div className="p-4 rounded-2xl bg-[#FAF9F6] border border-[#E2DFD7] space-y-3">
                 <h4 className="text-sm font-bold text-[#121619]">أعمار مستحقات الموردين (علينا)</h4>
-                <div className="grid grid-cols-3 gap-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                   {aging.payableBuckets.map((b) => (
                     <div key={b.id} className="p-2.5 rounded-xl bg-white border border-[#E2DFD7]">
                       <div className="text-[11px] text-[#6B7280]">{b.label}</div>

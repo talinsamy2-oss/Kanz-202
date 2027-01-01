@@ -548,7 +548,7 @@ export const InvoiceDraftItemsView: React.FC<InvoiceDraftItemsViewProps> = ({
     <>
       <div
         data-testid="invoice-lines-table"
-        className="hidden md:block bg-white border border-[#E2DFD7] rounded-xl overflow-hidden"
+        className="hidden md:block bg-white border border-[#E2DFD7] rounded-xl overflow-x-auto"
       >
         <table className="w-full text-right text-xs">
           <thead className="bg-[#F4F2EC] text-[#4B5563] border-b border-[#E2DFD7] sticky top-0 z-10">

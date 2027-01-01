@@ -1,11 +1,25 @@
 import React, { useState } from 'react';
-import { Truck, Car, Package, Bike, Navigation } from 'lucide-react';
+import {
+  Truck,
+  Car,
+  Package,
+  Bike,
+  Navigation,
+  Gift,
+  Bell,
+  Sparkles,
+  PackageCheck,
+} from 'lucide-react';
 import portal3dDriverHero from '../../assets/images/portal_3d_driver_hero_1798746612455.jpg';
 import portal3dDeliveryBox from '../../assets/images/portal_3d_delivery_box_1798746614609.jpg';
 import portal3dTransportPassenger from '../../assets/images/portal_3d_transport_passenger_1798746615664.jpg';
 import portal3dTransportCargo from '../../assets/images/portal_3d_transport_cargo_1798746615499.jpg';
 import portal3dExpressMoto from '../../assets/images/portal_3d_express_moto_1798746614767.jpg';
 import portal3dAdminFleet from '../../assets/images/portal_3d_admin_fleet_1798746614836.jpg';
+import portal3dGiftHero from '../../assets/images/portal_3d_gift_hero_1798835466041.jpg';
+import portal3dGiftPending from '../../assets/images/portal_3d_gift_pending_1798835466857.jpg';
+import portal3dGiftPacking from '../../assets/images/portal_3d_gift_packing_clean_1798835499696.jpg';
+import portal3dGiftReady from '../../assets/images/portal_3d_gift_ready_1798835466163.jpg';
 
 export const PORTAL_3D_ASSETS = {
   driverHero: portal3dDriverHero,
@@ -14,6 +28,10 @@ export const PORTAL_3D_ASSETS = {
   transportCargo: portal3dTransportCargo,
   expressMoto: portal3dExpressMoto,
   adminFleet: portal3dAdminFleet,
+  giftHero: portal3dGiftHero,
+  giftPending: portal3dGiftPending,
+  giftPacking: portal3dGiftPacking,
+  giftReady: portal3dGiftReady,
 } as const;
 
 export type Portal3DAssetKey = keyof typeof PORTAL_3D_ASSETS;
@@ -23,6 +41,7 @@ interface Portal3DVisualProps {
   alt: string;
   aspectClassName?: string;
   className?: string;
+  roundedClassName?: string;
   floatVariant?: 'primary' | 'alt' | 'none';
   eager?: boolean;
   darkSurface?: boolean;
@@ -37,6 +56,10 @@ const FALLBACK_ICON: Record<Portal3DAssetKey, React.FC<{ className?: string }>> 
   transportCargo: Truck,
   expressMoto: Bike,
   adminFleet: Navigation,
+  giftHero: Gift,
+  giftPending: Bell,
+  giftPacking: Sparkles,
+  giftReady: PackageCheck,
 };
 
 export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
@@ -44,6 +67,7 @@ export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
   alt,
   aspectClassName = 'aspect-[16/9]',
   className = '',
+  roundedClassName = 'rounded-2xl',
   floatVariant = 'primary',
   eager = false,
   darkSurface = false,
@@ -86,7 +110,7 @@ export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
       onPointerLeave={handlePointerLeave}
     >
       <div
-        className={`relative w-full overflow-hidden rounded-2xl border ${aspectClassName} ${
+        className={`relative w-full overflow-hidden border ${roundedClassName} ${aspectClassName} ${
           darkSurface
             ? 'bg-[#121619] border-white/10'
             : 'bg-[#F7F6F2] border-[#E2DFD7]'
