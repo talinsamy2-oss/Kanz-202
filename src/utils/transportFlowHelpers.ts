@@ -245,3 +245,33 @@ export function countOpenRequestsByFilter(
   }
   return counts;
 }
+
+export type Vehicle3DAssetKey =
+  | 'vehicleMotorcycle'
+  | 'vehicleSedan'
+  | 'vehicleTaxi'
+  | 'vehicleSuv'
+  | 'vehicleVan'
+  | 'vehicleBus'
+  | 'vehicleLuxury'
+  | 'vehiclePickup'
+  | 'vehicleTruck';
+
+export const VEHICLE_3D_ASSET_MAP: Record<TransportVehicleType, Vehicle3DAssetKey> = {
+  motorcycle: 'vehicleMotorcycle',
+  sedan: 'vehicleSedan',
+  taxi: 'vehicleTaxi',
+  suv: 'vehicleSuv',
+  van: 'vehicleVan',
+  bus: 'vehicleBus',
+  luxury: 'vehicleLuxury',
+  pickup: 'vehiclePickup',
+  truck: 'vehicleTruck',
+};
+
+export function getVehicle3DAssetKey(
+  vehicleType: TransportVehicleType
+): Vehicle3DAssetKey {
+  return VEHICLE_3D_ASSET_MAP[vehicleType] || 'vehicleSedan';
+}
+

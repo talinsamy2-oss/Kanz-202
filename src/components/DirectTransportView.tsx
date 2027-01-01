@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Banknote,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -49,6 +50,7 @@ import {
   TRANSPORT_CLASSES,
   buildDefaultTransportTitle,
   countOpenRequestsByFilter,
+  getVehicle3DAssetKey,
   resolveClassFromVehicle,
   sortTransportBidsBestFirst,
   swapTransportRouteFields,
@@ -104,34 +106,22 @@ interface DirectTransportViewProps {
 }
 
 const CLASS_3D_ASSET: Record<TransportClassId, Portal3DAssetKey> = {
-  passenger: 'transportPassenger',
-  delivery: 'deliveryBox',
-  heavy: 'transportCargo',
-  express: 'expressMoto',
-};
-
-const VEHICLE_3D_ASSET: Record<TransportVehicleType, Portal3DAssetKey> = {
-  motorcycle: 'expressMoto',
-  sedan: 'transportPassenger',
-  taxi: 'transportPassenger',
-  suv: 'transportPassenger',
-  van: 'deliveryBox',
-  bus: 'transportPassenger',
-  luxury: 'transportPassenger',
-  pickup: 'transportCargo',
-  truck: 'transportCargo',
+  passenger: 'vehicleSuv',
+  delivery: 'vehicleVan',
+  heavy: 'vehiclePickup',
+  express: 'vehicleMotorcycle',
 };
 
 const SHORT_VEHICLE_LABELS: Record<TransportVehicleType, string> = {
-  motorcycle: 'دباب',
-  sedan: 'سيدان',
-  taxi: 'تكسي',
-  suv: 'جيب عائلي',
-  van: 'فان',
-  bus: 'باص',
-  luxury: 'VIP',
-  pickup: 'بيك أب',
-  truck: 'شاحنة',
+  motorcycle: 'دباب سريع',
+  sedan: 'سيدان شخصية',
+  taxi: 'تكسي أجرة',
+  suv: 'جيب عائلي 4×4',
+  van: 'فان / ميني باص',
+  bus: 'باص جماعي',
+  luxury: 'سيارة VIP',
+  pickup: 'بيك أب / شاص',
+  truck: 'شاحنة / دينا',
 };
 
 const PASSENGER_COUNTS = [
@@ -760,7 +750,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
             onSubmit={handleSubmit}
             className="lg:col-span-7 bg-white border border-[#E2DFD7] rounded-3xl overflow-hidden"
           >
-            {/* Clean underline service tabs */}
+            {/* Clean underline service tabs with mini vehicle thumbnails */}
             <div
               role="group"
               aria-label="نوع الخدمة"
@@ -775,39 +765,64 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                     data-testid={cls.testId}
                     aria-pressed={isActive}
                     onClick={() => handleSelectClass(cls.id)}
-                    className={`py-3.5 px-1 sm:px-2 text-center text-[11px] sm:text-sm font-bold transition-colors border-b-2 cursor-pointer whitespace-nowrap ${
+                    className={`py-3 px-1.5 sm:px-3 text-center transition-colors border-b-2 cursor-pointer flex items-center justify-center gap-2 ${
                       isActive
                         ? 'border-[#0E7C5B] text-[#0E7C5B] bg-white'
-                        : 'border-transparent text-[#4B5563] hover:text-[#121619]'
+                        : 'border-transparent text-[#4B5563] hover:text-[#121619] hover:bg-white/60'
                     }`}
                   >
-                    {cls.id === 'heavy' ? (
-                      <>
-                        <span className="sm:hidden">عفش</span>
-                        <span className="hidden sm:inline">عفش وبضائع</span>
-                      </>
-                    ) : cls.id === 'passenger' ? (
-                      'ركاب'
-                    ) : cls.id === 'delivery' ? (
-                      'طرود'
-                    ) : (
-                      'دباب'
-                    )}
+                    <div className="hidden md:block w-8 shrink-0">
+                      <Portal3DVisual
+                        asset={CLASS_3D_ASSET[cls.id]}
+                        alt={cls.titleAr}
+                        aspectClassName="aspect-[4/3]"
+                        roundedClassName="rounded-lg"
+                        imageClassName="scale-100"
+                        floatVariant="none"
+                        interactiveTilt={false}
+                        showFloorGlow={false}
+                      />
+                    </div>
+                    <div className="min-w-0 text-center md:text-right">
+                      <div className="text-[11px] sm:text-xs font-bold whitespace-nowrap">
+                        {cls.id === 'heavy' ? (
+                          <>
+                            <span className="sm:hidden">عفش وبضائع</span>
+                            <span className="hidden sm:inline">عفش وبضائع</span>
+                          </>
+                        ) : cls.id === 'passenger' ? (
+                          'ركاب'
+                        ) : cls.id === 'delivery' ? (
+                          'طرود'
+                        ) : (
+                          'دباب'
+                        )}
+                      </div>
+                      <div className="hidden md:block text-[10px] text-[#6B7280] font-normal truncate max-w-[115px]">
+                        {cls.id === 'passenger'
+                          ? 'سيدان · تاكسي · باص'
+                          : cls.id === 'delivery'
+                            ? 'فان · طرود سريعة'
+                            : cls.id === 'heavy'
+                              ? 'بيك أب · شاحنة'
+                              : 'توصيل فوري'}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
             </div>
 
             <div className="p-4 sm:p-6 space-y-5">
-              {/* Connected Route Block (Uber/Careem Style — Zero Double-Box Soup) */}
-              <div className="relative bg-[#F7F6F2] rounded-2xl p-3.5 sm:p-4 space-y-3">
+              {/* Connected Route Block */}
+              <div className="relative bg-[#F7F6F2] rounded-2xl p-3.5 sm:p-4 space-y-3 border border-[#E2DFD7]/80">
                 {/* Floating Swap Button */}
                 <button
                   type="button"
                   onClick={handleSwapRoute}
                   aria-label="عكس المسار"
                   title="عكس المسار"
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white border border-[#E2DFD7] hover:border-[#0E7C5B] flex items-center justify-center text-[#0E7C5B] transition-colors cursor-pointer"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-white border border-[#E2DFD7] hover:border-[#0E7C5B] flex items-center justify-center text-[#0E7C5B] shadow-xs transition-colors cursor-pointer"
                 >
                   <ArrowUpDown className="w-4 h-4" />
                 </button>
@@ -860,7 +875,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <select
                         aria-label="محافظة الانطلاق"
                         value={pickupGovernorate}
@@ -872,7 +887,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                               ?.districts[0] || ''
                           );
                         }}
-                        className="bg-transparent text-[#4B5563] font-medium focus:outline-none cursor-pointer"
+                        className="max-w-[140px] px-2 py-1 rounded-lg bg-white/85 border border-[#E2DFD7]/80 hover:border-[#0E7C5B]/50 text-[#121619] font-medium focus:outline-none focus:border-[#0E7C5B] cursor-pointer"
                       >
                         {activeGovs.map((gov) => (
                           <option key={gov.id} value={gov.name}>
@@ -880,12 +895,12 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                           </option>
                         ))}
                       </select>
-                      <span className="text-[#D1CEC5]">/</span>
+                      <span className="text-[#9CA3AF]">/</span>
                       <select
                         aria-label="مديرية الانطلاق"
                         value={pickupDistrict}
                         onChange={(e) => setPickupDistrict(e.target.value)}
-                        className="bg-transparent text-[#4B5563] font-medium focus:outline-none cursor-pointer"
+                        className="max-w-[140px] px-2 py-1 rounded-lg bg-white/85 border border-[#E2DFD7]/80 hover:border-[#0E7C5B]/50 text-[#4B5563] font-medium focus:outline-none focus:border-[#0E7C5B] cursor-pointer"
                       >
                         {pickupDistricts.map((d) => (
                           <option key={d} value={d}>
@@ -944,7 +959,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       <select
                         aria-label="محافظة الوجهة"
                         value={dropoffGovernorate}
@@ -956,7 +971,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                               ?.districts[0] || ''
                           );
                         }}
-                        className="bg-transparent text-[#4B5563] font-medium focus:outline-none cursor-pointer"
+                        className="max-w-[140px] px-2 py-1 rounded-lg bg-white/85 border border-[#E2DFD7]/80 hover:border-[#0E7C5B]/50 text-[#121619] font-medium focus:outline-none focus:border-[#0E7C5B] cursor-pointer"
                       >
                         {activeGovs.map((gov) => (
                           <option key={gov.id} value={gov.name}>
@@ -964,12 +979,12 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                           </option>
                         ))}
                       </select>
-                      <span className="text-[#D1CEC5]">/</span>
+                      <span className="text-[#9CA3AF]">/</span>
                       <select
                         aria-label="مديرية الوجهة"
                         value={dropoffDistrict}
                         onChange={(e) => setDropoffDistrict(e.target.value)}
-                        className="bg-transparent text-[#4B5563] font-medium focus:outline-none cursor-pointer"
+                        className="max-w-[140px] px-2 py-1 rounded-lg bg-white/85 border border-[#E2DFD7]/80 hover:border-[#0E7C5B]/50 text-[#4B5563] font-medium focus:outline-none focus:border-[#0E7C5B] cursor-pointer"
                       >
                         {dropoffDistricts.map((d) => (
                           <option key={d} value={d}>
@@ -979,6 +994,18 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                       </select>
                     </div>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2DFD7]/70 text-[11px] text-[#4B5563]">
+                  <span className="font-semibold text-[#121619]">
+                    نطاق المسار: {TRANSPORT_SCOPE_LABELS[estimate.scope]}
+                  </span>
+                  {(pickupCoords || dropoffCoords) && (
+                    <span className="font-mono-num text-[#0E7C5B]">
+                      {pickupCoords ? 'تم تثبيت نقطة الانطلاق GPS' : ''}{' '}
+                      {pickupCoords && dropoffCoords ? '· ' : ''}
+                      {dropoffCoords ? 'تم تثبيت الوجهة GPS' : ''}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -997,13 +1024,19 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                 </div>
               )}
 
-              {/* Clean Vehicle Selector Strip (with Live Prices) */}
+              {/* Expressive Vehicle Fleet Grid (All options visible with dedicated 3D visuals) */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#121619]">اختر المركبة</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span className="font-bold text-[#121619]">اختر نوع المركبة المناسبة</span>
+                    <span className="text-[#6B7280] text-[11px] mr-1.5">
+                      ({selectedClass.subtitleAr})
+                    </span>
+                  </div>
                   {transportType === 'passenger' && (
                     <div className="flex items-center gap-1 text-[11px] text-[#4B5563]">
                       <Users className="w-3.5 h-3.5 text-[#0E7C5B]" />
+                      <span>الركاب:</span>
                       {PASSENGER_COUNTS.map((item) => (
                         <button
                           key={item.cnt}
@@ -1027,40 +1060,95 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+                <div
+                  data-testid="transport-vehicle-grid"
+                  className={`grid gap-2.5 ${
+                    selectedClass.vehicles.length === 1
+                      ? 'grid-cols-1 sm:grid-cols-2'
+                      : selectedClass.vehicles.length === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-2 sm:grid-cols-3'
+                  }`}
+                >
                   {selectedClass.vehicles.map((vType) => {
                     const isSelected = vehicleType === vType;
+                    const priceVal =
+                      vehicleEstimates[vType] || estimate.estimatedTariff;
                     return (
                       <button
                         key={vType}
                         type="button"
+                        data-testid={`vehicle-card-${vType}`}
+                        aria-pressed={isSelected}
                         onClick={() => setVehicleType(vType)}
-                        className={`shrink-0 min-w-[116px] text-right rounded-2xl p-2 border transition-colors cursor-pointer ${
+                        className={`group relative text-right rounded-2xl p-2.5 border transition-all cursor-pointer flex flex-col ${
                           isSelected
-                            ? 'bg-[#ECFDF5] border-[#0E7C5B]'
-                            : 'bg-[#FCFBF8] border-[#E2DFD7] hover:border-[#0E7C5B]/50'
+                            ? 'bg-[#ECFDF5] border-[#0E7C5B] ring-1 ring-[#0E7C5B]/25'
+                            : 'bg-[#FCFBF8] border-[#E2DFD7] hover:border-[#0E7C5B]/55 hover:bg-white'
                         }`}
                       >
-                        <div className="w-full h-14 mb-1.5">
+                        <div className="relative w-full mb-2">
                           <Portal3DVisual
-                            asset={VEHICLE_3D_ASSET[vType]}
-                            alt={SHORT_VEHICLE_LABELS[vType]}
-                            aspectClassName="h-14 w-full"
+                            asset={getVehicle3DAssetKey(vType)}
+                            alt={TRANSPORT_VEHICLE_LABELS[vType]}
+                            aspectClassName="aspect-[4/3]"
+                            roundedClassName="rounded-xl"
+                            imageClassName="scale-100 group-hover:scale-[1.04] transition-transform duration-300"
                             floatVariant={isSelected ? 'primary' : 'none'}
                             interactiveTilt={false}
                             showFloorGlow={false}
                           />
+                          {isSelected && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-[#0E7C5B] text-white flex items-center justify-center shadow-xs"
+                            >
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
                         </div>
                         <div className="text-xs font-bold text-[#121619] truncate">
                           {SHORT_VEHICLE_LABELS[vType]}
                         </div>
-                        <div className="text-xs font-mono-num tabular-nums font-bold text-[#0E7C5B] mt-0.5">
-                          {formatYER(vehicleEstimates[vType] || estimate.estimatedTariff)}
+                        <div className="text-[10px] text-[#6B7280] truncate mt-0.5">
+                          {TRANSPORT_VEHICLE_DETAILS[vType].capacityHint}
+                        </div>
+                        <div className="text-xs font-mono-num tabular-nums font-bold text-[#0E7C5B] mt-1.5 pt-1.5 border-t border-[#E2DFD7]/70 flex items-center justify-between gap-1">
+                          <span>{formatYER(priceVal)}</span>
+                          <span className="text-[10px] font-sans font-normal text-[#4B5563]">
+                            {isSelected ? 'مختارة' : 'تقديري'}
+                          </span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
+              </div>
+
+              {/* Visible Pricing Mode Switcher */}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPricingMode('instant')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    pricingMode === 'instant'
+                      ? 'bg-[#121619] text-white border-[#121619]'
+                      : 'bg-[#FCFBF8] text-[#121619] border-[#E2DFD7] hover:border-[#0E7C5B]/50'
+                  }`}
+                >
+                  سعر فوري ثابت
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPricingMode('bidding')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    pricingMode === 'bidding'
+                      ? 'bg-[#121619] text-white border-[#121619]'
+                      : 'bg-[#FCFBF8] text-[#121619] border-[#E2DFD7] hover:border-[#0E7C5B]/50'
+                  }`}
+                >
+                  استقبال عروض السائقين
+                </button>
               </div>
 
               {/* Quiet Summary Row + Progressive Disclosure Toggle */}
@@ -1078,7 +1166,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                   </span>
                   <span className="text-[#D1CEC5]">·</span>
                   <span>
-                    {pricingMode === 'instant' ? 'سعر فوري' : 'عروض السائقين'}
+                    {pricingMode === 'instant' ? 'حجز بسعر فوري' : 'مفتوح لعروض الكباتن'}
                   </span>
                 </div>
 
@@ -1099,32 +1187,7 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
 
               {/* Progressive Disclosure Drawer (only shown when user opens it or required) */}
               {showMoreOptions && (
-                <div className="space-y-3.5 bg-[#FCFBF8] rounded-2xl p-4">
-                  {/* Pricing mode toggle */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPricingMode('instant')}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                        pricingMode === 'instant'
-                          ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
-                          : 'bg-white text-[#121619] border-[#E2DFD7]'
-                      }`}
-                    >
-                      سعر فوري ثابت
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPricingMode('bidding')}
-                      className={`py-2.5 px-3 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                        pricingMode === 'bidding'
-                          ? 'bg-[#0E7C5B] text-white border-[#0E7C5B]'
-                          : 'bg-white text-[#121619] border-[#E2DFD7]'
-                      }`}
-                    >
-                      استقبال عروض السائقين
-                    </button>
-                  </div>
+                <div className="space-y-3.5 bg-[#FCFBF8] rounded-2xl p-4 border border-[#E2DFD7]/70">
 
                   {/* Budget & Payment */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1331,11 +1394,12 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
           </form>
 
           {/* Calm Dark Obsidian 3D Preview Stage — Single Visual Anchor */}
-          <aside className="lg:col-span-5 bg-[#121619] text-white rounded-3xl p-5 sm:p-6 space-y-5">
+          <aside className="lg:col-span-5 lg:sticky lg:top-20 bg-[#121619] text-white rounded-3xl p-4 sm:p-5 space-y-4">
             <Portal3DVisual
-              asset={VEHICLE_3D_ASSET[vehicleType] || CLASS_3D_ASSET[selectedClassId]}
+              asset={getVehicle3DAssetKey(vehicleType) || CLASS_3D_ASSET[selectedClassId]}
               alt={TRANSPORT_VEHICLE_LABELS[vehicleType]}
-              aspectClassName="aspect-[16/10]"
+              aspectClassName="aspect-[4/3]"
+              imageClassName="scale-100"
               darkSurface
               eager
               floatVariant="primary"
@@ -1357,6 +1421,32 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
               <p className="text-xs text-[#CBD5E1] leading-relaxed">
                 {TRANSPORT_VEHICLE_DETAILS[vehicleType].bestFor}
               </p>
+            </div>
+
+            {/* Transparent Fare Breakdown Strip */}
+            <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between text-[#CBD5E1]">
+                <span>التعرفة الأساسية للمسار</span>
+                <span className="font-mono-num tabular-nums">
+                  {formatYER(estimate.baseRouteFee)}
+                </span>
+              </div>
+              {estimate.multiplier !== 1 && (
+                <div className="flex items-center justify-between text-[#CBD5E1]">
+                  <span>معامل المركبة المختارة</span>
+                  <span className="font-mono-num tabular-nums text-[#F0D78C]">
+                    ×{estimate.multiplier}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between pt-2 border-t border-white/10 font-bold text-white">
+                <span>
+                  {pricingMode === 'instant' ? 'الأجرة الفورية المقترحة' : 'الميزانية الإرشادية'}
+                </span>
+                <span className="font-mono-num tabular-nums text-emerald-300">
+                  {formatYER(effectiveBudget)}
+                </span>
+              </div>
             </div>
 
             <div className="border-t border-white/10 pt-4 space-y-2.5 text-xs text-[#CBD5E1]">
@@ -1475,40 +1565,91 @@ export const DirectTransportView: React.FC<DirectTransportViewProps> = ({
                     key={reqItem.id}
                     className="bg-[#FCFBF8] border border-[#E2DFD7] rounded-2xl p-4 space-y-3 flex flex-col"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] text-[#4B5563] font-mono-num">
-                          {reqItem.trackingCode} ·{' '}
-                          {isPassenger
-                            ? `ركاب (${reqItem.passengerCount || 1})`
-                            : 'شحن'}
-                          {reqItem.fragile ? ' · قابل للكسر' : ''}
-                          {reqItem.estimatedWeightKg
-                            ? ` · ${reqItem.estimatedWeightKg} كجم`
-                            : ''}
+                    <div className="flex items-start gap-3">
+                      <div className="w-20 sm:w-24 shrink-0">
+                        <Portal3DVisual
+                          asset={getVehicle3DAssetKey(reqItem.vehicleType)}
+                          alt={TRANSPORT_VEHICLE_LABELS[reqItem.vehicleType]}
+                          aspectClassName="aspect-[4/3]"
+                          roundedClassName="rounded-xl"
+                          imageClassName="scale-100"
+                          floatVariant="none"
+                          interactiveTilt={false}
+                          showFloorGlow={false}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-[11px] text-[#4B5563] font-mono-num truncate">
+                            {reqItem.trackingCode} ·{' '}
+                            {isPassenger
+                              ? `ركاب (${reqItem.passengerCount || 1})`
+                              : 'شحن'}
+                            {reqItem.fragile ? ' · قابل للكسر' : ''}
+                            {reqItem.estimatedWeightKg
+                              ? ` · ${reqItem.estimatedWeightKg} كجم`
+                              : ''}
+                          </div>
+                          <span className="text-[11px] font-bold text-[#0E7C5B] shrink-0">
+                            {DIRECT_TRANSPORT_STATUS_LABELS[reqItem.status] || 'قيد المتابعة'}
+                          </span>
                         </div>
-                        <h3 className="text-sm font-bold text-[#121619] mt-0.5 truncate">
+                        <h3 className="text-sm font-bold text-[#121619] truncate">
                           {reqItem.cargoTitle}
                         </h3>
+                        <div className="text-xs text-[#4B5563] truncate">
+                          {reqItem.pickupGovernorate} ({reqItem.pickupDistrict}) ←{' '}
+                          {reqItem.dropoffGovernorate} ({reqItem.dropoffDistrict})
+                        </div>
+                        <div className="flex items-center gap-2 text-xs text-[#121619]">
+                          <span>{SHORT_VEHICLE_LABELS[reqItem.vehicleType]}</span>
+                          <span className="text-[#D1CEC5]">·</span>
+                          <strong className="font-mono-num tabular-nums text-[#0E7C5B]">
+                            {formatYER(reqItem.agreedPrice || reqItem.customerBudget)}
+                          </strong>
+                        </div>
                       </div>
-                      <span className="text-xs font-bold text-[#0E7C5B] shrink-0">
-                        {DIRECT_TRANSPORT_STATUS_LABELS[reqItem.status]}
-                      </span>
                     </div>
 
-                    <div className="text-xs text-[#4B5563] space-y-1">
-                      <div>
-                        {reqItem.pickupGovernorate} ({reqItem.pickupDistrict}) ←{' '}
-                        {reqItem.dropoffGovernorate} ({reqItem.dropoffDistrict})
+                    {reqItem.status !== 'cancelled' && (
+                      <div className="grid grid-cols-4 gap-1.5 pt-1" aria-label="تقدم الطلب">
+                        {(['open', 'driver_assigned', 'in_transit', 'delivered'] as const).map(
+                          (stepStatus, stepIdx) => {
+                            const statusOrder: Record<string, number> = {
+                              open: 0,
+                              driver_assigned: 1,
+                              picked_up: 2,
+                              in_transit: 2,
+                              delivered: 3,
+                            };
+                            const currentRank = statusOrder[reqItem.status] ?? 0;
+                            const isDoneStep = currentRank >= stepIdx;
+                            return (
+                              <div key={stepStatus} className="space-y-1">
+                                <div
+                                  className={`h-1.5 rounded-full transition-colors ${
+                                    isDoneStep ? 'bg-[#0E7C5B]' : 'bg-[#E2DFD7]'
+                                  }`}
+                                />
+                                <div
+                                  className={`text-[10px] text-center truncate ${
+                                    isDoneStep ? 'text-[#0E7C5B] font-bold' : 'text-[#6B7280]'
+                                  }`}
+                                >
+                                  {stepIdx === 0
+                                    ? 'مفتوح'
+                                    : stepIdx === 1
+                                      ? 'تم الاعتماد'
+                                      : stepIdx === 2
+                                        ? 'في الطريق'
+                                        : 'تم التسليم'}
+                                </div>
+                              </div>
+                            );
+                          }
+                        )}
                       </div>
-                      <div className="flex items-center gap-2 text-[#121619]">
-                        <span>{SHORT_VEHICLE_LABELS[reqItem.vehicleType]}</span>
-                        <span className="text-[#D1CEC5]">·</span>
-                        <strong className="font-mono-num tabular-nums text-[#0E7C5B]">
-                          {formatYER(reqItem.agreedPrice || reqItem.customerBudget)}
-                        </strong>
-                      </div>
-                    </div>
+                    )}
 
                     {reqItem.driverName && (
                       <div className="bg-white border border-[#E2DFD7] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Truck,
   Car,
+  Bus,
   Package,
   Bike,
   Navigation,
@@ -20,6 +21,13 @@ import portal3dGiftHero from '../../assets/images/portal_3d_gift_hero_1798835466
 import portal3dGiftPending from '../../assets/images/portal_3d_gift_pending_1798835466857.jpg';
 import portal3dGiftPacking from '../../assets/images/portal_3d_gift_packing_clean_1798835499696.jpg';
 import portal3dGiftReady from '../../assets/images/portal_3d_gift_ready_1798835466163.jpg';
+import harajSedanCar from '../../assets/images/haraj_sedan_car_1795634363287.jpg';
+import vehicle3dTaxi from '../../assets/images/vehicle_3d_taxi_1798838507886.jpg';
+import vehicle3dSuv from '../../assets/images/vehicle_3d_suv_1798838507015.jpg';
+import vehicle3dVan from '../../assets/images/vehicle_3d_van_1798838508685.jpg';
+import vehicle3dBus from '../../assets/images/vehicle_3d_bus_1798838509607.jpg';
+import vehicle3dPickup from '../../assets/images/vehicle_3d_pickup_1798838507663.jpg';
+import vehicle3dTruck from '../../assets/images/vehicle_3d_truck_1798838510296.jpg';
 
 export const PORTAL_3D_ASSETS = {
   driverHero: portal3dDriverHero,
@@ -32,6 +40,15 @@ export const PORTAL_3D_ASSETS = {
   giftPending: portal3dGiftPending,
   giftPacking: portal3dGiftPacking,
   giftReady: portal3dGiftReady,
+  vehicleMotorcycle: portal3dExpressMoto,
+  vehicleSedan: harajSedanCar,
+  vehicleTaxi: vehicle3dTaxi,
+  vehicleSuv: vehicle3dSuv,
+  vehicleVan: vehicle3dVan,
+  vehicleBus: vehicle3dBus,
+  vehicleLuxury: portal3dTransportPassenger,
+  vehiclePickup: vehicle3dPickup,
+  vehicleTruck: vehicle3dTruck,
 } as const;
 
 export type Portal3DAssetKey = keyof typeof PORTAL_3D_ASSETS;
@@ -41,6 +58,7 @@ interface Portal3DVisualProps {
   alt: string;
   aspectClassName?: string;
   className?: string;
+  imageClassName?: string;
   roundedClassName?: string;
   floatVariant?: 'primary' | 'alt' | 'none';
   eager?: boolean;
@@ -60,6 +78,15 @@ const FALLBACK_ICON: Record<Portal3DAssetKey, React.FC<{ className?: string }>> 
   giftPending: Bell,
   giftPacking: Sparkles,
   giftReady: PackageCheck,
+  vehicleMotorcycle: Bike,
+  vehicleSedan: Car,
+  vehicleTaxi: Car,
+  vehicleSuv: Car,
+  vehicleVan: Bus,
+  vehicleBus: Bus,
+  vehicleLuxury: Car,
+  vehiclePickup: Truck,
+  vehicleTruck: Truck,
 };
 
 export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
@@ -67,6 +94,7 @@ export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
   alt,
   aspectClassName = 'aspect-[16/9]',
   className = '',
+  imageClassName = 'scale-[1.03]',
   roundedClassName = 'rounded-2xl',
   floatVariant = 'primary',
   eager = false,
@@ -132,7 +160,7 @@ export const Portal3DVisual: React.FC<Portal3DVisualProps> = ({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className={`w-full h-full object-cover scale-[1.03] ${floatClass}`}
+            className={`w-full h-full object-cover ${imageClassName} ${floatClass}`}
           />
         ) : (
           <div

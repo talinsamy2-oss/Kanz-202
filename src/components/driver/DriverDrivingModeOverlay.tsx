@@ -376,26 +376,71 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
         <section
           aria-label="فحص موقع السائق والطلبات القريبة"
           data-testid="driving-mode-nearby-radar"
-          className="bg-[#141B21] border border-emerald-400/35 rounded-2xl p-4 space-y-3"
+          className={`kanz-driver-radar-card overflow-hidden rounded-2xl p-4 sm:p-5 space-y-3.5 border ${
+            totalNearbyCount > 0 || gpsChecking
+              ? 'kanz-driver-radar-card--alert bg-gradient-to-br from-[#0F241E] via-[#131F21] to-[#141B21] border-emerald-400/75'
+              : 'bg-[#141B21] border-emerald-400/35'
+          }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#0E7C5B]/25 border border-emerald-400/40 flex items-center justify-center shrink-0">
-                <Radar className={`w-5 h-5 text-emerald-300 ${gpsChecking ? 'animate-spin' : ''}`} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              {/* Pulsing Radar Beacon */}
+              <div className="relative w-12 h-12 rounded-2xl bg-[#0E7C5B]/30 border border-emerald-400/50 flex items-center justify-center shrink-0">
+                {(totalNearbyCount > 0 || gpsChecking || lastDriverGps) && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="kanz-radar-ring absolute inset-0 rounded-2xl border-2 border-emerald-400/70 pointer-events-none"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="kanz-radar-ring-delayed absolute inset-0 rounded-2xl border border-emerald-300/50 pointer-events-none"
+                    />
+                  </>
+                )}
+                <Radar
+                  className={`w-6 h-6 text-emerald-300 relative z-10 ${
+                    gpsChecking
+                      ? 'animate-spin'
+                      : totalNearbyCount > 0
+                        ? 'kanz-radar-sweep'
+                        : ''
+                  }`}
+                />
               </div>
-              <div>
+
+              <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm sm:text-base font-bold text-white">
+                  <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                     رادار الطلبات القريبة من موقعك
                   </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold font-mono-num">
-                    {totalNearbyCount} ضمن {nearbyRadiusKm} كم
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs sm:text-sm font-bold font-mono-num border ${
+                      totalNearbyCount > 0
+                        ? 'bg-emerald-500 text-[#071510] border-emerald-200 shadow-sm'
+                        : 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        totalNearbyCount > 0
+                          ? 'bg-[#071510] animate-ping'
+                          : 'bg-emerald-300/70'
+                      }`}
+                    />
+                    <span>
+                      {totalNearbyCount > 0
+                        ? `${totalNearbyCount} طلب قريب الآن (${nearbyRadiusKm} كم)`
+                        : `${totalNearbyCount} ضمن ${nearbyRadiusKm} كم`}
+                    </span>
                   </span>
                 </div>
-                <p className="text-xs text-[#94A3B8]">
-                  {lastDriverGps
-                    ? `يتم فرز الطلبات الأقرب لموقعك الفعلي الآن`
-                    : `اضغط فحص موقعي لتحديد أقرب الطلبات والرحلات حولك وتنبيهك صوتياً`}
+                <p className="text-xs sm:text-sm text-[#CBD5E1]">
+                  {totalNearbyCount > 0
+                    ? 'طلبات جاهزة بالقرب من مسارك الحالي — اضغط على أي بطاقة أدناه للقبول السريع'
+                    : lastDriverGps
+                      ? 'موقعك مفعّل الآن وتُرتب الطلبات الجديدة تلقائياً حسب الأقرب إليك'
+                      : 'اضغط فحص موقعي لتحديد أقرب الطلبات والرحلات حولك وتنبيهك بصرياً وصوتياً'}
                 </p>
               </div>
             </div>
@@ -405,7 +450,7 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
                 value={nearbyRadiusKm}
                 onChange={(e) => onChangeNearbyRadius(Number(e.target.value))}
                 aria-label="نطاق البحث بالكيلومتر"
-                className="min-h-[44px] px-3 py-2 bg-[#0B0F13] border border-white/20 rounded-xl text-xs font-bold text-white cursor-pointer"
+                className="min-h-[46px] px-3 py-2 bg-[#0B0F13] border border-white/25 rounded-xl text-xs sm:text-sm font-bold text-white cursor-pointer"
               >
                 <option value={3}>نطاق 3 كم</option>
                 <option value={5}>نطاق 5 كم</option>
@@ -418,7 +463,7 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
                 data-testid="driving-mode-check-location-btn"
                 disabled={gpsChecking}
                 onClick={() => void onCheckDriverLocation()}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] bg-[#0E7C5B] hover:bg-[#0B6449] disabled:opacity-50 text-white text-xs sm:text-sm font-bold rounded-xl cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[46px] bg-[#0E7C5B] hover:bg-[#0B6449] disabled:opacity-50 text-white text-xs sm:text-sm font-bold rounded-xl cursor-pointer"
               >
                 <LocateFixed className="w-4 h-4" />
                 <span>{gpsChecking ? 'جاري الفحص...' : 'فحص موقعي الآن'}</span>
@@ -435,7 +480,7 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
                     })
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] bg-white/10 hover:bg-white/20 text-white text-xs font-bold rounded-xl cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[46px] bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold rounded-xl cursor-pointer"
               >
                 <Volume2 className="w-4 h-4 text-[#F0D78C]" />
                 <span>سماع القريب</span>
@@ -444,7 +489,7 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
           </div>
 
           {totalNearbyCount > 0 && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
               {nearbyOrderMatches
                 .filter((m) => m.withinRadius)
                 .slice(0, 2)
@@ -453,9 +498,13 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
                     key={m.order.id}
                     type="button"
                     onClick={() => setTab('available')}
-                    className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-100 font-bold hover:bg-emerald-500/25 cursor-pointer"
+                    className="kanz-radar-chip-pulse inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-emerald-500/20 border border-emerald-300/60 text-xs sm:text-sm text-white font-bold hover:bg-emerald-500/30 cursor-pointer"
                   >
-                    {m.order.storeName} · <span className="font-mono-num">{m.distanceLabelAr}</span>
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
+                    <span>{m.order.storeName}</span>
+                    <span className="px-2 py-0.5 rounded bg-black/35 text-emerald-200 font-mono-num text-xs">
+                      {m.distanceLabelAr}
+                    </span>
                   </button>
                 ))}
               {nearbyDirectMatches
@@ -466,9 +515,13 @@ export const DriverDrivingModeOverlay: React.FC<DriverDrivingModeOverlayProps> =
                     key={m.request.id}
                     type="button"
                     onClick={() => setTab('direct')}
-                    className="px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-100 font-bold hover:bg-amber-500/25 cursor-pointer"
+                    className="kanz-radar-chip-pulse inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl bg-amber-500/20 border border-amber-300/60 text-xs sm:text-sm text-white font-bold hover:bg-amber-500/30 cursor-pointer"
                   >
-                    {m.request.cargoTitle} · <span className="font-mono-num">{m.distanceLabelAr}</span>
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-300 animate-pulse shrink-0" />
+                    <span>{m.request.cargoTitle}</span>
+                    <span className="px-2 py-0.5 rounded bg-black/35 text-amber-200 font-mono-num text-xs">
+                      {m.distanceLabelAr}
+                    </span>
                   </button>
                 ))}
             </div>

@@ -4,12 +4,17 @@ import {
   TRANSPORT_CLASSES,
   buildDefaultTransportTitle,
   countOpenRequestsByFilter,
+  getVehicle3DAssetKey,
   resolveClassFromVehicle,
   sortTransportBidsBestFirst,
   swapTransportRouteFields,
   validateTransportFormClient,
 } from './transportFlowHelpers.ts';
-import type { DirectTransportRequest, TransportDriverBid } from '../types/platform.ts';
+import type {
+  DirectTransportRequest,
+  TransportDriverBid,
+  TransportVehicleType,
+} from '../types/platform.ts';
 
 test('TRANSPORT_CLASSES covers all 4 distinct classes with valid default vehicles', () => {
   assert.equal(TRANSPORT_CLASSES.length, 4);
@@ -23,6 +28,26 @@ test('TRANSPORT_CLASSES covers all 4 distinct classes with valid default vehicle
   assert.equal(resolveClassFromVehicle('truck', 'cargo'), 'heavy');
   assert.equal(resolveClassFromVehicle('motorcycle', 'cargo'), 'express');
   assert.equal(resolveClassFromVehicle('van', 'cargo'), 'delivery');
+});
+
+test('getVehicle3DAssetKey assigns a unique expressive visual to every vehicle type', () => {
+  const allVehicles: TransportVehicleType[] = [
+    'motorcycle',
+    'sedan',
+    'taxi',
+    'suv',
+    'van',
+    'bus',
+    'luxury',
+    'pickup',
+    'truck',
+  ];
+  const resolved = allVehicles.map((v) => getVehicle3DAssetKey(v));
+  assert.equal(new Set(resolved).size, allVehicles.length);
+  assert.equal(getVehicle3DAssetKey('taxi'), 'vehicleTaxi');
+  assert.equal(getVehicle3DAssetKey('bus'), 'vehicleBus');
+  assert.equal(getVehicle3DAssetKey('pickup'), 'vehiclePickup');
+  assert.equal(getVehicle3DAssetKey('truck'), 'vehicleTruck');
 });
 
 test('swapTransportRouteFields exchanges pickup and dropoff completely including GPS coords', () => {
